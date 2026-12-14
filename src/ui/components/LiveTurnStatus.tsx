@@ -1,0 +1,74 @@
+import type { ThreadItemRecord, ThreadRecord } from "../../types";
+import { classifyTool } from "../../tool-meta";
+import { TomiaMascot, type MascotMood } from "./TomiaMascot";
+import { formatLiveElapsed } from "../formatUtils";
+import type { StreamStats } from "../store";
+import { useNowTick } from "../store";
+import { assistantWorkLabel, groupAssistantRuns } from "../assistantTimeline";
+
+function netElapsedMs(stats: StreamStats | undefined, now: number, fallbackCreatedAt: string | undefined): number {
+  if (stats) {
+    const paused = stats.pausedMs + (stats.pauseStartedAt === undefined ? 0 : now - stats.pauseStartedAt);
+    return Math.max(0, now - stats.startedAt - paused);
+  }
+  const fallback = fallbackCreatedAt ? Date.parse(fallbackCreatedAt) : Number.NaN;
+  return Number.isFinite(fallback) ? Math.max(0, now - fallback) : 0;
+}
+
+export function LiveTurnStatus({ thread, items, liveDelta, stats, phase }: { thread: ThreadRecord; items: ThreadItemRecord[]; liveDelta: string; stats: StreamStats | undefined; phase?: "starting" | "thinking" | "compacting" | "generating_image" }) {
+  const waiting = thread.status === "WAITING_APPROVAL" || thread.status === "WAITING_INPUT";
+  const now = useNowTick(!waiting, 1000);
+  const lastUser = [...items].reverse().find((row) => row.kind === "user");
+  const elapsed = formatLiveElapsed(netElapsedMs(stats, now, lastUser?.created_at));
+
+  if (waiting) {
+    const pending = [...items].reverse().find((row) => row.kind === "approval" && row.data.state === "PENDING");
+    const approvalId = String(pending?.data.approval_id ?? "");
+    return (
+      <button
+        type="button"
+        onClick={() => document.getElementById(`approval-${approvalId}`)?.scrollIntoView({ behavior: "smooth", block: "center" })}
+        className="flex min-h-10 w-full items-center gap-2 rounded-xl border border-[var(--warn)]/25 bg-[var(--warn-soft)]/65 px-3 py-1.5 text-ui text-[var(--warn)] surface-card transition-colors hover:bg-[var(--warn-soft)] cursor-pointer"
+      >
+        <TomiaMascot name={thread.status === "WAITING_APPROVAL" ? "waiting" : "thinking-talk"} size={26} />
+        <span className="min-w-0 flex-1 truncate text-left">{thread.status === "WAITING_APPROVAL" ? "等待你的审批" : "等待你的回答"}</span>
+        <span className="shrink-0 font-mono text-2xs tabular-nums">{elapsed}</span>
+      </button>
+    );
+  }
+
+  const assistantLabel = assistantWorkLabel(groupAssistantRuns(items));
+  const runningTool = assistantLabel ? undefined : [...items].reverse().find((row) => row.kind === "tool" && row.data.status === "running" && !row.data.actor);
+  let toolStatus: string | undefined;
+  if (runningTool) {
+    const name = String(runningTool.data.name ?? "");
+    const category = typeof runningTool.data.category === "string" ? runningTool.data.category : classifyTool(name);
+    const target = String(runningTool.data.command ?? runningTool.data.file_path ?? runningTool.data.pattern ?? runningTool.data.summary ?? name);
+    if (category === "shell") toolStatus = `正在执行 ${target}…`;
+    else if (category === "edit") toolStatus = `正在编辑 ${target}…`;
+    else if (category === "read") toolStatus = `正在查阅 ${target}…`;
+    else if (category === "search") toolStatus = `正在搜索 ${target}…`;
+    else if (category === "todo") toolStatus = "正在更新任务进度…";
+    else toolStatus = `正在执行 ${target}…`;
+  }
+  const status = liveDelta ? "生成回复…" : assistantLabel ?? toolStatus ?? (phase === "starting" ? "启动引擎会话…" : phase === "generating_image" ? "正在生成图片…" : phase === "compacting" ? "正在压缩上下文…" : "思考中…");
+  const toolCategory = runningTool ? (typeof runningTool.data.category === "string" ? runningTool.data.category : classifyTool(String(runningTool.data.name ?? ""))) : undefined;
+  const mascot: MascotMood = liveDelta
+    ? "coding"
+    : runningTool
+      ? toolCategory === "read" || toolCategory === "search" ? "thinking" : "coding"
+      : phase === "starting" || phase === "compacting" || phase === "generating_image"
+        ? "loading"
+        : "thinking";
+  const rate = stats?.liveTokensPerSec ?? 0;
+  return (
+    <div className="flex min-h-10 items-center gap-2.5 rounded-xl border border-[var(--border)] bg-[var(--panel)] px-3 py-1.5 text-ui surface-card">
+      <span className="shrink-0"><TomiaMascot name={mascot} size={26} motion="float" /></span>
+      <span className="min-w-0 flex-1 truncate shimmer-text font-medium">{status}</span>
+      <span className="shrink-0 rounded-md bg-[var(--panel-alt)] px-2 py-0.5 font-mono text-2xs tabular-nums text-[var(--muted)]">
+        {rate > 0 ? `${rate.toFixed(1)} tok/s · ` : ""}{elapsed}
+      </span>
+    </div>
+  );
+}
+

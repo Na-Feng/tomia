@@ -1,0 +1,259 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import type { ThreadItemRecord, ThreadRecord } from "../src/types.js";
+import { buildConversationTurns } from "../src/ui/outline.js";
+import {
+  appendPromptHistory, clearThreadDraft, draftKey, loadThreadDraft,
+  resetDraftMemoryForTest, saveThreadDraft, stepPromptHistory,
+} from "../src/ui/composerDrafts.js";
+import {
+  dispatchComposerCommand, formatQuoteSnippet, mergeComposerText, subscribeComposerCommand,
+} from "../src/ui/composerBridge.js";
+import { clearToasts, dismissToast, getToastsSnapshot, pushToast, subscribeToasts } from "../src/ui/toast.js";
+import {
+  computeDocumentTitle, extractLatestTodos, extractTurnFileChanges,
+  searchConversationTurns, summarizeThreadAttention,
+} from "../src/ui/turnInsights.js";
+import { resolveOptimisticDraftWorkspace } from "../src/ui/storeTypes.js";
+import { applyDurableEvent, reconcileThreadsList, refreshThreadsListOp, type StoreEventsHost } from "../src/ui/storeEvents.js";
+
+function makeItem(seq: number, kind: ThreadItemRecord["kind"], data: Record<string, unknown>): ThreadItemRecord {
+  return { seq, thread_id: "th-1", kind, data, created_at: new Date(seq * 1000).toISOString() };
+}
+
+function makeThread(id: string, status: ThreadRecord["status"], title = id): ThreadRecord {
+  return {
+    id, title, engine: "codex", cwd: "/repo", project_root: "/repo", workspace_mode: "project",
+    base_commit: "abc123", worker_id: "w-1",
+    status, created_at: "2026-12-08T00:00:00Z", updated_at: "2026-12-08T00:00:00Z",
+  };
+}
+
+
+function makeEventsHost(threads: ThreadRecord[]) {
+  const calls = { refresh: 0, reloads: [] as string[] };
+  const host = {
+    state: {
+      appliedSeq: 0,
+      threads,
+      activeThreadId: threads[0]?.id ?? null,
+      itemsByThread: {},
+      liveDeltaByThread: {},
+      livePhaseByThread: {},
+      liveThinkingByThread: {},
+      liveToolOutputByKey: {},
+      streamStatsByThread: {},
+      promptSuggestionByThread: {},
+      queuedByThread: {},
+    } as StoreEventsHost["state"],
+    set(partial: Partial<StoreEventsHost["state"]>) {
+      host.state = { ...host.state, ...partial };
+    },
+    lastStreamActivityAt: 0,
+    deltaQueue: new Map<string, string>(),
+    thinkingQueue: new Map<string, { text: string; startedAt: number }>(),
+    toolOutputQueue: new Map<string, string>(),
+    pipeline: { scheduleEventRefresh: () => undefined },
+    startStreamStats: () => undefined,
+    clearStreamStats: () => undefined,
+    loadThread: async () => undefined,
+    refreshWorkspace: async () => undefined,
+    startNewThreadDraft: () => undefined,
+    threadsVersion: 0,
+    scheduleThreadsRefresh: () => { calls.refresh += 1; },
+    scheduleThreadReload: (threadId: string) => { calls.reloads.push(threadId); },
+  } as StoreEventsHost;
+  return { host, calls };
+}
+
+test("reconcileThreadsList returns stable array and unchanged thread references", () => {
+  const first = makeThread("th-a", "IDLE", "甲");
+  const second = makeThread("th-b", "RUNNING", "乙");
+  const prev = [first, second];
+  assert.equal(reconcileThreadsList(prev, [first, second]), prev);
+
+  const changedFirst = { ...first, status: "RUNNING" as const };
+  const clonedSecond = { ...second };
+  const next = reconcileThreadsList(prev, [changedFirst, clonedSecond]);
+  assert.notEqual(next, prev);
+  assert.equal(next[0], changedFirst);
+  assert.equal(next[1], second);
+});
+
+test("thread.usage patches usage without scheduling list or thread refreshes", () => {
+  const { host, calls } = makeEventsHost([makeThread("th-1", "RUNNING")]);
+  const usage = { input_tokens: 10, output_tokens: 4, cost_usd: 0.01, updated_at: "2026-12-08T00:00:01Z" };
+  applyDurableEvent(host, { seq: 1, ts: "2026-12-08T00:00:01Z", type: "thread.usage", payload: { thread_id: "th-1", usage } });
+  assert.equal(host.state.threads[0]!.usage, usage);
+  assert.equal(calls.refresh, 0);
+  assert.deepEqual(calls.reloads, []);
+});
+
+test("known-thread assistant, tool, and thinking items do not refresh the thread list", () => {
+  for (const kind of ["assistant", "tool", "thinking"] as const) {
+    const { host, calls } = makeEventsHost([makeThread("th-1", "RUNNING")]);
+    applyDurableEvent(host, {
+      seq: 1,
+      ts: "2026-12-08T00:00:01Z",
+      type: "thread.item",
+      payload: { thread_id: "th-1", item: makeItem(1, kind, kind === "assistant" ? { text: "完成" } : kind === "thinking" ? { text: "思考" } : { name: "Read", status: "done" }) },
+    });
+    assert.equal(calls.refresh, 0, kind);
+    assert.deepEqual(calls.reloads, [], kind);
+  }
+});
+
+test("thread.idle patches status synchronously and schedules coalesced refresh and reload", () => {
+  const { host, calls } = makeEventsHost([makeThread("th-1", "RUNNING")]);
+  const before = host.threadsVersion;
+  applyDurableEvent(host, { seq: 1, ts: "2026-12-08T00:00:01Z", type: "thread.idle", payload: { thread_id: "th-1" } });
+  assert.equal(host.state.threads[0]!.status, "IDLE");
+  assert.ok(host.threadsVersion > before);
+  assert.equal(calls.refresh, 1);
+  assert.deepEqual(calls.reloads, ["th-1"]);
+});
+
+test("stale thread.list response cannot revert a synchronously idle thread to running", async () => {
+  const running = makeThread("th-1", "RUNNING");
+  const { host } = makeEventsHost([running]);
+  let resolveFetch!: (threads: ThreadRecord[]) => void;
+  const pending = refreshThreadsListOp(host, () => new Promise<ThreadRecord[]>((resolve) => { resolveFetch = resolve; }));
+  applyDurableEvent(host, { seq: 1, ts: "2026-12-08T00:00:01Z", type: "thread.idle", payload: { thread_id: "th-1" } });
+  resolveFetch([{ ...running, status: "RUNNING" }]);
+  await pending;
+  assert.equal(host.state.threads[0]!.status, "IDLE");
+});
+
+test("per-thread composer drafts isolate per thread, clear cleanly, and preserve attachments", () => {
+  resetDraftMemoryForTest();
+  assert.equal(draftKey(undefined), "__draft__");
+  assert.equal(draftKey("th-a"), "th-a");
+  saveThreadDraft("th-a", { text: "修复构建", attachedFiles: ["src/a.ts"], contextAttachments: [] });
+  saveThreadDraft("th-b", { text: "审查重构", attachedFiles: ["src/b.ts"], contextAttachments: [] });
+  assert.deepEqual(loadThreadDraft("th-a"), { text: "修复构建", attachedFiles: ["src/a.ts"], contextAttachments: [] });
+  assert.deepEqual(loadThreadDraft("th-b"), { text: "审查重构", attachedFiles: ["src/b.ts"], contextAttachments: [] });
+  clearThreadDraft("th-a");
+  assert.deepEqual(loadThreadDraft("th-a"), { text: "", attachedFiles: [], contextAttachments: [] });
+  assert.equal(loadThreadDraft("th-b").text, "审查重构");
+});
+
+test("prompt history deduplicates consecutive entries and navigates prev/next restoring stashed draft", () => {
+  let history: string[] = [];
+  history = appendPromptHistory(history, "first prompt");
+  history = appendPromptHistory(history, "first prompt");
+  history = appendPromptHistory(history, "second prompt");
+  assert.deepEqual(history, ["first prompt", "second prompt"]);
+
+  const up1 = stepPromptHistory(history, -1, "unsent draft", "", "prev");
+  assert.equal(up1.changed, true);
+  assert.equal(up1.cursor, 1);
+  assert.equal(up1.text, "second prompt");
+  assert.equal(up1.stashed, "unsent draft");
+
+  const up2 = stepPromptHistory(history, up1.cursor, up1.text, up1.stashed, "prev");
+  assert.equal(up2.cursor, 0);
+  assert.equal(up2.text, "first prompt");
+
+  const upBound = stepPromptHistory(history, up2.cursor, up2.text, up2.stashed, "prev");
+  assert.equal(upBound.changed, false);
+
+  const down1 = stepPromptHistory(history, up2.cursor, up2.text, up2.stashed, "next");
+  assert.equal(down1.cursor, 1);
+  assert.equal(down1.text, "second prompt");
+
+  const down2 = stepPromptHistory(history, down1.cursor, down1.text, down1.stashed, "next");
+  assert.equal(down2.cursor, -1);
+  assert.equal(down2.text, "unsent draft");
+});
+
+test("composerBridge formats file/line quotes, merges text cleanly, and notifies subscribers", () => {
+  assert.equal(formatQuoteSnippet("const x = 1;\nconst y = 2;", "src/a.ts", 42), "关于 `src/a.ts:42`：\n> const x = 1;\n> const y = 2;\n\n");
+  assert.equal(formatQuoteSnippet("关键结论"), "> 关键结论\n\n");
+  assert.equal(mergeComposerText("", "> quote\n\n"), "> quote\n\n");
+  assert.equal(mergeComposerText("已有内容", "> quote\n\n"), "已有内容\n\n> quote\n\n");
+
+  const received: string[] = [];
+  const off = subscribeComposerCommand((cmd) => received.push(cmd.type));
+  dispatchComposerCommand({ type: "focus" });
+  dispatchComposerCommand({ type: "quote", quote: "hi" });
+  off();
+  dispatchComposerCommand({ type: "focus" });
+  assert.deepEqual(received, ["focus", "quote"]);
+});
+
+test("toast store deduplicates, caps at 4 items, and notifies listeners", () => {
+  clearToasts();
+  let ticks = 0;
+  const off = subscribeToasts(() => { ticks += 1; });
+  const id1 = pushToast("已复制", "ok", 60_000);
+  const id1Dup = pushToast("已复制", "ok", 60_000);
+  assert.equal(id1, id1Dup);
+  assert.equal(getToastsSnapshot().length, 1);
+  for (let i = 0; i < 5; i++) pushToast(`msg-${i}`, "info", 60_000);
+  assert.equal(getToastsSnapshot().length, 4);
+  dismissToast(getToastsSnapshot()[0]!.id);
+  assert.equal(getToastsSnapshot().length, 3);
+  assert.ok(ticks >= 4);
+  off();
+  clearToasts();
+  assert.equal(getToastsSnapshot().length, 0);
+});
+
+test("turnInsights aggregates changed files, extracts live todos, searches turns and computes attention/title", () => {
+  const items: ThreadItemRecord[] = [
+    makeItem(1, "user", { text: "重构路由与认证" }),
+    makeItem(2, "tool", { name: "TodoWrite", status: "done", todos: [{ content: "梳理路由", status: "completed" }, { content: "实现鉴权", status: "in_progress" }, { content: "补单测", status: "pending" }] }),
+    makeItem(3, "tool", { name: "Edit", file_path: "/repo/src/router.ts", additions: 10, deletions: 2, status: "done" }),
+    makeItem(4, "tool", { name: "Edit", file_path: "src/router.ts", additions: 4, deletions: 1, status: "done" }),
+    makeItem(5, "tool", { name: "Write", file_path: "/repo/src/auth.ts", additions: 25, deletions: 0, status: "done" }),
+    makeItem(6, "assistant", { text: "已完成鉴权中间件与路由守卫。" }),
+  ];
+
+  const changes = extractTurnFileChanges(items, "/repo");
+  assert.deepEqual(changes, [
+    { path: "src/router.ts", additions: 14, deletions: 3, edits: 2, created: false },
+    { path: "src/auth.ts", additions: 25, deletions: 0, edits: 1, created: true },
+  ]);
+
+  const todos = extractLatestTodos(items);
+  assert.ok(todos);
+  assert.equal(todos.done, 1);
+  assert.equal(todos.total, 3);
+  assert.equal(todos.current?.content, "实现鉴权");
+
+  const { turns } = buildConversationTurns(items);
+  const hits = searchConversationTurns(turns, "鉴权");
+  assert.equal(hits.length, 1);
+  assert.equal(hits[0]!.turnSeq, 1);
+  assert.ok(hits[0]!.snippet.includes("鉴权"));
+
+  const tWait = makeThread("t1", "WAITING_APPROVAL", "等待审批");
+  const tRun = makeThread("t2", "RUNNING", "执行中");
+  const tIdle = makeThread("t3", "IDLE", "重构任务");
+  const summary = summarizeThreadAttention([tWait, tRun, tIdle]);
+  assert.equal(summary.waiting.length, 1);
+  assert.equal(summary.running.length, 1);
+  assert.equal(computeDocumentTitle([tWait, tRun, tIdle], tIdle), "(1 待处理) Tomia");
+  assert.equal(computeDocumentTitle([tRun, tIdle], tIdle), "● 运行中 (1) · Tomia");
+  assert.equal(computeDocumentTitle([tIdle], tIdle), "重构任务 · Tomia");
+  assert.equal(computeDocumentTitle([]), "Tomia");
+});
+
+test("optimistic draft workspace resolution reuses valid state and recent metadata", () => {
+  const current = { valid: true, path: "/repo/alpha", name: "alpha-custom", is_git: false, branch: "main" };
+  assert.equal(resolveOptimisticDraftWorkspace("/repo/alpha", current, []), current);
+
+  const recent = [{ path: "/repo/beta", name: "Beta", is_git: false, last_used_at: "2026-12-08T00:00:00Z" }];
+  assert.deepEqual(resolveOptimisticDraftWorkspace("/repo/beta", null, recent), {
+    valid: true, path: "/repo/beta", name: "Beta", is_git: false,
+  });
+  assert.deepEqual(resolveOptimisticDraftWorkspace("/tmp/omega", null, []), {
+    valid: true, path: "/tmp/omega", name: "omega", is_git: true,
+  });
+});
+
+
+
+
+
+

@@ -1,0 +1,51 @@
+import type { ConnectionKind, DesktopNotifyPayload } from "./types";
+
+const { contextBridge, ipcRenderer } = require("electron");
+
+function argumentValue(name: string, encoded = false): string {
+  const prefix = `--${name}=`;
+  const raw = process.argv.find((item) => item.startsWith(prefix));
+  if (!raw) return "";
+  const value = raw.slice(prefix.length);
+  return encoded ? decodeURIComponent(value) : value;
+}
+
+function connectionKind(value: string): ConnectionKind {
+  return value === "ssh" || value === "https" ? value : "local";
+}
+
+const kind = connectionKind(argumentValue("tomia-conn-kind"));
+const appVersion = argumentValue("tomia-app-version", true) || undefined;
+const connection = {
+  id: argumentValue("tomia-conn-id", true) || "local",
+  name: argumentValue("tomia-conn-name", true) || "本机",
+  kind,
+};
+
+const localApi = kind === "local" ? {
+  pickDirectory: (defaultPath?: string) => ipcRenderer.invoke("desktop:pick-directory", defaultPath),
+  revealInFileManager: (targetPath: string) => ipcRenderer.invoke("desktop:reveal-path", targetPath),
+} : {};
+
+contextBridge.exposeInMainWorld("tomiaDesktop", {
+  platform: process.platform,
+  ...(appVersion ? { appVersion } : {}),
+  connection,
+  ...localApi,
+  openExternal: (url: string) => ipcRenderer.invoke("desktop:open-external", url),
+  checkForUpdates: () => ipcRenderer.invoke("desktop:check-for-updates"),
+  setTheme: (theme: "system" | "light" | "dark") => ipcRenderer.invoke("desktop:set-theme", theme),
+  notify: (payload: DesktopNotifyPayload) => ipcRenderer.invoke("desktop:notify", payload),
+  onFocusThread: (handler: (threadId: string) => void) => {
+    const listener = (_event: object, threadId: string) => handler(threadId);
+    ipcRenderer.on("desktop:focus-thread", listener);
+    return () => ipcRenderer.removeListener("desktop:focus-thread", listener);
+  },
+  openConnectionManager: () => ipcRenderer.invoke("desktop:open-connection-manager"),
+  switchConnection: (id: string, newWindow?: boolean) => ipcRenderer.invoke("desktop:switch-connection", id, newWindow),
+  onConnectionStatus: (handler: (status: unknown) => void) => {
+    const listener = (_event: object, status: unknown) => handler(status);
+    ipcRenderer.on("desktop:connection-status", listener);
+    return () => ipcRenderer.removeListener("desktop:connection-status", listener);
+  },
+});

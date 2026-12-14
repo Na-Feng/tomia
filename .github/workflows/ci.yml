@@ -1,0 +1,32 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    name: Check & Build (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install and test core
+        run: |
+          npm ci
+          npm run check
+          npm run build
+      - name: Install and test desktop
+        run: |
+          npm --prefix desktop ci
+          npm --prefix desktop run typecheck
+          npm --prefix desktop run build
+          npm --prefix desktop test

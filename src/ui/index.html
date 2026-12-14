@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Tomia</title>
+    <link rel="icon" type="image/png" href="./assets/favicon.png" />
+    <script src="/theme-boot.js"></script>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: #fafafa;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root:not([data-theme="light"]) body {
+          background: #151517;
+        }
+        :root:not([data-theme="light"]) #boot-splash {
+          color: #909099;
+        }
+      }
+      :root[data-theme="dark"] body {
+        background: #151517;
+      }
+      :root[data-theme="dark"] #boot-splash {
+        color: #909099;
+      }
+      #boot-splash {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 12px;
+        height: 100%;
+        font-family:
+          "Inter",
+          system-ui,
+          -apple-system,
+          "PingFang SC",
+          sans-serif;
+        font-size: 13px;
+        color: #5a5a64;
+        user-select: none;
+      }
+      #boot-splash img {
+        width: 64px;
+        height: 64px;
+        animation: boot-float 2.4s ease-in-out infinite;
+      }
+      @keyframes boot-float {
+        0%,
+        100% {
+          transform: translateY(0);
+        }
+        50% {
+          transform: translateY(-3px);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #boot-splash img {
+          animation: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root">
+      <div id="boot-splash">
+        <img src="./assets/mascot/state-loading.webp" width="64" height="64" alt="" />
+        <div>正在连接 Tomia 守护进程...</div>
+      </div>
+    </div>
+    <script type="module" src="/main.tsx"></script>
+  </body>
+</html>

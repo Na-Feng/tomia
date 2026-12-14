@@ -1,0 +1,537 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Tomia · 多智能体研发编排引擎与工作台</title>
+  <script>document.documentElement.className += ' js';</script>
+  <meta name="description" content="Tomia 将 Claude Code、Codex、Antigravity、Pi、ACP 等多种编码智能体统一到一个确定性控制面：桌面/Web 工作台、双擎协作、多角色闭环与确定性流水线。" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23FBF8F1'/%3E%3Cpath d='M8 13l3-4 3 3h4l3-3 3 4v6a6 6 0 0 1-6 6h-4a6 6 0 0 1-6-6z' fill='none' stroke='%2317233B' stroke-width='2' stroke-linejoin='round'/%3E%3Ccircle cx='13' cy='17' r='1.4' fill='%2317233B'/%3E%3Ccircle cx='19' cy='17' r='1.4' fill='%2317233B'/%3E%3C/svg%3E" />
+  <style>
+    :root {
+      --cream: #FBF8F1;
+      --cream-2: #F5EDDC;
+      --card: #FFFFFF;
+      --ink: #17233B;
+      --ink-2: #3C4759;
+      --muted: #6B7383;
+      --line: #E7DFCF;
+      --line-strong: #D8CDB6;
+      --blue: #335C85;
+      --blue-deep: #0A3069;
+      --blue-soft: #EAF1F8;
+      --green: #1E734D;
+      --amber: #B4761A;
+      --purple: #6B4FA0;
+      --radius: 22px;
+      --shadow-sm: 0 2px 8px -4px rgba(23,35,59,.14);
+      --shadow: 0 18px 40px -22px rgba(23,35,59,.35);
+      --maxw: 1160px;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Inter", system-ui, -apple-system, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      color: var(--ink);
+      background: var(--cream);
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
+    }
+    a { color: inherit; text-decoration: none; }
+    img { display: block; max-width: 100%; }
+    .wrap { width: 100%; max-width: var(--maxw); margin: 0 auto; padding: 0 24px; }
+    .eyebrow {
+      display: inline-flex; align-items: center; gap: 8px;
+      font-size: 13px; font-weight: 600; letter-spacing: .04em;
+      color: var(--blue); background: var(--blue-soft);
+      border: 1px solid #D5E2EF; border-radius: 999px;
+      padding: 6px 14px;
+    }
+    .eyebrow .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); }
+
+    /* ---------- nav ---------- */
+    header.nav {
+      position: sticky; top: 0; z-index: 50;
+      background: rgba(251,248,241,.82);
+      backdrop-filter: saturate(140%) blur(12px);
+      border-bottom: 1px solid var(--line);
+    }
+    .nav-inner { display: flex; align-items: center; justify-content: space-between; height: 68px; }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 20px; letter-spacing: -.01em; }
+    .brand svg { width: 30px; height: 30px; }
+    .nav-links { display: flex; align-items: center; gap: 30px; }
+    .nav-links a { font-size: 14.5px; font-weight: 500; color: var(--ink-2); transition: color .15s; }
+    .nav-links a:hover { color: var(--blue); }
+    .nav-cta { display: flex; align-items: center; gap: 10px; }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+      font-weight: 600; font-size: 15px; border-radius: 12px;
+      padding: 11px 20px; border: 1px solid transparent; cursor: pointer;
+      transition: transform .12s ease, box-shadow .15s ease, background .15s ease, border-color .15s;
+      white-space: nowrap;
+    }
+    .btn:active { transform: translateY(1px); }
+    .btn-primary { background: var(--ink); color: #fff; box-shadow: var(--shadow-sm); }
+    .btn-primary:hover { background: var(--blue-deep); box-shadow: var(--shadow); }
+    .btn-ghost { background: transparent; color: var(--ink); border-color: var(--line-strong); }
+    .btn-ghost:hover { background: #fff; border-color: var(--ink); }
+    .btn svg { width: 18px; height: 18px; }
+    .menu-toggle { display: none; background: none; border: 1px solid var(--line-strong); border-radius: 10px; padding: 8px; cursor: pointer; }
+
+    /* ---------- hero ---------- */
+    .hero { position: relative; overflow: hidden; }
+    .hero::before {
+      content: ""; position: absolute; inset: 0;
+      background:
+        radial-gradient(60% 55% at 78% 18%, rgba(51,92,133,.10), transparent 70%),
+        radial-gradient(45% 45% at 12% 8%, rgba(180,118,26,.08), transparent 70%);
+      pointer-events: none;
+    }
+    .hero-grid {
+      position: relative;
+      display: grid; grid-template-columns: 1.05fr .95fr; gap: 48px;
+      align-items: center; padding: 76px 0 64px;
+    }
+    .hero h1 {
+      font-size: clamp(34px, 4.6vw, 58px); line-height: 1.06; letter-spacing: -.025em;
+      margin: 20px 0 0; font-weight: 850;
+    }
+    .hero h1 .accent { color: var(--blue); }
+    .hero p.lead {
+      font-size: clamp(16px, 1.5vw, 19px); color: var(--ink-2);
+      margin: 22px 0 0; max-width: 34ch;
+    }
+    .hero-actions { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 32px; }
+    .hero-meta { display: flex; flex-wrap: wrap; gap: 10px 22px; margin-top: 26px; color: var(--muted); font-size: 13.5px; }
+    .hero-meta span { display: inline-flex; align-items: center; gap: 7px; }
+    .hero-meta svg { width: 16px; height: 16px; color: var(--green); }
+    .hero-art { position: relative; }
+    .hero-art .frame {
+      background: linear-gradient(180deg, #FFFDF7, #F7F0E1);
+      border: 1px solid var(--line); border-radius: 28px;
+      padding: 14px; box-shadow: var(--shadow);
+      transform: rotate(.4deg);
+    }
+    .hero-art img { border-radius: 18px; width: 100%; height: auto; }
+    .float-tag {
+      position: absolute; display: inline-flex; align-items: center; gap: 8px;
+      background: #fff; border: 1px solid var(--line); border-radius: 999px;
+      padding: 8px 14px; font-size: 13px; font-weight: 600; color: var(--ink-2);
+      box-shadow: var(--shadow);
+    }
+    .float-tag .pin { width: 9px; height: 9px; border-radius: 50%; }
+    .float-tag.t1 { top: 8%; left: -18px; }
+    .float-tag.t2 { bottom: 12%; right: -14px; }
+
+    /* ---------- engines strip ---------- */
+    .engines { border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: #fff; }
+    .engines .wrap { display: flex; align-items: center; gap: 28px; padding-top: 22px; padding-bottom: 22px; flex-wrap: wrap; }
+    .engines .label { font-size: 13px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+    .engines .chips { display: flex; flex-wrap: wrap; gap: 10px; }
+    .chip {
+      display: inline-flex; align-items: center; gap: 8px;
+      font-size: 14px; font-weight: 600; color: var(--ink-2);
+      background: var(--cream); border: 1px solid var(--line); border-radius: 10px; padding: 7px 14px;
+    }
+    .chip i { width: 9px; height: 9px; border-radius: 3px; display: inline-block; }
+
+    /* ---------- section heading ---------- */
+    section.block { padding: 88px 0; }
+    .sec-head { max-width: 720px; }
+    .sec-head h2 { font-size: clamp(26px, 3.2vw, 40px); line-height: 1.12; letter-spacing: -.02em; margin: 14px 0 0; font-weight: 820; }
+    .sec-head p { color: var(--ink-2); font-size: 17px; margin: 16px 0 0; }
+
+    /* ---------- features ---------- */
+    .features .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 26px; margin-top: 48px; }
+    .feature {
+      display: grid; grid-template-columns: 200px 1fr; gap: 22px; align-items: center;
+      background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+      padding: 24px; box-shadow: var(--shadow-sm);
+      transition: transform .18s ease, box-shadow .2s ease, border-color .2s;
+    }
+    .feature:hover { transform: translateY(-3px); box-shadow: var(--shadow); border-color: var(--line-strong); }
+    .feature .thumb {
+      background: linear-gradient(180deg, #FFFDF8, #F6EEDD);
+      border: 1px solid var(--line); border-radius: 16px; padding: 10px;
+    }
+    .feature .thumb img { width: 100%; height: auto; border-radius: 10px; }
+    .feature h3 { font-size: 19.5px; margin: 0 0 8px; letter-spacing: -.01em; font-weight: 760; }
+    .feature .tagline { font-size: 13px; font-weight: 700; letter-spacing: .02em; margin-bottom: 8px; }
+    .feature p { color: var(--ink-2); font-size: 14.5px; margin: 0; }
+    .c-blue { color: var(--blue); } .c-green { color: var(--green); }
+    .c-purple { color: var(--purple); } .c-amber { color: var(--amber); }
+
+    /* ---------- modes ---------- */
+    .modes { background: var(--cream-2); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+    .mode-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px; margin-top: 44px; }
+    .mode {
+      background: #fff; border: 1px solid var(--line); border-radius: 18px; padding: 22px;
+    }
+    .mode .k { display: inline-flex; align-items: center; gap: 8px; font-weight: 800; font-size: 13px; letter-spacing: .03em; text-transform: uppercase; }
+    .mode h4 { margin: 12px 0 6px; font-size: 17px; }
+    .mode p { margin: 0; font-size: 13.5px; color: var(--muted); }
+    .mode .bar { height: 4px; width: 34px; border-radius: 4px; margin-top: 14px; }
+
+    /* ---------- safety ---------- */
+    .safety-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px 40px; margin-top: 42px; }
+    .safety-item { display: flex; gap: 14px; }
+    .safety-item .ico {
+      flex: none; width: 38px; height: 38px; border-radius: 11px;
+      display: grid; place-items: center; background: var(--blue-soft); color: var(--blue);
+    }
+    .safety-item .ico svg { width: 20px; height: 20px; }
+    .safety-item h4 { margin: 0 0 4px; font-size: 16px; }
+    .safety-item p { margin: 0; color: var(--ink-2); font-size: 14px; }
+
+    /* ---------- quickstart ---------- */
+    .quickstart { background: var(--ink); color: #E9EDF4; border-radius: 28px; padding: 48px; display: grid; grid-template-columns: .9fr 1.1fr; gap: 40px; align-items: center; }
+    .quickstart h2 { color: #fff; font-size: clamp(24px, 3vw, 34px); margin: 0; letter-spacing: -.02em; }
+    .quickstart p { color: #AEB8C8; margin: 14px 0 0; font-size: 15px; }
+    .quickstart .req { display: flex; gap: 18px; margin-top: 22px; flex-wrap: wrap; font-size: 13.5px; color: #C6CFDD; }
+    .quickstart .req b { color: #fff; }
+    pre.code {
+      background: #0E1728; border: 1px solid #24344F; border-radius: 16px;
+      padding: 22px; margin: 0; overflow-x: auto;
+      font-family: "SF Mono", ui-monospace, "JetBrains Mono", Menlo, Consolas, monospace;
+      font-size: 13.5px; line-height: 1.75; color: #D6DEEA;
+    }
+    pre.code .c { color: #6E7C93; }
+    pre.code .cmd { color: #7FD1A6; }
+    pre.code .arg { color: #F2C46B; }
+    pre.code .win { color: #8AA8D8; }
+
+    /* ---------- cta ---------- */
+    .cta {
+      text-align: center; padding: 78px 0 84px;
+      background:
+        radial-gradient(50% 120% at 50% 0%, rgba(51,92,133,.12), transparent 70%),
+        var(--cream);
+    }
+    .cta h2 { font-size: clamp(28px, 3.6vw, 44px); letter-spacing: -.025em; margin: 0; font-weight: 840; }
+    .cta p { color: var(--ink-2); font-size: 17px; margin: 16px auto 0; max-width: 52ch; }
+    .cta .hero-actions { justify-content: center; }
+
+    /* ---------- footer ---------- */
+    footer { border-top: 1px solid var(--line); background: #fff; }
+    .foot-inner { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 30px 0; flex-wrap: wrap; }
+    .foot-inner .brand { font-size: 17px; }
+    .foot-links { display: flex; gap: 22px; flex-wrap: wrap; font-size: 13.5px; color: var(--muted); }
+    .foot-links a:hover { color: var(--blue); }
+    .foot-note { font-size: 12.5px; color: var(--muted); }
+
+    /* ---------- reveal ---------- */
+    .js .reveal { opacity: 0; transform: translateY(16px); transition: opacity .6s ease, transform .6s ease; }
+    .js .reveal.in { opacity: 1; transform: none; }
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      .js .reveal { opacity: 1; transform: none; transition: none; }
+      .feature:hover { transform: none; }
+    }
+
+    /* ---------- responsive ---------- */
+    @media (max-width: 980px) {
+      .hero-grid { grid-template-columns: 1fr; gap: 36px; padding: 52px 0 48px; }
+      .hero-art { order: -1; max-width: 560px; }
+      .features .grid { grid-template-columns: 1fr; }
+      .mode-grid { grid-template-columns: repeat(2, 1fr); }
+      .quickstart { grid-template-columns: 1fr; padding: 34px; }
+      .safety-grid { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 720px) {
+      .nav-links { display: none; }
+      .nav-cta .btn-ghost { display: none; }
+      .menu-toggle { display: inline-flex; }
+      .nav.open .nav-links {
+        display: flex; flex-direction: column; gap: 4px;
+        position: absolute; top: 68px; left: 0; right: 0;
+        background: var(--cream); border-bottom: 1px solid var(--line);
+        padding: 12px 24px 20px;
+      }
+      .nav.open .nav-links a { padding: 10px 0; font-size: 16px; }
+      .feature { grid-template-columns: 1fr; }
+      .feature .thumb { max-width: 240px; }
+      .mode-grid { grid-template-columns: 1fr; }
+      section.block { padding: 64px 0; }
+      .float-tag { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <header class="nav" id="nav">
+    <div class="wrap nav-inner">
+      <a class="brand" href="#top" aria-label="Tomia 首页">
+        <svg viewBox="0 0 32 32" aria-hidden="true">
+          <path d="M7 12.5 10.2 7l3.4 3.3h4.8L21.8 7 25 12.5V20a6.5 6.5 0 0 1-6.5 6.5h-5A6.5 6.5 0 0 1 7 20z" fill="none" stroke="#17233B" stroke-width="2.1" stroke-linejoin="round"/>
+          <path d="M10.2 7 12 9.9M21.8 7 20 9.9" stroke="#335C85" stroke-width="2.1" stroke-linecap="round"/>
+          <circle cx="12.6" cy="17" r="1.5" fill="#17233B"/><circle cx="19.4" cy="17" r="1.5" fill="#17233B"/>
+          <path d="M14.6 20.4q1.4 1.1 2.8 0" stroke="#17233B" stroke-width="1.6" fill="none" stroke-linecap="round"/>
+        </svg>
+        Tomia
+      </a>
+      <nav class="nav-links">
+        <a href="#features">核心能力</a>
+        <a href="#modes">工作模式</a>
+        <a href="#safety">安全</a>
+        <a href="#start">快速开始</a>
+        <a href="https://github.com/Na-Feng/tomia" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+      <div class="nav-cta">
+        <a class="btn btn-ghost" href="https://github.com/Na-Feng/tomia" target="_blank" rel="noopener">查看源码</a>
+        <a class="btn btn-primary" href="https://github.com/Na-Feng/tomia/releases" target="_blank" rel="noopener">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0 4-4m-4 4-4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+          下载
+        </a>
+        <button class="menu-toggle" id="menuToggle" aria-label="菜单" aria-expanded="false">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#17233B" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- HERO -->
+    <section class="hero">
+      <div class="wrap hero-grid">
+        <div>
+          <span class="eyebrow"><span class="dot"></span>无头多智能体研发编排引擎</span>
+          <h1>把多种编码智能体，<br /><span class="accent">编排成一支可靠的团队。</span></h1>
+          <p class="lead">Tomia 将 Claude Code、Codex、Antigravity、Pi 与 ACP 等引擎统一到一个确定性控制面：桌面 / Web 工作台、双擎协作、多角色闭环与确定性流水线，一套控制面全搞定。</p>
+          <div class="hero-actions">
+            <a class="btn btn-primary" href="https://github.com/Na-Feng/tomia/releases" target="_blank" rel="noopener">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0 4-4m-4 4-4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+              下载桌面端
+            </a>
+            <a class="btn btn-ghost" href="#start">从源码运行</a>
+          </div>
+          <div class="hero-meta">
+            <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>默认本地安全优先</span>
+            <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>MIT 开源许可</span>
+            <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>macOS · Windows · Linux</span>
+          </div>
+        </div>
+        <div class="hero-art">
+          <div class="frame">
+            <img src="./assets/hero.webp" width="1280" height="854" alt="白猫吉祥物在工作台前调度多个编码智能体" fetchpriority="high" />
+          </div>
+          <span class="float-tag t1"><span class="pin" style="background:var(--green)"></span>双擎 · 多角色协作</span>
+          <span class="float-tag t2"><span class="pin" style="background:var(--amber)"></span>确定性流水线</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ENGINES STRIP -->
+    <div class="engines">
+      <div class="wrap">
+        <span class="label">统一接入主流编码智能体</span>
+        <div class="chips">
+          <span class="chip"><i style="background:#335C85"></i>Claude Code</span>
+          <span class="chip"><i style="background:#1E734D"></i>Codex</span>
+          <span class="chip"><i style="background:#6B4FA0"></i>Antigravity</span>
+          <span class="chip"><i style="background:#B4761A"></i>Pi</span>
+          <span class="chip"><i style="background:#17233B"></i>通用 ACP</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- FEATURES -->
+    <section class="block features" id="features">
+      <div class="wrap">
+        <div class="sec-head">
+          <span class="eyebrow"><span class="dot"></span>核心能力</span>
+          <h2>一支智能体团队，一个确定性控制面</h2>
+          <p>从单机对话到多角色自动交付，Tomia 用统一的协议、事件日志与质量门禁，把不可控的智能体串成可控的研发流程。</p>
+        </div>
+        <div class="grid">
+          <article class="feature reveal">
+            <div class="thumb"><img src="./assets/engines.webp" width="900" height="900" alt="统一接入多种编码引擎" loading="lazy" /></div>
+            <div>
+              <div class="tagline c-blue">多引擎统一接入</div>
+              <h3>一套协议，接多家引擎</h3>
+              <p>通过官方 SDK / 协议接入 Claude Code、Codex、Antigravity、Pi 与通用 ACP Agent，支持本机原生账号与自定义供应商隔离路由。</p>
+            </div>
+          </article>
+          <article class="feature reveal">
+            <div class="thumb"><img src="./assets/fusion.webp" width="900" height="900" alt="双擎协作 Fusion" loading="lazy" /></div>
+            <div>
+              <div class="tagline c-amber">双擎协作 · Fusion</div>
+              <h3>Lead 主控 + Sidekick 副手</h3>
+              <p>两个持久会话跨引擎混搭：主引擎规划与主控，副手并行执行，增量 Diff 裁剪，一个盯全局、一个补细节。</p>
+            </div>
+          </article>
+          <article class="feature reveal">
+            <div class="thumb"><img src="./assets/collab.webp" width="900" height="900" alt="多角色协作闭环" loading="lazy" /></div>
+            <div>
+              <div class="tagline c-green">多角色协作 · Collab</div>
+              <h3>需求 → 执行 ↔ 审查 → 交付</h3>
+              <p>严格串行闭环，支持方案确认门、断点恢复与随时原地接管，让每一轮改动都被审查、被交付。</p>
+            </div>
+          </article>
+          <article class="feature reveal">
+            <div class="thumb"><img src="./assets/pipeline.webp" width="900" height="900" alt="确定性流水线" loading="lazy" /></div>
+            <div>
+              <div class="tagline c-purple">确定性流水线</div>
+              <h3>YAML 任务图，Git Worktree 集成</h3>
+              <p>范围互斥调度、独立 Worktree、不可变检查点门禁与收敛熔断；状态变迁先写 SQLite WAL 事件日志，可回放、可恢复。</p>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- MODES -->
+    <section class="block modes" id="modes">
+      <div class="wrap">
+        <div class="sec-head">
+          <span class="eyebrow"><span class="dot"></span>工作模式</span>
+          <h2>从日常编码到自动交付，随场景切换</h2>
+          <p>同一套工作台里，按任务复杂度在四种模式间自由流转。</p>
+        </div>
+        <div class="mode-grid">
+          <div class="mode reveal">
+            <span class="k c-blue">Code</span>
+            <h4>编码</h4>
+            <p>流式对话、思考过程与实时工具时间线，工作区 Diff、行号预览、Worktree 隔离与一键合入。</p>
+            <div class="bar" style="background:var(--blue)"></div>
+          </div>
+          <div class="mode reveal">
+            <span class="k c-green">Plan</span>
+            <h4>规划</h4>
+            <p>只读探索架构与方案，支持跨引擎结构化问答，一键切回编码执行。</p>
+            <div class="bar" style="background:var(--green)"></div>
+          </div>
+          <div class="mode reveal">
+            <span class="k c-amber">Fusion</span>
+            <h4>双擎</h4>
+            <p>Lead 主控 + Sidekick 副手双持久会话，跨引擎混搭，按助手名录自主委派。</p>
+            <div class="bar" style="background:var(--amber)"></div>
+          </div>
+          <div class="mode reveal">
+            <span class="k c-purple">Collab</span>
+            <h4>多角色协作</h4>
+            <p>需求确认 → 执行 ↔ 审查 → 终审交付的严格串行闭环，断点可恢复。</p>
+            <div class="bar" style="background:var(--purple)"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SAFETY -->
+    <section class="block" id="safety">
+      <div class="wrap">
+        <div class="sec-head">
+          <span class="eyebrow"><span class="dot"></span>安全与数据</span>
+          <h2>默认本地安全优先</h2>
+          <p>所有运行数据收敛在项目内，回环地址监听与高熵令牌是默认值，而不是可选项。</p>
+        </div>
+        <div class="safety-grid">
+          <div class="safety-item reveal">
+            <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg></div>
+            <div><h4>回环监听 · 令牌登录</h4><p>Web 工作台与 MCP 网关默认只绑定 127.0.0.1，并启用高熵访问令牌与 HttpOnly Cookie 认证。</p></div>
+          </div>
+          <div class="safety-item reveal">
+            <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h18M3 12h18M3 17h18"/></svg></div>
+            <div><h4>数据收敛在项目内</h4><p>状态库、工件、Worktree、日志与报告统一落盘于 .tomia/runtime/，不写用户目录。</p></div>
+          </div>
+          <div class="safety-item reveal">
+            <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="m9 12 2 2 4-4"/></svg></div>
+            <div><h4>工具面物理分离</h4><p>Worker MCP 令牌按会话动态签发且不落盘，Lead 与 Worker 工具面隔离，密钥以 0600 权限单存并脱敏。</p></div>
+          </div>
+          <div class="safety-item reveal">
+            <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M8 9h8M8 13h5"/></svg></div>
+            <div><h4>沙盒预览禁用脚本</h4><p>HTML/SVG 预览固定 CSP script-src 'none'，无法访问主站 API 或读取 Cookie。</p></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- QUICKSTART -->
+    <section class="block" id="start">
+      <div class="wrap">
+        <div class="quickstart">
+          <div>
+            <h2>从源码运行</h2>
+            <p>克隆仓库，安装依赖并构建后，即可在任意目标项目中启动守护进程与 Web 工作台。</p>
+            <div class="req">
+              <span><b>Node.js</b> ≥ 22.13</span>
+              <span><b>Git</b></span>
+              <span><b>引擎 CLI</b> 按需安装</span>
+            </div>
+            <div class="hero-actions" style="margin-top:26px">
+              <a class="btn btn-primary" href="https://github.com/Na-Feng/tomia" target="_blank" rel="noopener">前往 GitHub 仓库</a>
+            </div>
+          </div>
+          <pre class="code"><code><span class="c"># 克隆并构建</span>
+<span class="cmd">git clone</span> <span class="arg">https://github.com/Na-Feng/tomia.git</span>
+<span class="cmd">cd</span> tomia
+<span class="cmd">npm install</span>
+<span class="cmd">npm run build</span>
+
+<span class="c"># 在目标项目中启动守护进程与 Web 工作台</span>
+<span class="cmd">node</span> <span class="arg">/path/to/tomia/dist/cli.js</span> <span class="win">init</span>
+<span class="cmd">node</span> <span class="arg">/path/to/tomia/dist/cli.js</span> <span class="win">daemon start</span>
+<span class="cmd">node</span> <span class="arg">/path/to/tomia/dist/cli.js</span> <span class="win">daemon status</span>  <span class="c"># 查看回环地址与令牌</span></code></pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- CTA -->
+    <section class="cta">
+      <div class="wrap">
+        <h2>现在就把它装进你的工作流</h2>
+        <p>下载桌面客户端，或从源码启动；把重复的协作与审查交给一支确定性的智能体团队。</p>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="https://github.com/Na-Feng/tomia/releases" target="_blank" rel="noopener">下载桌面端</a>
+          <a class="btn btn-ghost" href="https://github.com/Na-Feng/tomia" target="_blank" rel="noopener">查看源码</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap foot-inner">
+      <a class="brand" href="#top">
+        <svg viewBox="0 0 32 32" aria-hidden="true" style="width:26px;height:26px">
+          <path d="M7 12.5 10.2 7l3.4 3.3h4.8L21.8 7 25 12.5V20a6.5 6.5 0 0 1-6.5 6.5h-5A6.5 6.5 0 0 1 7 20z" fill="none" stroke="#17233B" stroke-width="2.1" stroke-linejoin="round"/>
+          <circle cx="12.6" cy="17" r="1.5" fill="#17233B"/><circle cx="19.4" cy="17" r="1.5" fill="#17233B"/>
+        </svg>
+        Tomia
+      </a>
+      <nav class="foot-links">
+        <a href="https://github.com/Na-Feng/tomia" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/Na-Feng/tomia/releases" target="_blank" rel="noopener">Releases</a>
+        <a href="https://github.com/Na-Feng/tomia/blob/main/CHANGELOG.md" target="_blank" rel="noopener">变更日志</a>
+        <a href="https://github.com/Na-Feng/tomia/blob/main/SECURITY.md" target="_blank" rel="noopener">安全策略</a>
+        <a href="https://github.com/Na-Feng/tomia/blob/main/LICENSE" target="_blank" rel="noopener">MIT 许可</a>
+      </nav>
+      <span class="foot-note">© 2026 Na-Feng · Tomia</span>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      var nav = document.getElementById('nav');
+      var toggle = document.getElementById('menuToggle');
+      if (toggle) {
+        toggle.addEventListener('click', function () {
+          var open = nav.classList.toggle('open');
+          toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+        });
+        nav.querySelectorAll('.nav-links a').forEach(function (a) {
+          a.addEventListener('click', function () { nav.classList.remove('open'); toggle.setAttribute('aria-expanded', 'false'); });
+        });
+      }
+      var els = document.querySelectorAll('.reveal');
+      if ('IntersectionObserver' in window && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        var io = new IntersectionObserver(function (entries) {
+          entries.forEach(function (e) { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } });
+        }, { threshold: 0.15, rootMargin: '0px 0px -40px 0px' });
+        els.forEach(function (el) { io.observe(el); });
+      } else {
+        els.forEach(function (el) { el.classList.add('in'); });
+      }
+    })();
+  </script>
+</body>
+</html>

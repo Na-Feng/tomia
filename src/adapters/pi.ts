@@ -1,0 +1,368 @@
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { Type } from "typebox";
+import {
+  DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager, createAgentSession, defineTool,
+  type AgentSession, type ContextUsage,
+} from "@earendil-works/pi-coding-agent";
+import type { EngineAdapter, EngineEvent, FusionDelegationInput, SessionHandle, SessionSpec, TurnInput, TurnReceipt, TurnReport, Usage } from "../types.js";
+import { AsyncQueue } from "./util.js";
+import { buildPiAskUserResult, normalizePiAskUser } from "./question-shared.js";
+
+export interface PiState {
+  spec: SessionSpec;
+  session?: AgentSession;
+  events: AsyncQueue<EngineEvent>;
+  text: string;
+  report?: TurnReport;
+  usage: { input: number; output: number; cacheRead: number; cacheWrite: number };
+  approvals: Map<string, (decision: unknown) => void>;
+}
+
+type RecordValue = Record<string, unknown>;
+export type PiTotals = { input: number; output: number; cacheRead: number; cacheWrite?: number };
+
+export class PiAdapter implements EngineAdapter {
+  readonly engine = "pi" as const;
+  private readonly states = new Map<string, PiState>();
+
+  private readonly readArtifact: (uri: string, options: { offset?: number; limit?: number; grep?: string }) => string;
+
+  constructor(readArtifact?: (uri: string, options: { offset?: number; limit?: number; grep?: string }) => string) {
+    this.readArtifact = readArtifact ?? (() => { throw new Error("Artifact reader unavailable"); });
+  }
+
+  async capabilities(): Promise<Record<string, unknown>> {
+    return { resume: true, interrupt: true, steer: "native", permissionCallback: false, compactionEvent: true, structuredOutput: false, nativeSandbox: false, imageInput: true, usageReporting: "cost", tested_version: "1.6.0" };
+  }
+
+  async open(spec: SessionSpec): Promise<SessionHandle> {
+    if (spec.sandbox === "L2" || spec.sandbox === "L3") throw new Error(`Pi runs in-process; sandbox ${spec.sandbox} is not enforceable`);
+    this.states.set(spec.sessionId, { spec, events: new AsyncQueue<EngineEvent>(), text: "", approvals: new Map(), usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } });
+    return { sessionId: spec.sessionId, ...(spec.engineSessionRef ? { engineSessionRef: spec.engineSessionRef } : {}) };
+  }
+
+  async sendTurn(handle: SessionHandle, input: TurnInput): Promise<TurnReceipt> {
+    const state = this.require(handle);
+    if (!state.session) await this.start(state);
+    const session = state.session;
+    if (!session) throw new Error("Pi session did not start");
+    state.text = "";
+    state.report = undefined;
+    state.events.push({ type: "turn.started", turnId: input.messageId });
+    const images = buildPiImages(input);
+    if (session.isStreaming) {
+      const content = images.length ? [{ type: "text" as const, text: input.text }, ...images] : input.text;
+      await session.sendUserMessage(content, { deliverAs: "followUp", expandPromptTemplates: false });
+    } else {
+      await session.prompt(input.text, { expandPromptTemplates: false, ...(images.length ? { images } : {}) });
+    }
+    return { accepted: true, delivery: "native" };
+  }
+
+  async steer(handle: SessionHandle, text: string): Promise<TurnReceipt> {
+    const session = this.require(handle).session;
+    if (!session) return { accepted: false, delivery: "queued", reason: "NO_ACTIVE_TURN" };
+    await session.sendUserMessage(text, { deliverAs: "steer", expandPromptTemplates: false });
+    return { accepted: true, delivery: "native" };
+  }
+
+  async interrupt(handle: SessionHandle): Promise<void> {
+    await this.require(handle).session?.abort();
+  }
+
+  async respond(handle: SessionHandle, requestId: string, decision: unknown): Promise<void> {
+    const state = this.require(handle);
+    const resolveDecision = state.approvals.get(requestId);
+    if (!resolveDecision) throw new Error(`Approval not found: ${requestId}`);
+    state.approvals.delete(requestId);
+    resolveDecision(decision);
+  }
+
+  async suspend(handle: SessionHandle): Promise<void> {
+    const state = this.require(handle);
+    state.session?.dispose();
+    state.session = undefined;
+    state.events.close();
+  }
+
+  async resume(ref: string, spec: SessionSpec): Promise<SessionHandle> {
+    const state: PiState = { spec: { ...spec, engineSessionRef: ref }, events: new AsyncQueue<EngineEvent>(), text: "", approvals: new Map(), usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } };
+    this.states.set(spec.sessionId, state);
+    return { sessionId: spec.sessionId, engineSessionRef: ref };
+  }
+
+  async updateConfig(handle: SessionHandle, patch: { model?: string; effort?: string; access?: "write" | "read_only" }): Promise<boolean> {
+    const state = this.require(handle);
+    if (patch.model !== undefined && patch.model !== state.spec.model) return false;
+    if (patch.effort !== undefined && patch.effort !== state.spec.effort) {
+      state.spec.effort = patch.effort;
+      state.session?.setThinkingLevel(patch.effort as "low" | "medium" | "high" | "xhigh" | "max");
+    }
+    if (patch.access !== undefined && patch.access !== state.spec.access) {
+      state.spec.access = patch.access;
+      state.session?.setActiveToolsByName(patch.access === "read_only" ? ["read", "grep", "find", "ls", "artifact_get", "ask_user"] : ["read", "bash", "edit", "write", "grep", "find", "ls", "artifact_get", "ask_user"]);
+    }
+    return true;
+  }
+
+  async compact(handle: SessionHandle, options?: { focus?: string }): Promise<{ summary?: string; native: true }> {
+    const state = this.require(handle);
+    if (!state.session) await this.start(state);
+    if (!state.session) throw new Error("Pi session is not open");
+    const result = await state.session.compact(options?.focus) as { summary?: string } | undefined;
+    return { ...(result?.summary?.trim() ? { summary: result.summary.trim() } : {}), native: true };
+  }
+
+  async close(handle: SessionHandle): Promise<void> {
+    const state = this.states.get(handle.sessionId);
+    if (!state) return;
+    state.session?.dispose();
+    state.events.close();
+    this.states.delete(handle.sessionId);
+  }
+
+  async *events(handle: SessionHandle): AsyncIterable<EngineEvent> {
+    yield* this.require(handle).events;
+  }
+
+  private async start(state: PiState): Promise<void> {
+    const agentDir = state.spec.env.TOMIA_AGENT_DIR;
+    if (!agentDir) throw new Error("Pi requires TOMIA_AGENT_DIR");
+    const sessionDir = state.spec.env.TOMIA_SESSION_DIR;
+    const modelsFile = resolve(agentDir, "models.json");
+    const modelRuntime = await ModelRuntime.create({
+      authPath: resolve(agentDir, "auth.json"),
+      modelsPath: existsSync(modelsFile) ? modelsFile : null,
+      refreshOnCreate: false,
+    });
+    const configuredModel = state.spec.model ?? readPiDefaultModel(resolve(agentDir, "settings.json"));
+    const model = parseModel(modelRuntime, configuredModel);
+    const settings = SettingsManager.inMemory({}, { projectTrusted: true });
+    const isLeadInteractive = state.spec.role === "interactive" || state.spec.role === "fusion:lead";
+    const loader = new DefaultResourceLoader({
+      cwd: state.spec.cwd, agentDir, settingsManager: settings, systemPrompt: isLeadInteractive ? `${state.spec.systemPrompt}\nWhen key requirements or technical choices are ambiguous, prefer calling the ask_user tool to confirm with the user.` : state.spec.systemPrompt,
+      noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true,
+    });
+    await loader.reload();
+    const manager = state.spec.engineSessionRef
+      ? SessionManager.open(state.spec.engineSessionRef, sessionDir, state.spec.cwd)
+      : SessionManager.create(state.spec.cwd, sessionDir);
+    const tools = this.tools(state);
+    const result = await createAgentSession({
+      cwd: state.spec.cwd, agentDir, modelRuntime, model, settingsManager: settings, resourceLoader: loader, sessionManager: manager,
+      ...(state.spec.access === "read_only" ? { tools: ["read", "grep", "find", "ls"] } : {}),
+      ...(state.spec.effort ? { thinkingLevel: state.spec.effort as "low" | "medium" | "high" | "xhigh" | "max" } : {}),
+      customTools: tools,
+    });
+    state.session = result.session;
+    state.spec.engineSessionRef = manager.getSessionFile() ?? manager.getSessionId();
+    state.events.push({ type: "session.opened", ref: state.spec.engineSessionRef });
+    result.session.subscribe((event) => this.onEvent(state, event));
+  }
+
+  private tools(state: PiState): ReturnType<typeof defineTool>[] {
+    const readArtifact = this.readArtifact;
+    const names = new Set(selectPiToolNames(state.spec.role, Boolean(state.spec.onSidekickRun)));
+    const tools: ReturnType<typeof defineTool>[] = [];
+    if (names.has("report")) tools.push(defineTool({
+      name: "report", label: "Report", description: "Report the turn outcome to Tomia.",
+      parameters: Type.Object({
+        status: Type.Union([Type.Literal("done"), Type.Literal("blocked"), Type.Literal("needs_input")]),
+        summary: Type.String(), artifacts: Type.Optional(Type.Array(Type.String())), question: Type.Optional(Type.String()),
+      }),
+      async execute(_id, params) {
+        state.report = params as TurnReport;
+        return { content: [{ type: "text", text: "Report received" }], details: {} };
+      },
+    }));
+    if (names.has("artifact_get")) tools.push(defineTool({
+      name: "artifact_get", label: "Artifact read", description: "Read a Tomia artifact by URI.",
+      parameters: Type.Object({ uri: Type.String(), offset: Type.Optional(Type.Number()), limit: Type.Optional(Type.Number()), grep: Type.Optional(Type.String()) }),
+      async execute(_id, params) {
+        const value = readArtifact(params.uri, params);
+        return { content: [{ type: "text", text: value }], details: {} };
+      },
+    }));
+    if (names.has("ask_user")) tools.push(buildPiAskUserTool(state));
+    if (names.has("sidekick_run") && state.spec.onSidekickRun) {
+      const onSidekickRun = state.spec.onSidekickRun;
+      tools.push(defineTool({
+        name: "sidekick_run", label: "Sidekick run",
+        description: "Delegate execution, multi-file edits, exploration, or verification to the persistent Sidekick agent.",
+        parameters: Type.Object({
+          brief: Type.String(),
+          mode: Type.Optional(Type.Union([Type.Literal("execute"), Type.Literal("explore"), Type.Literal("verify")])),
+          constraints: Type.Optional(Type.Array(Type.String())),
+          acceptance: Type.Optional(Type.Array(Type.String())),
+          target_files: Type.Optional(Type.Array(Type.String())),
+          reset_context: Type.Optional(Type.Boolean()),
+        }),
+        async execute(_id, params) {
+          const result = await onSidekickRun(params as FusionDelegationInput);
+          return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }], details: {} };
+        },
+      }));
+    }
+    return tools;
+  }
+
+  private onEvent(state: PiState, event: { type: string } & RecordValue): void {
+    applyPiEvent(state, event);
+  }
+
+  private require(handle: SessionHandle): PiState {
+    const state = this.states.get(handle.sessionId);
+    if (!state) throw new Error(`Pi session not found: ${handle.sessionId}`);
+    return state;
+  }
+}
+
+export function buildPiAskUserTool(state: PiState): ReturnType<typeof defineTool> {
+  const optionSchema = Type.Object({
+    label: Type.String(),
+    description: Type.Optional(Type.String()),
+    preview: Type.Optional(Type.String()),
+  });
+  return defineTool({
+    name: "ask_user", label: "Ask user",
+    description: "Ask the user structured clarifying questions (single choice, multi-select, or text input) and wait for their answer.",
+    parameters: Type.Object({
+      title: Type.Optional(Type.String()),
+      questions: Type.Optional(Type.Array(Type.Object({
+        id: Type.Optional(Type.String()),
+        header: Type.Optional(Type.String()),
+        question: Type.String(),
+        multiSelect: Type.Optional(Type.Boolean()),
+        allowOther: Type.Optional(Type.Boolean()),
+        secret: Type.Optional(Type.Boolean()),
+        options: Type.Optional(Type.Array(optionSchema)),
+      }))),
+      question: Type.Optional(Type.String()),
+      header: Type.Optional(Type.String()),
+      multiSelect: Type.Optional(Type.Boolean()),
+      allowOther: Type.Optional(Type.Boolean()),
+      secret: Type.Optional(Type.Boolean()),
+      options: Type.Optional(Type.Array(optionSchema)),
+    }),
+    async execute(toolCallId, params) {
+      const requestId = toolCallId || `pi-ask-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+      const normalized = normalizePiAskUser(params as Record<string, unknown>);
+      state.events.push({ type: "question.asked", requestId, detail: normalized });
+      const decision = await new Promise((resolveDecision) => state.approvals.set(requestId, resolveDecision));
+      const result = buildPiAskUserResult(normalized, decision);
+      return { content: [{ type: "text", text: JSON.stringify(result) }], details: result };
+    },
+  });
+}
+
+export function applyPiEvent(state: PiState, event: { type: string } & RecordValue): void {
+  if (event.type === "agent_start") {
+    state.text = "";
+  } else if (event.type === "message_update") {
+    const assistantEvent = event.assistantMessageEvent as RecordValue | undefined;
+    const delta = assistantEvent?.type === "text_delta" && typeof assistantEvent.delta === "string" ? assistantEvent.delta : "";
+    if (delta) {
+      state.text += delta;
+      state.events.push({ type: "message.delta", text: delta });
+    } else if (assistantEvent?.type === "thinking_delta" && typeof assistantEvent.delta === "string" && assistantEvent.delta) {
+      state.events.push({ type: "reasoning.delta", text: assistantEvent.delta });
+    }
+  } else if (event.type === "message_end") {
+    const message = event.message as RecordValue;
+    if (message.role === "assistant") {
+      if (Array.isArray(message.content)) {
+        for (const block of message.content) {
+          if (!block || typeof block !== "object") continue;
+          const image = block as RecordValue;
+          if (image.type === "image" && typeof image.data === "string") {
+            state.events.push({ type: "message.image", mimeType: String(image.mimeType ?? "image/png"), data: image.data });
+          }
+        }
+      }
+      const text = blocksText(message.content);
+      if (text) { state.text = text; state.events.push({ type: "message.completed", text }); }
+    }
+  } else if (event.type === "tool_execution_start") {
+    state.events.push({ type: "tool.started", name: String(event.toolName), input: event.args, ...(event.toolCallId ? { toolCallId: String(event.toolCallId) } : {}) });
+  } else if (event.type === "tool_execution_update") {
+    const partial = event.partialResult;
+    const delta = typeof partial === "string" ? partial : blocksText((partial as RecordValue | undefined)?.content);
+    if (delta) state.events.push({ type: "tool.output", name: String(event.toolName ?? "tool"), ...(event.toolCallId ? { toolCallId: String(event.toolCallId) } : {}), delta });
+  } else if (event.type === "tool_execution_end") {
+    state.events.push({ type: "tool.completed", name: String(event.toolName), output: event.result, ...(event.toolCallId ? { toolCallId: String(event.toolCallId) } : {}) });
+  } else if (event.type === "compaction_start") {
+    state.events.push({ type: "turn.status", phase: "compacting" });
+  } else if (event.type === "compaction_end" && !event.aborted) {
+    state.events.push({ type: "context.compacted" });
+  } else if (event.type === "agent_end") {
+    const stats = state.session?.getSessionStats();
+    const totals = { input: stats?.tokens.input ?? 0, output: stats?.tokens.output ?? 0, cacheRead: stats?.tokens.cacheRead ?? 0, cacheWrite: stats?.tokens.cacheWrite ?? 0 };
+    state.events.push({ type: "usage.reported", usage: mapPiUsage(totals, state.usage, state.session?.getContextUsage()) });
+    state.usage = totals;
+    if (state.report) state.events.push({ type: "message.completed", text: JSON.stringify(state.report), structured: state.report });
+    state.events.push({ type: "turn.completed", outcome: state.report?.status === "blocked" ? "blocked" : state.report?.status === "needs_input" ? "needs_input" : "done" });
+  } else if (event.type === "auto_retry_end" && event.success === false) {
+    state.events.push({ type: "turn.failed", kind: "engine_error", message: String(event.finalError ?? "") });
+  }
+}
+
+function blocksText(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content.filter((block): block is { type: "text"; text: string } => Boolean(block && typeof block === "object" && (block as RecordValue).type === "text")).map((block) => block.text).join("");
+}
+
+function parseModel(runtime: ModelRuntime, value?: string) {
+  if (value) {
+    const slash = value.indexOf("/");
+    if (slash < 1) throw new Error(`Pi model must be provider/model: ${value}`);
+    const model = runtime.getModel(value.slice(0, slash), value.slice(slash + 1));
+    if (!model) throw new Error(`Pi model not found: ${value}`);
+    return model;
+  }
+  const available = runtime.getAvailableSnapshot();
+  const first = available[0];
+  if (!first) throw new Error("Pi has no configured model; set role model or connect a provider");
+  return first;
+}
+
+function readPiDefaultModel(settingsPath: string): string | undefined {
+  if (!existsSync(settingsPath)) return undefined;
+  try {
+    const parsed = JSON.parse(readFileSync(settingsPath, "utf8")) as Record<string, unknown>;
+    const provider = typeof parsed.defaultProvider === "string" ? parsed.defaultProvider : "";
+    const model = typeof parsed.defaultModel === "string" ? parsed.defaultModel : "";
+    if (provider && model) return `${provider}/${model}`;
+    return model || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function buildPiImages(input: TurnInput): Array<{ type: "image"; mimeType: string; data: string }> {
+  return (input.images ?? []).map((image) => ({
+    type: "image" as const,
+    mimeType: image.mime_type,
+    data: readFileSync(image.local_path).toString("base64"),
+  }));
+}
+
+export function mapPiUsage(totals: PiTotals, prev: PiTotals, context: ContextUsage | undefined): Usage {
+  const deltaInput = Math.max(0, totals.input - prev.input);
+  const deltaCacheRead = Math.max(0, totals.cacheRead - prev.cacheRead);
+  const deltaCacheWrite = Math.max(0, (totals.cacheWrite ?? 0) - (prev.cacheWrite ?? 0));
+  return {
+    input_tokens: deltaInput + deltaCacheRead + deltaCacheWrite, output_tokens: Math.max(0, totals.output - prev.output),
+    cached_input_tokens: deltaCacheRead, cost_usd: 0,
+    ...(totals.cacheWrite !== undefined || prev.cacheWrite !== undefined ? { cache_write_input_tokens: deltaCacheWrite } : {}),
+    ...(context && context.tokens !== null ? { context_tokens: context.tokens, context_window: context.contextWindow } : {}),
+  };
+}
+
+export function selectPiToolNames(role: string, hasSidekickRun: boolean): string[] {
+  if (role === "interactive") return ["artifact_get", "ask_user"];
+  if (role === "fusion:lead") return hasSidekickRun ? ["artifact_get", "ask_user", "sidekick_run"] : ["artifact_get", "ask_user"];
+  if (role === "fusion:sidekick" || role.startsWith("collab:")) return ["artifact_get"];
+  return ["report", "artifact_get", "ask_user"];
+}

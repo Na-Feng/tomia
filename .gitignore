@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.tmp/
+.tomia/runtime/
+.DS_Store
+*.log
+desktop/node_modules/
+desktop/dist/
+desktop/release/
+desktop/.server-stage/

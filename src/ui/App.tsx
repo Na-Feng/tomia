@@ -1,0 +1,465 @@
+import { lazy, startTransition, Suspense, useCallback, useEffect, useState } from "react";
+import { IconArrowLeft, IconClose, IconPanelClose, IconInfo, IconOutline, IconSearch, IconSidebarLeft } from "./icons";
+import { MascotLoading, TomiaHeroBanner } from "./components/TomiaMascot";
+import { illustration } from "./mascotAssets";
+import { shallowEqual, store, useMediaQuery, useWorkbenchSelector } from "./store";
+import { groupAssistantRuns, isActiveAssistantStatus } from "./assistantTimeline";
+import { dispatchComposerCommand } from "./composerBridge";
+import { pushToast } from "./toast";
+import { computeDocumentTitle, summarizeThreadAttention } from "./turnInsights";
+import { Sidebar } from "./components/Sidebar";
+import { Composer, type ComposerExternalDraft } from "./components/Composer";
+import { ToastViewport } from "./components/ToastViewport";
+import { Dialog, ErrorBoundary, MOD_KEY, Tooltip, hasOpenLayer } from "./components/Overlay";
+import { getDesktopBridge, openExternalUrl } from "./desktop";
+import { dismissUpdateVersion, useUpdateState, visibleUpdateInfo } from "./update";
+
+const ConversationPane = lazy(() => import("./components/ConversationPane").then((m) => ({ default: m.ConversationPane })));
+const SettingsWorkspace = lazy(() => import("./components/SettingsWorkspace").then((m) => ({ default: m.SettingsWorkspace })));
+const WorkspaceDiffPane = lazy(() => import("./components/WorkspaceDiffPane").then((m) => ({ default: m.WorkspaceDiffPane })));
+const PipelineRunView = lazy(() => import("./components/PipelineRunView").then((m) => ({ default: m.PipelineRunView })));
+const PipelineTaskView = lazy(() => import("./components/PipelineTaskView").then((m) => ({ default: m.PipelineTaskView })));
+const PipelineLaunchView = lazy(() => import("./components/PipelineLaunchView").then((m) => ({ default: m.PipelineLaunchView })));
+const CommandPalette = lazy(() => import("./components/CommandPalette").then((m) => ({ default: m.CommandPalette })));
+
+let settingsChunkRequested = false;
+function preloadSettings(): void {
+  if (settingsChunkRequested) return;
+  settingsChunkRequested = true;
+  void import("./components/SettingsWorkspace").catch(() => { settingsChunkRequested = false; });
+}
+
+export function DraftWelcomeStage({
+  externalDraft,
+  onConsumedDraft,
+}: {
+  externalDraft: ComposerExternalDraft | null;
+  onConsumedDraft: () => void;
+}) {
+  return (
+    <div className="welcome-stage-bg flex min-h-0 flex-1 overflow-y-auto px-4 py-8">
+      <div className="m-auto flex w-full max-w-3xl flex-col gap-6">
+        <TomiaHeroBanner />
+        <div className="space-y-2 text-center">
+          <h1 className="text-xl font-semibold tracking-tight">开始一个新的开发会话</h1>
+          <p className="text-ui text-[var(--muted)]">选择目录或切换自由对话，输入需求或粘贴截图开始</p>
+        </div>
+        <Composer variant="centered" externalDraft={externalDraft} onConsumedDraft={onConsumedDraft} />
+      </div>
+    </div>
+  );
+}
+
+export function App() {
+  const state = useWorkbenchSelector((s) => ({
+    auth: s.auth,
+    routeView: s.route.view,
+    inspectorOpen: s.inspector.open,
+    inspectorMaximized: s.inspector.maximized,
+    activeKind: s.activeKind,
+    activeThreadId: s.activeThreadId,
+    activeRunId: s.activeRunId,
+    activeTaskId: s.activeTaskId,
+    threads: s.threads,
+    activeThread: s.activeKind === "thread" && s.activeThreadId ? s.threads.find((t) => t.id === s.activeThreadId) : undefined,
+    runStatus: s.runDetail?.run.id === s.activeRunId ? s.runDetail?.run.status : s.runs.find((run) => run.id === s.activeRunId)?.status,
+    taskBriefId: s.taskDetail?.task.brief_id ?? s.taskDetail?.task.brief.id,
+    taskTitle: s.taskDetail?.task.brief.title ?? s.tasks.find((task) => task.id === s.activeTaskId)?.brief.title ?? s.activeTaskId,
+    taskRunId: s.taskDetail?.task.run_id ?? s.tasks.find((t) => t.id === s.activeTaskId)?.run_id ?? s.activeRunId ?? "运行",
+    changes: s.changes,
+    assistantActive: s.activeKind === "thread" && s.activeThreadId ? groupAssistantRuns(s.itemsByThread[s.activeThreadId] ?? []).filter((run) => isActiveAssistantStatus(run.status)).length : 0,
+    error: s.error,
+  }), shallowEqual);
+  const inSettings = state.routeView === "settings";
+  const [tokenInput, setTokenInput] = useState("");
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [showSidebar, setShowSidebar] = useState(true);
+  const [mobileMenu, setMobileMenu] = useState(false);
+  const [composerDraft, setComposerDraft] = useState<ComposerExternalDraft | null>(null);
+  const [outlineState, setOutlineState] = useState<{ threadId: string | null; open: boolean }>({ threadId: null, open: false });
+  const [searchState, setSearchState] = useState<{ threadId: string | null; open: boolean }>({ threadId: null, open: false });
+  const [settingsReady, setSettingsReady] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const consumeComposerDraft = useCallback(() => setComposerDraft(null), []);
+  const isMd = useMediaQuery("(min-width: 768px)");
+  const isLg = useMediaQuery("(min-width: 1024px)");
+  const desktopBridge = getDesktopBridge();
+  const desktopPlatform = desktopBridge?.platform;
+  const macDesktop = desktopPlatform === "darwin";
+  const overlayDesktop = desktopPlatform === "win32" || desktopPlatform === "linux";
+  const pendingUpdate = visibleUpdateInfo(useUpdateState());
+
+  useEffect(() => {
+    void store.init();
+    function onKeyDown(e: KeyboardEvent) {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "b") {
+        e.preventDefault();
+        if (window.innerWidth < 768) setMobileMenu((v) => !v);
+        else setShowSidebar((v) => !v);
+      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "j") {
+        e.preventDefault();
+        store.toggleInspector();
+      } else if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "m") {
+        if (store.getSnapshot().route.view === "workbench") {
+          e.preventDefault();
+          store.toggleInspectorMaximized();
+        }
+      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setPaletteOpen((v) => !v);
+      } else if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "f") {
+        const snap = store.getSnapshot();
+        if (snap.route.view === "workbench" && snap.activeKind === "thread" && snap.activeThreadId) {
+          e.preventDefault();
+          const tid = snap.activeThreadId;
+          setSearchState((prev) => ({ threadId: tid, open: prev.threadId === tid ? !prev.open : true }));
+        }
+      } else if ((e.metaKey || e.ctrlKey) && e.key === "/") {
+        if (store.getSnapshot().route.view === "workbench") {
+          e.preventDefault();
+          dispatchComposerCommand({ type: "focus" });
+        }
+      } else if (e.altKey && !e.metaKey && !e.ctrlKey && e.key.toLowerCase() === "a") {
+        const snap = store.getSnapshot();
+        const { waiting, running } = summarizeThreadAttention(snap.threads);
+        const pool = waiting.length > 0 ? waiting : running;
+        if (pool.length > 0) {
+          e.preventDefault();
+          const idx = pool.findIndex((t) => t.id === snap.activeThreadId);
+          const next = pool[(idx + 1) % pool.length] ?? pool[0];
+          if (next) void store.selectThread(next.id);
+        } else {
+          pushToast("当前没有待处理或运行中的会话", "info");
+        }
+      } else if ((e.metaKey || e.ctrlKey) && e.key === ",") {
+        e.preventDefault();
+        if (store.getSnapshot().route.view === "settings") store.requestCloseSettings();
+        else store.openSettings();
+      } else if (e.key === "Escape") {
+        if (store.getSnapshot().route.view === "workbench" && store.getSnapshot().inspector.maximized && !hasOpenLayer()) {
+          e.preventDefault();
+          store.setInspectorMaximized(false);
+        }
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    const idleId = typeof window.requestIdleCallback === "function"
+      ? window.requestIdleCallback(() => preloadSettings())
+      : window.setTimeout(preloadSettings, 500);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      if (typeof window.cancelIdleCallback === "function") window.cancelIdleCallback(idleId);
+      else window.clearTimeout(idleId);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (inSettings && !settingsReady) startTransition(() => setSettingsReady(true));
+  }, [inSettings, settingsReady]);
+
+  useEffect(() => {
+    document.title = computeDocumentTitle(state.threads, state.activeThread);
+  }, [state.threads, state.activeThread]);
+
+  if (state.auth === "loading") {
+    return <div className="h-full desktop-drag-region"><MascotLoading label="正在连接 Tomia 守护进程..." className="h-full" /></div>;
+  }
+
+  if (state.auth === "unauthorized") {
+    return (
+      <div className="welcome-stage-bg flex h-full items-center justify-center p-4 bg-[var(--sidebar)] desktop-drag-region">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            setAuthError(null);
+            void store.authenticate(tokenInput).catch((err) => setAuthError(err instanceof Error ? err.message : "令牌无效"));
+          }}
+          className="w-full max-w-sm rounded-2xl border border-[var(--border-strong)] p-6 space-y-4 surface-popover"
+        >
+          <div className="flex items-center gap-3">
+            <img src={illustration(authError ? "scene-warning" : "state-wave")} width={52} height={52} alt="" className="animate-mascot-float" />
+            <div>
+              <h1 className="text-base font-semibold">连接 Tomia 工作台</h1>
+              <p className="text-xs text-[var(--muted)]">本机回环安全会话</p>
+            </div>
+          </div>
+          <p className="text-ui text-[var(--muted)]">
+            在终端运行 <code className="rounded-md bg-[var(--panel-alt)] px-1.5 py-0.5 text-xs font-mono">tomia daemon status</code> 获取访问令牌。
+          </p>
+          <input
+            type="password"
+            value={tokenInput}
+            onChange={(e) => setTokenInput(e.target.value)}
+            placeholder="粘贴会话令牌..."
+            className="h-9 w-full rounded-lg border border-[var(--border-strong)] bg-[var(--panel-alt)] px-3 text-sm focus:border-[var(--border-strong)] focus:outline-none"
+          />
+          {authError && <div className="text-ui text-[var(--err)]">{authError}</div>}
+          <button type="submit" className="h-9 w-full rounded-lg bg-[var(--brand)] text-sm font-medium text-[var(--on-solid)] transition-[transform,opacity,background-color] duration-120 hover:opacity-95 active:scale-[0.97] cursor-pointer">
+            进入工作台
+          </button>
+        </form>
+      </div>
+    );
+  }
+
+  const showSettings = inSettings && settingsReady;
+  const inspectorOpen = state.inspectorOpen;
+  const inspectorMax = inspectorOpen && state.inspectorMaximized && isLg;
+  const activeThread = state.activeThread;
+  const mobileMenuOpen = mobileMenu && !isMd;
+  const outlineOpen = outlineState.threadId === state.activeThreadId && outlineState.open;
+  function setOutlineOpen(open: boolean) {
+    setOutlineState({ threadId: state.activeThreadId ?? null, open });
+  }
+  const searchOpen = searchState.threadId === state.activeThreadId && searchState.open;
+  function setSearchOpen(open: boolean) {
+    setSearchState({ threadId: state.activeThreadId ?? null, open });
+  }
+  const additions = state.changes.reduce((sum, file) => sum + file.additions, 0);
+  const deletions = state.changes.reduce((sum, file) => sum + file.deletions, 0);
+
+  function populateComposer(text: string, files?: string[]) {
+    setComposerDraft({ text, ...(files?.length ? { files } : {}), nonce: Date.now() });
+  }
+
+  function toggleSidebar() {
+    if (window.innerWidth < 768) setMobileMenu((v) => !v);
+    else setShowSidebar((v) => !v);
+  }
+
+  return (
+    <>
+    <div className={showSettings ? "hidden" : "flex h-full w-full overflow-hidden bg-[var(--bg)]"} inert={showSettings}>
+      <div style={{ width: showSidebar ? 272 : 0 }} className="hidden md:block h-full shrink-0 overflow-hidden transition-[width] duration-220 ease-out" inert={!showSidebar}>
+        <Sidebar onOpenSettings={() => store.openSettings()} onPreloadSettings={preloadSettings} onOpenPalette={() => setPaletteOpen(true)} />
+      </div>
+
+      <Dialog open={mobileMenuOpen} onClose={() => setMobileMenu(false)} label="侧栏" placement="left" className="h-full" overlayClassName="bg-black/45 backdrop-blur-xs">
+        <Sidebar onCloseMobile={() => setMobileMenu(false)} onOpenSettings={() => { setMobileMenu(false); store.openSettings(); }} onPreloadSettings={preloadSettings} onOpenPalette={() => { setMobileMenu(false); setPaletteOpen(true); }} />
+      </Dialog>
+
+      <main className={inspectorMax ? "hidden" : "flex min-w-0 flex-1 flex-col"} inert={inspectorMax}>
+        <header className={`flex h-12 shrink-0 items-center justify-between gap-2 border-b border-[var(--border)] surface-glass desktop-drag-region ${macDesktop && !showSidebar ? "desktop-inset-macos" : "pl-3"} ${overlayDesktop ? "desktop-inset-overlay" : "pr-3"}`}>
+          <div className="flex min-w-0 items-center gap-2">
+            <Tooltip content="侧栏" shortcut={`${MOD_KEY}B`} side="bottom">
+              <button
+                type="button"
+                aria-label="切换侧栏"
+                onClick={toggleSidebar}
+                className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
+              >
+                <IconSidebarLeft size={16} />
+              </button>
+            </Tooltip>
+
+            <div className="flex min-w-0 items-center gap-2">
+              {state.activeKind === "run" && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => store.returnToThreadFromTask()}
+                    className="flex h-7 shrink-0 items-center gap-1 rounded-lg px-2 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
+                  >
+                    <IconArrowLeft size={14} />
+                    <span>返回会话</span>
+                  </button>
+                  <span className="shrink-0 text-ui text-[var(--muted)]">流水线运行</span>
+                  <span className="min-w-0 truncate font-mono text-ui font-medium">{state.activeRunId}</span>
+                  {state.runStatus && <span className="shrink-0 rounded-full bg-[var(--panel-alt)] px-2 py-0.5 font-mono text-2xs tabular-nums text-[var(--muted)]">{state.runStatus}</span>}
+                </>
+              )}
+              {state.activeKind === "task" && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => void store.returnToRunFromTask()}
+                    className="flex h-7 shrink-0 items-center gap-1 rounded-lg px-2 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
+                  >
+                    <IconArrowLeft size={14} />
+                    <span>返回运行总览</span>
+                  </button>
+                  <span className="shrink-0 rounded-full bg-[var(--panel-alt)] px-2 py-0.5 font-mono text-2xs tabular-nums text-[var(--muted)]">
+                    流水线 · {state.taskRunId}
+                  </span>
+                  <span className="min-w-0 truncate text-ui font-medium">{state.taskBriefId ? `${state.taskBriefId}: ` : ""}{state.taskTitle}</span>
+                </>
+              )}
+              {state.activeKind === "pipeline_new" && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => store.returnToThreadFromTask()}
+                    className="flex h-7 shrink-0 items-center gap-1 rounded-lg px-2 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
+                  >
+                    <IconArrowLeft size={14} />
+                    <span>返回会话</span>
+                  </button>
+                  <span className="truncate text-ui font-medium">新建流水线</span>
+                </>
+              )}
+              {state.activeKind === "thread" && (
+                <span className="truncate text-ui font-semibold tracking-tight">{activeThread ? activeThread.title : "新开发会话"}</span>
+              )}
+
+            </div>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1">
+            {activeThread?.pipeline_task_id && (
+              <button
+                type="button"
+                onClick={() => void store.selectTask(activeThread.pipeline_task_id!, activeThread.pipeline_run_id)}
+                className="flex h-7 items-center rounded-lg border border-[var(--border)] px-2 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
+              >
+                返回流水线任务
+              </button>
+            )}
+            {state.error && <span className="max-w-xs truncate text-xs text-[var(--err)] mr-1">{state.error}</span>}
+            {activeThread && (
+              <>
+                <Tooltip content="搜索对话内容" shortcut={`${MOD_KEY}⇧F`} side="bottom">
+                  <button
+                    type="button"
+                    aria-label="搜索对话内容"
+                    onClick={() => setSearchOpen(!searchOpen)}
+                    className={`flex h-7 w-7 items-center justify-center rounded-lg transition-colors cursor-pointer ${searchOpen ? "bg-[var(--panel)] text-[var(--text)] ring-1 ring-[var(--border-strong)]" : "text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--text)]"}`}
+                  >
+                    <IconSearch size={16} />
+                  </button>
+                </Tooltip>
+                <Tooltip content="对话目录" side="bottom">
+                  <button
+                    type="button"
+                    aria-label="对话目录"
+                    onClick={() => setOutlineOpen(!outlineOpen)}
+                    className={`flex h-7 w-7 items-center justify-center rounded-lg transition-colors cursor-pointer ${outlineOpen ? "bg-[var(--panel)] text-[var(--text)] ring-1 ring-[var(--border-strong)]" : "text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--text)]"}`}
+                  >
+                    <IconOutline size={16} />
+                  </button>
+                </Tooltip>
+              </>
+            )}
+            <Tooltip content="变更面板" shortcut={`${MOD_KEY}J`} side="bottom">
+              <button
+                type="button"
+                aria-label="切换代码变更面板"
+                onClick={() => store.toggleInspector()}
+                className={`flex h-7 items-center gap-1.5 rounded-lg px-1.5 text-xs font-medium transition-colors cursor-pointer ${inspectorOpen ? "bg-[var(--panel)] text-[var(--text)] ring-1 ring-[var(--border-strong)]" : state.changes.length > 0 ? "bg-[var(--panel)] border border-[var(--border)] text-[var(--text-secondary)] hover:bg-[var(--hover)] hover:text-[var(--text)]" : "text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--text)]"}`}
+              >
+                <IconPanelClose size={16} />
+                {state.assistantActive > 0 && <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--accent)] px-1 font-mono text-2xs text-[var(--on-solid)]">{state.assistantActive}</span>}
+                {state.changes.length > 0 && (
+                  <span className="flex items-center gap-1 font-mono text-2xs tabular-nums">
+                    <span>{state.changes.length} 文件</span>
+                    <span className="text-[var(--ok)]">+{additions}</span>
+                    <span className="text-[var(--err)]">-{deletions}</span>
+                  </span>
+                )}
+              </button>
+            </Tooltip>
+          </div>
+        </header>
+
+        {pendingUpdate && (
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--panel-alt)] px-4 py-1.5 text-xs">
+            <div className="flex min-w-0 items-center gap-2 text-[var(--text-secondary)]">
+              <IconInfo size={14} className="shrink-0 text-[var(--brand)]" />
+              <span className="truncate">
+                发现新版本 <span className="font-mono font-medium text-[var(--text)]">v{pendingUpdate.latest_version}</span>
+                <span className="ml-1.5 text-[var(--muted)]">当前 v{desktopBridge?.appVersion ?? pendingUpdate.current_version}</span>
+              </span>
+            </div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              {desktopBridge?.checkForUpdates && (
+                <button
+                  type="button"
+                  onClick={() => void desktopBridge.checkForUpdates?.()}
+                  className="rounded-md bg-[var(--brand)] px-2 py-1 text-xs font-medium text-[var(--on-solid)] transition-colors hover:opacity-90 cursor-pointer"
+                >
+                  检查并更新
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => openExternalUrl(pendingUpdate.release_url)}
+                className="rounded-md border border-[var(--border)] bg-[var(--panel)] px-2 py-1 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
+              >
+                前往下载
+              </button>
+              <button
+                type="button"
+                aria-label="忽略此版本更新提示"
+                onClick={() => dismissUpdateVersion(pendingUpdate.latest_version!)}
+                className="flex h-6 w-6 items-center justify-center rounded-md text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
+              >
+                <IconClose size={14} />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {state.activeKind === "thread" && !activeThread ? (
+          <DraftWelcomeStage externalDraft={composerDraft} onConsumedDraft={consumeComposerDraft} />
+        ) : state.activeKind === "run" ? (
+          <ErrorBoundary label="运行总览">
+            <Suspense fallback={<MascotLoading label="正在加载运行总览..." className="flex-1" />}>
+              <PipelineRunView key={state.activeRunId ?? ""} />
+            </Suspense>
+          </ErrorBoundary>
+        ) : state.activeKind === "task" ? (
+          <ErrorBoundary label="任务详情">
+            <Suspense fallback={<MascotLoading label="正在加载任务详情..." className="flex-1" />}>
+              <PipelineTaskView key={state.activeTaskId ?? ""} />
+            </Suspense>
+          </ErrorBoundary>
+        ) : state.activeKind === "pipeline_new" ? (
+          <ErrorBoundary label="新建流水线">
+            <Suspense fallback={<MascotLoading label="正在加载启动舞台..." className="flex-1" />}>
+              <PipelineLaunchView />
+            </Suspense>
+          </ErrorBoundary>
+        ) : (
+          <>
+            <ErrorBoundary label="对话区">
+              <Suspense fallback={<MascotLoading label="正在加载对话..." className="flex-1" />}>
+                <ConversationPane
+                  key={`thread:${state.activeThreadId ?? ""}`}
+                  outlineOpen={outlineOpen}
+                  onOutlineOpenChange={setOutlineOpen}
+                  searchOpen={searchOpen}
+                  onSearchOpenChange={setSearchOpen}
+                  onEditUserMessage={(body, files) => populateComposer(body, files)}
+                />
+              </Suspense>
+            </ErrorBoundary>
+            <Composer variant="docked" externalDraft={composerDraft} onConsumedDraft={consumeComposerDraft} />
+          </>
+        )}
+      </main>
+
+      <div className={inspectorMax ? "hidden lg:flex h-full min-w-0 flex-1" : "hidden lg:flex h-full"}>
+        <Suspense fallback={null}>
+          <WorkspaceDiffPane open={inspectorOpen} maximized={inspectorMax} />
+        </Suspense>
+      </div>
+      <Dialog open={inspectorOpen && !isLg} onClose={() => store.setInspectorOpen(false)} label="代码变更" placement="right" className="h-full max-w-[92vw]" overlayClassName="bg-black/45 backdrop-blur-xs">
+        <Suspense fallback={null}>
+          <WorkspaceDiffPane open variant="drawer" />
+        </Suspense>
+      </Dialog>
+
+    </div>
+    {showSettings && (
+      <Suspense fallback={<MascotLoading label="正在加载设置..." className="h-full" />}>
+        <SettingsWorkspace />
+      </Suspense>
+    )}
+    {paletteOpen && (
+      <Suspense fallback={null}>
+        <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} onOpenSearch={() => setSearchOpen(true)} />
+      </Suspense>
+    )}
+    <ToastViewport />
+    </>
+  );
+}

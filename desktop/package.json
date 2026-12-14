@@ -1,0 +1,35 @@
+{
+  "name": "tomia-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "Desktop client for Tomia multi-agent coding workbench",
+  "homepage": "https://github.com/Na-Feng/tomia#readme",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Na-Feng/tomia.git"
+  },
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json && tsc -p tsconfig.preload.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.preload.json",
+    "test": "tsx --test test/*.test.ts",
+    "start": "npm run build && electron .",
+    "prepare:server": "node scripts/prepare-server.mjs",
+    "pack:dir": "npm run build && npm run prepare:server && electron-builder --dir -c.mac.identity=null",
+    "dist:mac": "npm run build && npm run prepare:server && electron-builder --mac",
+    "dist:win": "npm run build && npm run prepare:server && electron-builder --win",
+    "dist:linux": "npm run build && npm run prepare:server && electron-builder --linux"
+  },
+  "dependencies": {
+    "electron-updater": "6.8.11"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "electron": "45.5.0",
+    "electron-builder": "26.18.0",
+    "tsx": "^4.21.0",
+    "typescript": "^5.9.3"
+  }
+}

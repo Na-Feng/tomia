@@ -1,0 +1,47 @@
+version: 1
+name: standard-dev
+defaults:
+  budget: { max_usd: 5, max_turns: 40, max_wall_minutes: 60 }
+  escalate_to: human
+roles:
+  coder:
+    engine: claude-code
+    session: per_task
+    access: write
+    sandbox: L1
+  reviewer:
+    engine: codex
+    effort: high
+    session: per_task
+    access: read_only
+    sandbox: L1
+stages:
+  - id: implement
+    type: agent
+    role: coder
+    max_bounces: 0
+    on: { done: gate, blocked: escalate, needs_input: escalate }
+  - id: gate
+    type: gate
+    snapshot: commit
+    checks:
+      - { id: scope, builtin: diff_scope }
+      - { id: protect, builtin: protected_paths }
+      - { id: build, run: "npm run build", timeout: 10m }
+      - { id: test, run: "npm test", timeout: 10m, flaky_retries: 1 }
+      - { id: test_count, builtin: test_count_regression }
+    on: { pass: review, fail: implement }
+    max_bounces: 6
+  - id: review
+    type: agent
+    role: reviewer
+    output_schema: review_verdict
+    block_on: [blocker, major]
+    on: { approve: integrate, request_changes: implement }
+    max_bounces: 3
+    convergence: { repeat_finding_limit: 2, non_decreasing_rounds: 2 }
+  - id: integrate
+    type: integrate
+    strategy: rebase_then_gate
+    on: { merged: done, conflict: implement, gate_fail: implement }
+    max_bounces: 2

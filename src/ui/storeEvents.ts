@@ -1,0 +1,205 @@
+import type { AssistantRecord, CollabConfig, FusionConfig, QueuedMessageSummary, EventRecord, ThreadItemRecord, ThreadRecord, ThreadUsage } from "../types.js";
+import { notifyDesktopEvent } from "./desktop.js";
+import type { WorkbenchState } from "./storeTypes.js";
+import { rpc } from "./api.js";
+
+export interface StoreEventsHost {
+  state: WorkbenchState;
+  set(partial: Partial<WorkbenchState>): void;
+  lastStreamActivityAt: number;
+  deltaQueue: Map<string, string>;
+  thinkingQueue: Map<string, { text: string; startedAt: number }>;
+  toolOutputQueue: Map<string, string>;
+  pipeline: { scheduleEventRefresh(event: EventRecord): void };
+  startStreamStats(threadId: string): void;
+  clearStreamStats(threadId: string): void;
+  loadThread(threadId: string): Promise<void>;
+  refreshWorkspace(threadId: string): Promise<void>;
+  startNewThreadDraft(): void;
+  threadsVersion: number;
+  scheduleThreadsRefresh(): void;
+  scheduleThreadReload(threadId: string): void;
+}
+
+export function reconcileThreadsList(prev: ThreadRecord[], incoming: ThreadRecord[]): ThreadRecord[] {
+  const byId = new Map(prev.map((row) => [row.id, row]));
+  const next = incoming.map((item) => {
+    const existing = byId.get(item.id);
+    return existing && JSON.stringify(existing) === JSON.stringify(item) ? existing : item;
+  });
+  if (next.length === prev.length && next.every((item, idx) => item === prev[idx])) return prev;
+  return next;
+}
+
+export function patchThreadInList(threads: ThreadRecord[], threadId: string, patch: Partial<ThreadRecord>): ThreadRecord[] {
+  const index = threads.findIndex((row) => row.id === threadId);
+  if (index < 0) return threads;
+  const current = threads[index]!;
+  const updated: ThreadRecord = { ...current, ...patch };
+  if (JSON.stringify(current) === JSON.stringify(updated)) return threads;
+  return threads.map((row, idx) => (idx === index ? updated : row));
+}
+
+function applyThreadPatch(host: StoreEventsHost, threadId: string, patch: Partial<ThreadRecord>): void {
+  host.threadsVersion += 1;
+  const threads = patchThreadInList(host.state.threads, threadId, patch);
+  if (threads !== host.state.threads) host.set({ threads });
+}
+
+export function applyDurableEvent(host: StoreEventsHost, event: EventRecord): void {
+  host.lastStreamActivityAt = Date.now();
+  if (event.seq <= host.state.appliedSeq) return;
+  host.set({ appliedSeq: event.seq });
+  const threadId = typeof event.payload.thread_id === "string" ? event.payload.thread_id : undefined;
+  const eventThread = threadId ? host.state.threads.find((thread) => thread.id === threadId) : host.state.threads.find((thread) => thread.worker_id === event.worker_id);
+  const notifyEvent = threadId || !eventThread ? event : { ...event, payload: { ...event.payload, thread_id: eventThread.id } };
+  notifyDesktopEvent(notifyEvent, eventThread?.title);
+  if (threadId && event.type === "thread.running") {
+    host.startStreamStats(threadId);
+    applyThreadPatch(host, threadId, { status: "RUNNING", error: undefined });
+    host.set({
+      livePhaseByThread: { ...host.state.livePhaseByThread, [threadId]: "starting" },
+      promptSuggestionByThread: { ...host.state.promptSuggestionByThread, [threadId]: undefined },
+    });
+  }
+  if (threadId && event.type === "thread.waiting") {
+    host.threadsVersion += 1;
+    const stat = host.state.streamStatsByThread[threadId];
+    if (stat && stat.pauseStartedAt === undefined) host.set({ streamStatsByThread: { ...host.state.streamStatsByThread, [threadId]: { ...stat, pauseStartedAt: Date.now() } } });
+  }
+  if (threadId && event.type === "thread.resumed") {
+    applyThreadPatch(host, threadId, { status: "RUNNING" });
+    const stat = host.state.streamStatsByThread[threadId];
+    if (stat?.pauseStartedAt !== undefined) {
+      host.set({ streamStatsByThread: { ...host.state.streamStatsByThread, [threadId]: { ...stat, pausedMs: stat.pausedMs + Date.now() - stat.pauseStartedAt, pauseStartedAt: undefined } } });
+    }
+  }
+  if (threadId && (event.type === "thread.idle" || event.type === "thread.failed")) {
+    host.clearStreamStats(threadId);
+    host.thinkingQueue.delete(threadId);
+    const outputs = { ...host.state.liveToolOutputByKey };
+    for (const key of Object.keys(outputs)) if (key.startsWith(`${threadId}:`)) delete outputs[key];
+    applyThreadPatch(host, threadId, {
+      status: event.type === "thread.idle" ? "IDLE" : "ERROR",
+      ...(event.type === "thread.failed" && typeof event.payload.error === "string" ? { error: event.payload.error } : {}),
+    });
+    host.set({
+      livePhaseByThread: { ...host.state.livePhaseByThread, [threadId]: undefined },
+      liveThinkingByThread: { ...host.state.liveThinkingByThread, [threadId]: undefined },
+      liveToolOutputByKey: outputs,
+      ...(event.type === "thread.failed" ? { promptSuggestionByThread: { ...host.state.promptSuggestionByThread, [threadId]: undefined } } : {}),
+    });
+  }
+  if (event.type === "fusion.config.saved" && event.payload.config) { host.set({ fusionConfig: event.payload.config as FusionConfig }); return; }
+  if (event.type === "assistant.saved" && event.payload.assistant) {
+    const saved = event.payload.assistant as AssistantRecord;
+    const rest = host.state.assistants.filter((item) => item.id !== saved.id);
+    host.set({ assistants: [saved, ...rest].sort((a, b) => b.updated_at.localeCompare(a.updated_at)) });
+    return;
+  }
+  if (event.type === "assistant.deleted" && typeof event.payload.assistant_id === "string") {
+    host.set({ assistants: host.state.assistants.filter((item) => item.id !== event.payload.assistant_id) });
+    return;
+  }
+  if (event.type.startsWith("collab.")) {
+    if (event.type === "collab.config.saved" && event.payload.config) host.set({ collabConfig: event.payload.config as CollabConfig });
+    else {
+      host.threadsVersion += 1;
+      host.scheduleThreadsRefresh();
+      if (threadId && threadId === host.state.activeThreadId) {
+        host.scheduleThreadReload(threadId);
+        void host.refreshWorkspace(threadId);
+      }
+    }
+    return;
+  }
+  if (event.type === "thread.usage" && threadId) {
+    if (host.state.threads.some((item) => item.id === threadId)) {
+      const patch: Partial<ThreadRecord> = {};
+      if (event.payload.usage && typeof event.payload.usage === "object") patch.usage = event.payload.usage as ThreadUsage;
+      if (event.payload.fusion_usage && typeof event.payload.fusion_usage === "object") patch.fusion_usage = event.payload.fusion_usage as ThreadRecord["fusion_usage"];
+      if (event.payload.assistant_usage && typeof event.payload.assistant_usage === "object") patch.assistant_usage = event.payload.assistant_usage as ThreadRecord["assistant_usage"];
+      if (Object.keys(patch).length > 0) applyThreadPatch(host, threadId, patch);
+    } else {
+      host.scheduleThreadsRefresh();
+    }
+    return;
+  }
+  if (event.type === "thread.session_opened") return;
+  if (event.type === "thread.item" && threadId && event.payload.item) {
+    const item = event.payload.item as ThreadItemRecord;
+    mergeThreadItem(host, threadId, item);
+    if (item.kind === "assistant") {
+      host.deltaQueue.delete(threadId);
+      host.set({ liveDeltaByThread: { ...host.state.liveDeltaByThread, [threadId]: "" } });
+    }
+    if (item.kind === "thinking") {
+      host.thinkingQueue.delete(threadId);
+      host.set({ liveThinkingByThread: { ...host.state.liveThinkingByThread, [threadId]: undefined } });
+    }
+    if (item.kind === "tool" && item.item_key && item.data.status !== "running") {
+      const key = `${threadId}:${item.item_key}`;
+      host.toolOutputQueue.delete(key);
+      if (host.state.liveToolOutputByKey[key]) {
+        const outputs = { ...host.state.liveToolOutputByKey };
+        delete outputs[key];
+        host.set({ liveToolOutputByKey: outputs });
+      }
+    }
+    if (item.kind === "notice" && item.data.kind === "error") {
+      host.clearStreamStats(threadId);
+      applyThreadPatch(host, threadId, {
+        status: "ERROR",
+        ...(typeof item.data.message === "string" ? { error: item.data.message } : {}),
+      });
+    }
+    const threadKnown = host.state.threads.some((row) => row.id === threadId);
+    if (!threadId.startsWith("ptask:") && (!threadKnown || item.kind === "user" || item.kind === "notice")) {
+      host.scheduleThreadsRefresh();
+    }
+    return;
+  }
+  if (event.type === "thread.queue" && threadId) {
+    const queued = Array.isArray(event.payload.queued_messages) ? event.payload.queued_messages as QueuedMessageSummary[] : [];
+    host.set({ queuedByThread: { ...host.state.queuedByThread, [threadId]: queued } });
+    return;
+  }
+  if (event.type === "thread.deleted" && threadId) {
+    host.threadsVersion += 1;
+    host.set({ threads: host.state.threads.filter((item) => item.id !== threadId) });
+    if (host.state.activeThreadId === threadId) host.startNewThreadDraft();
+    return;
+  }
+  if (event.type.startsWith("thread.")) {
+    host.threadsVersion += 1;
+    host.scheduleThreadsRefresh();
+    if (threadId && threadId === host.state.activeThreadId) host.scheduleThreadReload(threadId);
+    return;
+  }
+  if (
+    event.type.startsWith("approval.") || event.type.startsWith("run.") || event.type.startsWith("task.") ||
+    event.type.startsWith("worker.") || event.type === "usage.reported"
+  ) {
+    host.pipeline.scheduleEventRefresh(event);
+  }
+}
+
+export async function refreshThreadsListOp(
+  host: StoreEventsHost,
+  fetcher: () => Promise<ThreadRecord[]> = () => rpc<ThreadRecord[]>("thread.list"),
+): Promise<void> {
+  const version = ++host.threadsVersion;
+  try {
+    const threads = await fetcher();
+    if (host.threadsVersion !== version) return;
+    const merged = reconcileThreadsList(host.state.threads, threads);
+    if (merged !== host.state.threads) host.set({ threads: merged });
+  } catch { /* ignore transient error */ }
+}
+
+export function mergeThreadItem(host: StoreEventsHost, threadId: string, item: ThreadItemRecord): void {
+  const existing = host.state.itemsByThread[threadId] ?? [];
+  const index = existing.findIndex((row) => row.seq === item.seq || (item.item_key && row.item_key === item.item_key));
+  const next = index >= 0 ? existing.map((row, idx) => idx === index ? item : row) : [...existing, item].sort((a, b) => a.seq - b.seq);
+  host.set({ itemsByThread: { ...host.state.itemsByThread, [threadId]: next } });
+}

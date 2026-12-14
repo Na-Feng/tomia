@@ -1,0 +1,126 @@
+name: Desktop Release
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  verify:
+    name: Verify (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest, ubuntu-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install and verify core
+        run: |
+          npm ci
+          npm run check
+          npm run build
+      - name: Install and verify desktop
+        run: |
+          npm --prefix desktop ci
+          npm --prefix desktop run typecheck
+          npm --prefix desktop run build
+          npm --prefix desktop test
+
+  package:
+    name: Package (${{ matrix.platform }})
+    needs: verify
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos
+            os: macos-latest
+            target: --mac
+          - platform: windows
+            os: windows-latest
+            target: --win
+          - platform: linux
+            os: ubuntu-latest
+            target: --linux
+    env:
+      CSC_LINK: ${{ secrets.CSC_LINK }}
+      CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+      APPLE_ID: ${{ secrets.APPLE_ID }}
+      APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+      WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: |
+          npm ci
+          npm --prefix desktop ci
+      - name: Build core and desktop
+        run: |
+          npm run build
+          npm --prefix desktop run build
+          npm --prefix desktop run prepare:server
+      - name: Package desktop app
+        shell: bash
+        working-directory: desktop
+        run: |
+          extra_args=("--publish" "never")
+          if [ "${{ matrix.platform }}" = "macos" ] && [ -z "${CSC_LINK:-}" ]; then
+            extra_args+=("-c.mac.identity=null")
+          fi
+          npx electron-builder "${{ matrix.target }}" "${extra_args[@]}"
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: tomia-desktop-${{ matrix.platform }}
+          path: |
+            desktop/release/*.dmg
+            desktop/release/*.zip
+            desktop/release/*.exe
+            desktop/release/*.AppImage
+            desktop/release/*.deb
+            desktop/release/*.blockmap
+            desktop/release/*.yml
+          if-no-files-found: warn
+
+  release:
+    name: Publish GitHub Release
+    needs: package
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download packaged artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: tomia-desktop-*
+          path: release-assets
+          merge-multiple: true
+      - name: Generate SHA256SUMS
+        working-directory: release-assets
+        run: |
+          shopt -s nullglob
+          files=(*.dmg *.zip *.exe *.AppImage *.deb)
+          if [ "${#files[@]}" -gt 0 ]; then
+            sha256sum "${files[@]}" > SHA256SUMS.txt
+          fi
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          draft: false
+          generate_release_notes: true
+          files: release-assets/*
