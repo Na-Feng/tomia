@@ -3,7 +3,7 @@ import {
   IconAdd, IconClose, IconHide, IconPlug, IconRefresh, IconSearch, IconShow, IconSpinner, IconTrash, iconForBrand,
 } from "../icons";
 import { modelBrandSlug, providerBrandSlug } from "../../brands";
-import type { CustomModelConfig, ProviderPreset, ProviderProtocol, SafeCustomProvider } from "../../types";
+import type { CustomModelConfig, DefaultImageModelConfig, ProviderPreset, ProviderProtocol, SafeCustomProvider } from "../../types";
 import { store, useWorkbench } from "../store";
 import { Collapse, CollapseCaret, Popover, Tooltip } from "./Overlay";
 import {
@@ -102,6 +102,7 @@ function canonicalModel(model: CustomModelConfig) {
     reasoning: Boolean(model.reasoning),
     reasoning_levels: [...(model.reasoning_levels ?? [])],
     supports_image: model.supports_image !== false,
+    outputs_image: Boolean(model.outputs_image),
     context_window: model.context_window ?? 0,
   };
 }
@@ -394,6 +395,45 @@ export function ProvidersSettingsTab({ registerGuard, initialProviderId }: {
       .catch((err) => setError(err instanceof Error ? err.message : String(err)));
   }
 
+  const imageModelOptions = useMemo(() => {
+    const list: Array<{ key: string; label: string; config: DefaultImageModelConfig }> = [];
+    for (const provider of providers) {
+      if (!provider.enabled || provider.protocol === "anthropic-messages") continue;
+      for (const m of provider.models) {
+        if (!m.enabled || !m.outputs_image) continue;
+        list.push({
+          key: `custom::${provider.id}::${m.id}`,
+          label: `${provider.name} · ${m.label ?? m.id}`,
+          config: { source: "custom", provider_id: provider.id, model: m.id },
+        });
+      }
+    }
+    if (state.discovery?.magpie?.status === "online") {
+      for (const m of state.discovery.magpie.models) {
+        if (!m.outputs_image) continue;
+        list.push({
+          key: `magpie::magpie::${m.id}`,
+          label: `Magpie · ${m.label || m.id}`,
+          config: { source: "magpie", provider_id: "magpie", model: m.id },
+        });
+      }
+    }
+    return list;
+  }, [providers, state.discovery?.magpie]);
+
+  const activeDefaultImage = state.discovery?.engine_settings?.default_image_model;
+  const activeDefaultImageKey = activeDefaultImage
+    ? `${activeDefaultImage.source}::${activeDefaultImage.provider_id ?? (activeDefaultImage.source === "magpie" ? "magpie" : "")}::${activeDefaultImage.model}`
+    : "";
+
+  function saveDefaultImageModel(key: string) {
+    const picked = imageModelOptions.find((item) => item.key === key)?.config;
+    const next = { ...(state.discovery?.engine_settings ?? {}) };
+    if (picked) next.default_image_model = picked;
+    else delete next.default_image_model;
+    void store.saveEngineSettings(next).catch((err) => setError(err instanceof Error ? err.message : String(err)));
+  }
+
   const magpie = state.discovery?.magpie;
   const enabledCount = form.models.filter((item) => item.enabled).length;
   const allEnabled = form.models.length > 0 && enabledCount === form.models.length;
@@ -411,7 +451,7 @@ export function ProvidersSettingsTab({ registerGuard, initialProviderId }: {
           <div className="flex items-center justify-between gap-2">
             <div>
               <h1 className="text-base font-semibold text-[var(--text)]">供应商</h1>
-              <p className="mt-0.5 text-xs text-[var(--muted)]">{providers.length ? `共 ${providers.length} 个，已启用 ${providers.filter((item) => item.enabled).length} 个` : "接入自有 API Key 的模型服务"}</p>
+              <p className="mt-1 text-xs text-[var(--muted)]">{providers.length ? `共 ${providers.length} 个，已启用 ${providers.filter((item) => item.enabled).length} 个` : "接入自有 API Key 的模型服务"}</p>
             </div>
             <button
               ref={addButtonRef}
@@ -419,13 +459,13 @@ export function ProvidersSettingsTab({ registerGuard, initialProviderId }: {
               aria-haspopup="menu"
               aria-expanded={presetMenu}
               onClick={() => setPresetMenu((value) => !value)}
-              className="flex h-8 shrink-0 items-center gap-1 rounded-lg bg-[var(--accent)] px-2.5 text-xs font-medium text-[var(--on-solid)] transition-opacity hover:opacity-90 cursor-pointer"
+              className="flex h-8 shrink-0 items-center gap-1 rounded-lg bg-[var(--accent)] px-3 text-xs font-medium text-[var(--on-solid)] transition-opacity hover:opacity-90 cursor-pointer"
             >
               <IconAdd size={14} />
               添加
             </button>
             <Popover open={presetMenu} onClose={() => setPresetMenu(false)} anchorRef={addButtonRef} className="max-h-80 w-60 overflow-y-auto p-1">
-              <button type="button" onClick={() => requestNew()} className="flex w-full items-center gap-2.5 rounded-md px-2 py-2 text-left transition-colors hover:bg-[var(--hover)] cursor-pointer">
+              <button type="button" onClick={() => requestNew()} className="flex w-full items-center gap-3 rounded-md px-2 py-2 text-left transition-colors hover:bg-[var(--hover)] cursor-pointer">
                 <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-dashed border-[var(--border-strong)] text-[var(--muted)]"><IconAdd size={14} /></span>
                 <span className="min-w-0">
                   <span className="block text-xs font-medium text-[var(--text)]">空白自定义</span>
@@ -437,7 +477,7 @@ export function ProvidersSettingsTab({ registerGuard, initialProviderId }: {
                 const slug = providerBrandSlug(preset.id, preset.name);
                 const BrandIcon = slug ? iconForBrand(slug) : undefined;
                 return (
-                  <button key={preset.id} type="button" onClick={() => requestNew(preset)} className="flex h-8 w-full items-center gap-2.5 rounded-md px-2 text-left text-xs transition-colors hover:bg-[var(--hover)] cursor-pointer">
+                  <button key={preset.id} type="button" onClick={() => requestNew(preset)} className="flex h-8 w-full items-center gap-3 rounded-md px-2 text-left text-xs transition-colors hover:bg-[var(--hover)] cursor-pointer">
                     <span className="flex w-7 shrink-0 justify-center">{BrandIcon ? <BrandIcon size={14} /> : <IconPlug size={14} className="text-[var(--muted)]" />}</span>
                     <span className="min-w-0 flex-1 truncate">{preset.name}</span>
                     <span className="shrink-0 text-2xs text-[var(--muted)]">{protocolLabel(preset.protocol)}</span>
@@ -448,15 +488,15 @@ export function ProvidersSettingsTab({ registerGuard, initialProviderId }: {
           </div>
 
           {providers.length > 0 && (
-            <label className="flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] px-2.5 text-[var(--muted)] focus-within:border-[var(--border-strong)]">
+            <label className="flex h-8 shrink-0 items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] px-3 text-[var(--muted)] focus-within:border-[var(--border-strong)]">
               <IconSearch size={14} />
               <input value={providerFilter} onChange={(event) => setProviderFilter(event.target.value)} placeholder="过滤供应商..." className="min-w-0 flex-1 bg-transparent text-ui text-[var(--text)] placeholder:text-[var(--muted)] focus:outline-none" />
             </label>
           )}
 
-          <div className="min-h-24 flex-1 space-y-0.5 overflow-y-auto">
+          <div className="min-h-24 flex-1 space-y-1 overflow-y-auto">
             {explicitNew && !form.id && (
-              <div className="flex min-h-11 w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 surface-selected">
+              <div className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 py-2 surface-selected">
                 <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-dashed border-[var(--border-strong)] text-[var(--muted)]">{HeaderIcon ? <HeaderIcon size={14} /> : <IconPlug size={14} />}</span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-xs font-medium text-[var(--text)]">{form.name.trim() || "新供应商"}</span>
@@ -470,7 +510,7 @@ export function ProvidersSettingsTab({ registerGuard, initialProviderId }: {
               const BrandIcon = slug ? iconForBrand(slug) : undefined;
               const enabledModels = provider.models.filter((item) => item.enabled).length;
               return (
-                <button key={provider.id} type="button" aria-current={active} onClick={() => requestExisting(provider)} className={`flex min-h-11 w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left transition-colors cursor-pointer ${active ? "surface-selected" : "hover:bg-[var(--hover)]"}`}>
+                <button key={provider.id} type="button" aria-current={active} onClick={() => requestExisting(provider)} className={`flex min-h-11 w-full items-center gap-3 rounded-lg px-3 py-2 text-left transition-colors cursor-pointer ${active ? "surface-selected" : "hover:bg-[var(--hover)]"}`}>
                   <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-[var(--panel-alt)] ${provider.enabled ? "" : "opacity-50"}`}>
                     {BrandIcon ? <BrandIcon size={14} /> : <IconPlug size={14} className="text-[var(--muted)]" />}
                   </span>
@@ -490,7 +530,7 @@ export function ProvidersSettingsTab({ registerGuard, initialProviderId }: {
             {providers.length > 0 && filteredProviders.length === 0 && <div className="px-2 py-6 text-center text-xs text-[var(--muted)]">没有匹配「{providerFilter.trim()}」的供应商</div>}
           </div>
 
-          <section className="shrink-0 space-y-2.5 rounded-xl border border-[var(--border)] bg-[var(--panel)] p-3 text-xs">
+          <section className="shrink-0 space-y-3 rounded-xl border border-[var(--border)] bg-[var(--panel)] p-3 text-xs">
             <div className="flex items-center justify-between gap-2">
               <span className="font-medium text-[var(--text)]">自动发现源</span>
               <Tooltip content="重新探测">
@@ -499,13 +539,13 @@ export function ProvidersSettingsTab({ registerGuard, initialProviderId }: {
                 </button>
               </Tooltip>
             </div>
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               <div className="flex items-center justify-between gap-2">
-                <span className="flex items-center gap-1.5 text-[var(--muted)]"><span className={`h-1.5 w-1.5 rounded-full ${nativeCount > 0 ? "bg-[var(--ok)]" : "bg-[var(--border-strong)]"}`} />本机原生</span>
+                <span className="flex items-center gap-2 text-[var(--muted)]"><span className={`h-1.5 w-1.5 rounded-full ${nativeCount > 0 ? "bg-[var(--ok)]" : "bg-[var(--border-strong)]"}`} />本机原生</span>
                 <span className="text-[var(--text-secondary)]">{nativeCount} 个引擎已登录</span>
               </div>
               <div className="flex items-center justify-between gap-2">
-                <span className="flex shrink-0 items-center gap-1.5 text-[var(--muted)]"><span className={`h-1.5 w-1.5 rounded-full ${magpie?.status === "online" ? "bg-[var(--ok)]" : magpie?.status === "offline_configured" ? "bg-[var(--warn)]" : "bg-[var(--border-strong)]"}`} />Magpie</span>
+                <span className="flex shrink-0 items-center gap-2 text-[var(--muted)]"><span className={`h-1.5 w-1.5 rounded-full ${magpie?.status === "online" ? "bg-[var(--ok)]" : magpie?.status === "offline_configured" ? "bg-[var(--warn)]" : "bg-[var(--border-strong)]"}`} />Magpie</span>
                 <Tooltip content={magpie?.base_url ?? "未发现本机 Magpie 网关"}>
                   <span className="truncate text-[var(--text-secondary)]">{magpie?.status === "online" ? "在线" : magpie?.status === "offline_configured" ? "已配置但离线" : "未发现"}</span>
                 </Tooltip>
@@ -520,6 +560,23 @@ export function ProvidersSettingsTab({ registerGuard, initialProviderId }: {
               onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }}
               className="h-8 w-full rounded-md border border-[var(--border)] bg-[var(--panel-alt)] px-2 font-mono text-2xs text-[var(--text)] placeholder:font-sans placeholder:text-[var(--muted)] focus:border-[var(--border-strong)] focus:outline-none"
             />
+            <div className="space-y-1 border-t border-[var(--border)] pt-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-medium text-[var(--text)]">默认生图模型</span>
+                <span className="text-2xs text-[var(--muted)]">对话中自动调用</span>
+              </div>
+              <select
+                aria-label="默认生图模型"
+                value={imageModelOptions.some((item) => item.key === activeDefaultImageKey) ? activeDefaultImageKey : ""}
+                onChange={(event) => saveDefaultImageModel(event.target.value)}
+                className="h-8 w-full rounded-md border border-[var(--border)] bg-[var(--panel-alt)] px-2 text-2xs text-[var(--text)] focus:border-[var(--border-strong)] focus:outline-none"
+              >
+                <option value="">{imageModelOptions.length ? "自动选择第一个可用生图模型" : "暂无生图模型（请勾选模型「支持生图」）"}</option>
+                {imageModelOptions.map((item) => (
+                  <option key={item.key} value={item.key}>{item.label}</option>
+                ))}
+              </select>
+            </div>
           </section>
         </aside>
 
@@ -527,16 +584,16 @@ export function ProvidersSettingsTab({ registerGuard, initialProviderId }: {
           {!showEmpty && <div className="sticky top-0 z-10 bg-[var(--bg)] pb-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex min-w-0 items-center gap-3">
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--panel)] text-[var(--muted)] surface-card">
-                  {HeaderIcon ? <HeaderIcon size={18} /> : <IconPlug size={18} />}
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--panel)] text-[var(--muted)]">
+                  {HeaderIcon ? <HeaderIcon size={20} /> : <IconPlug size={20} />}
                 </span>
                 <div className="min-w-0">
                   <div className="flex min-w-0 items-center gap-2">
                     <h2 className="truncate text-lg font-semibold text-[var(--text)]">{form.name.trim() || (selected ? "编辑供应商" : "新增供应商")}</h2>
-                    {!form.id && <span className="shrink-0 rounded-full bg-[var(--warn-soft)] px-2 py-0.5 text-2xs font-medium text-[var(--warn)]">未保存</span>}
-                    {form.id && !form.enabled && <span className="shrink-0 rounded-full bg-[var(--panel-alt)] px-2 py-0.5 text-2xs text-[var(--muted)]">已停用</span>}
+                    {!form.id && <span className="shrink-0 rounded-full bg-[var(--warn-soft)] px-2 py-1 text-2xs font-medium text-[var(--warn)]">未保存</span>}
+                    {form.id && !form.enabled && <span className="shrink-0 rounded-full bg-[var(--panel-alt)] px-2 py-1 text-2xs text-[var(--muted)]">已停用</span>}
                   </div>
-                  <p className="mt-0.5 truncate text-xs text-[var(--muted)]">{protocolLabel(form.protocol)} · {enabledCount} 个模型已启用</p>
+                  <p className="mt-1 truncate text-xs text-[var(--muted)]">{protocolLabel(form.protocol)} · {enabledCount} 个模型已启用</p>
                 </div>
               </div>
               <div className="flex shrink-0 items-center gap-2">
@@ -545,14 +602,14 @@ export function ProvidersSettingsTab({ registerGuard, initialProviderId }: {
                   <Switch checked={form.enabled} label="启用供应商" onChange={(enabled) => patch({ enabled })} />
                 </label>
                 <Tooltip content={form.base_url.trim() ? "使用当前表单配置（含未保存修改）发起探测" : "请先填写 Base URL"}>
-                  <button type="button" disabled={testing || !form.base_url.trim()} onClick={() => void testConnection()} className="flex h-8 items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--panel)] px-3 text-xs font-medium transition-colors hover:bg-[var(--hover)] disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer">
+                  <button type="button" disabled={testing || !form.base_url.trim()} onClick={() => void testConnection()} className="flex h-8 items-center gap-2 rounded-lg border border-[var(--border-strong)] bg-[var(--panel)] px-3 text-xs font-medium transition-colors hover:bg-[var(--hover)] disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer">
                     {testing ? <IconSpinner size={14} className="animate-spin" /> : <IconPlug size={14} />}
                     {testing ? "测试中…" : "测试连接"}
                   </button>
                 </Tooltip>
                 {form.id && (
                   <Tooltip content={deleteConfirm ? "再次点击确认删除" : "删除供应商"}>
-                    <button type="button" aria-label="删除供应商" onClick={() => void remove()} onBlur={() => setDeleteConfirm(false)} className={`flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors cursor-pointer ${deleteConfirm ? "border-[var(--err)] bg-[var(--err-soft)] text-[var(--err)]" : "border-[var(--border)] text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--err)]"}`}>
+                    <button type="button" aria-label="删除供应商" onClick={() => void remove()} onBlur={() => setDeleteConfirm(false)} className={`flex h-8 items-center gap-2 rounded-lg border px-3 text-xs font-medium transition-colors cursor-pointer ${deleteConfirm ? "border-[var(--err)] bg-[var(--err-soft)] text-[var(--err)]" : "border-[var(--border)] text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--err)]"}`}>
                       <IconTrash size={14} />
                       {deleteConfirm && "确认删除"}
                     </button>
@@ -577,13 +634,13 @@ export function ProvidersSettingsTab({ registerGuard, initialProviderId }: {
                   const slug = providerBrandSlug(preset.id, preset.name);
                   const BrandIcon = slug ? iconForBrand(slug) : undefined;
                   return (
-                    <button key={preset.id} type="button" onClick={() => requestNew(preset)} className="flex h-8 items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--panel)] px-3 text-xs transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--hover)] cursor-pointer">
+                    <button key={preset.id} type="button" onClick={() => requestNew(preset)} className="flex h-8 items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--panel)] px-3 text-xs transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--hover)] cursor-pointer">
                       {BrandIcon ? <BrandIcon size={14} /> : <IconPlug size={14} className="text-[var(--muted)]" />}
                       {preset.name}
                     </button>
                   );
                 })}
-                <button type="button" onClick={() => requestNew()} className="flex h-8 items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3 text-xs font-medium text-[var(--on-solid)] transition-opacity hover:opacity-90 cursor-pointer">
+                <button type="button" onClick={() => requestNew()} className="flex h-8 items-center gap-2 rounded-lg bg-[var(--accent)] px-3 text-xs font-medium text-[var(--on-solid)] transition-opacity hover:opacity-90 cursor-pointer">
                   <IconAdd size={14} />
                   空白自定义
                 </button>
@@ -599,7 +656,7 @@ export function ProvidersSettingsTab({ registerGuard, initialProviderId }: {
               <Field label="名称" required>
                 <input value={form.name} onChange={(event) => patch({ name: event.target.value })} placeholder="例如：团队 OpenAI 网关" className={SETTINGS_INPUT} />
               </Field>
-              <div className="space-y-1.5">
+              <div className="space-y-2">
                 <span className="block text-xs font-medium text-[var(--text-secondary)]">接口协议</span>
                 <SegmentedControl value={form.protocol} options={PROTOCOLS} onChange={(protocol) => patch({ protocol })} />
               </div>
@@ -628,11 +685,11 @@ export function ProvidersSettingsTab({ registerGuard, initialProviderId }: {
             </Field>
 
             <div className="border-t border-[var(--border)] pt-3">
-              <button type="button" aria-expanded={advancedOpen} onClick={() => setAdvancedOpen((value) => !value)} className="-mx-1 flex h-7 items-center gap-1.5 rounded-md px-1 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:text-[var(--text)] cursor-pointer">
+              <button type="button" aria-expanded={advancedOpen} onClick={() => setAdvancedOpen((value) => !value)} className="-mx-1 flex h-7 items-center gap-2 rounded-md px-1 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:text-[var(--text)] cursor-pointer">
                 <CollapseCaret open={advancedOpen} size={12} />
                 高级选项
                 <span className="font-normal text-[var(--muted)]">双协议地址、自定义请求头{form.has_key ? "、清除密钥" : ""}</span>
-                {advancedCount > 0 && !advancedOpen && <span className="rounded-full bg-[var(--panel-alt)] px-1.5 text-2xs tabular-nums text-[var(--muted)]">{advancedCount}</span>}
+                {advancedCount > 0 && !advancedOpen && <span className="rounded-full bg-[var(--panel-alt)] px-2 text-2xs tabular-nums text-[var(--muted)]">{advancedCount}</span>}
               </button>
               <Collapse open={advancedOpen}>
                 <div className="space-y-4 pt-3">
@@ -646,7 +703,7 @@ export function ProvidersSettingsTab({ registerGuard, initialProviderId }: {
                     <div className="flex items-center justify-between gap-3 rounded-lg bg-[var(--panel-alt)] px-3 py-2">
                       <div>
                         <div className="text-xs font-medium text-[var(--text)]">保存时清除已存密钥</div>
-                        <div className="mt-0.5 text-2xs text-[var(--muted)]">适用于改为无鉴权的本地服务</div>
+                        <div className="mt-1 text-2xs text-[var(--muted)]">适用于改为无鉴权的本地服务</div>
                       </div>
                       <Switch checked={Boolean(form.clear_key)} label="保存时清除已存密钥" onChange={(clear_key) => patch({ clear_key, ...(clear_key ? { api_key: "" } : {}) })} />
                     </div>
@@ -660,9 +717,9 @@ export function ProvidersSettingsTab({ registerGuard, initialProviderId }: {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <h3 className="text-ui font-medium text-[var(--text)]">模型目录</h3>
-                <span className="rounded-full bg-[var(--panel-alt)] px-2 py-0.5 text-2xs tabular-nums text-[var(--muted)]">已启用 {enabledCount} / {form.models.length}</span>
+                <span className="rounded-full bg-[var(--panel-alt)] px-2 py-1 text-2xs tabular-nums text-[var(--muted)]">已启用 {enabledCount} / {form.models.length}</span>
               </div>
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-2">
                 {form.models.length > 0 && (
                   <>
                     <button type="button" onClick={() => patch({ models: form.models.map((item) => ({ ...item, enabled: !allEnabled })) })} className="h-7 rounded-md px-2 text-xs text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer">{allEnabled ? "全不选" : "全选"}</button>
@@ -679,11 +736,11 @@ export function ProvidersSettingsTab({ registerGuard, initialProviderId }: {
             </div>
 
             <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
-              <label className={`flex h-8 items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] px-2.5 text-[var(--muted)] focus-within:border-[var(--border-strong)] ${form.models.length === 0 ? "opacity-50" : ""}`}>
+              <label className={`flex h-8 items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] px-3 text-[var(--muted)] focus-within:border-[var(--border-strong)] ${form.models.length === 0 ? "opacity-50" : ""}`}>
                 <IconSearch size={14} />
                 <input value={modelFilter} disabled={form.models.length === 0} onChange={(event) => setModelFilter(event.target.value)} placeholder="搜索已添加的模型..." className="min-w-0 flex-1 bg-transparent text-xs text-[var(--text)] placeholder:text-[var(--muted)] focus:outline-none disabled:cursor-not-allowed" />
               </label>
-              <div className="flex gap-1.5">
+              <div className="flex gap-2">
                 <input
                   value={newModel}
                   onChange={(event) => setNewModel(event.target.value)}
@@ -691,7 +748,7 @@ export function ProvidersSettingsTab({ registerGuard, initialProviderId }: {
                   placeholder="手动添加模型 ID，回车确认"
                   spellCheck={false}
                   aria-invalid={duplicateModel}
-                  className={`h-8 min-w-0 flex-1 rounded-lg border bg-[var(--panel-alt)] px-2.5 font-mono text-xs text-[var(--text)] placeholder:font-sans placeholder:text-[var(--muted)] focus:outline-none ${duplicateModel ? "border-[var(--err)]" : "border-[var(--border)] focus:border-[var(--border-strong)]"}`}
+                  className={`h-8 min-w-0 flex-1 rounded-lg border bg-[var(--panel-alt)] px-3 font-mono text-xs text-[var(--text)] placeholder:font-sans placeholder:text-[var(--muted)] focus:outline-none ${duplicateModel ? "border-[var(--err)]" : "border-[var(--border)] focus:border-[var(--border-strong)]"}`}
                 />
                 <Tooltip content={duplicateModel ? "该模型已存在" : "添加模型"}>
                   <button type="button" aria-label="添加模型" disabled={!newModel.trim() || duplicateModel} onClick={addModel} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--border)] transition-colors hover:bg-[var(--hover)] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer">
@@ -701,7 +758,7 @@ export function ProvidersSettingsTab({ registerGuard, initialProviderId }: {
               </div>
             </div>
 
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               {filteredModels.map((model) => (
                 <ModelRow
                   key={model.id}
@@ -715,7 +772,7 @@ export function ProvidersSettingsTab({ registerGuard, initialProviderId }: {
                 />
               ))}
               {form.models.length === 0 && (
-                <div className="flex flex-col items-center gap-1.5 rounded-lg border border-dashed border-[var(--border)] px-4 py-8 text-center">
+                <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed border-[var(--border)] px-4 py-8 text-center">
                   <div className="text-xs font-medium text-[var(--text-secondary)]">暂无模型</div>
                   <div className="max-w-sm text-2xs leading-4 text-[var(--muted)]">填写 Base URL 与 API Key 后点击「拉取模型」自动获取，或在上方手动添加模型 ID。</div>
                 </div>
@@ -753,19 +810,20 @@ function ModelRow({ model, providerKey, providerName, expanded, onToggle, onChan
   const BrandIcon = slug ? iconForBrand(slug) : undefined;
   const aliased = Boolean(model.label && model.label !== model.id);
   const context = formatContextWindow(model.context_window);
-  const tag = "rounded-full bg-[var(--panel)] px-1.5 py-0.5 text-2xs tabular-nums text-[var(--muted)] ring-1 ring-[var(--border)]";
+  const tag = "rounded-full bg-[var(--panel)] px-2 py-1 text-2xs tabular-nums text-[var(--muted)] ring-1 ring-[var(--border)]";
   return (
     <div className={`group rounded-lg border transition-colors ${expanded ? "border-[var(--border-strong)] bg-[var(--panel)]" : "border-[var(--border)] bg-[var(--panel-alt)]"}`}>
-      <div className="flex min-h-10 items-center gap-2.5 px-2.5">
+      <div className="flex min-h-10 items-center gap-3 px-3">
         <input type="checkbox" checked={model.enabled} onChange={(event) => onChange({ enabled: event.target.checked })} aria-label={`启用 ${model.id}`} className="cursor-pointer" />
         <button type="button" aria-expanded={expanded} onClick={onToggle} className={`flex min-w-0 flex-1 items-center gap-2 self-stretch text-left cursor-pointer ${model.enabled ? "" : "opacity-55"}`}>
           {BrandIcon ? <BrandIcon size={14} className="shrink-0 text-[var(--muted)]" /> : <IconPlug size={14} className="shrink-0 text-[var(--muted)]" />}
-          <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
+          <span className="flex min-w-0 flex-1 items-baseline gap-2">
             <span className={`truncate text-xs text-[var(--text)] ${aliased ? "" : "font-mono"}`}>{model.label ?? model.id}</span>
             {aliased && <span className="truncate font-mono text-2xs text-[var(--muted)]">{model.id}</span>}
           </span>
           <span className="flex shrink-0 items-center gap-1">
             {context && model.context_window !== undefined && <Tooltip content={contextWindowTooltip(model.context_window)}><span className={tag}>{context}</span></Tooltip>}
+            {model.outputs_image && <Tooltip content="支持图像生成与编辑，对话中可由 Agent 自动调用"><span className={tag}>生图</span></Tooltip>}
             {model.reasoning && <Tooltip content="支持深度思考与分步推理"><span className={tag}>推理</span></Tooltip>}
             {model.supports_image !== false && <Tooltip content="支持图片输入"><span className={tag}>视觉</span></Tooltip>}
           </span>
@@ -795,6 +853,13 @@ function ModelRow({ model, providerKey, providerName, expanded, onToggle, onChan
           <div className="flex items-center justify-between gap-3 rounded-lg bg-[var(--panel-alt)] px-3 py-2 text-xs text-[var(--text-secondary)]">
             支持图片输入
             <Switch checked={model.supports_image !== false} label="支持图片输入" onChange={(supports_image) => onChange({ supports_image })} />
+          </div>
+          <div className="flex items-center justify-between gap-3 rounded-lg bg-[var(--panel-alt)] px-3 py-2 text-xs text-[var(--text-secondary)] md:col-span-2">
+            <div>
+              <div>支持图像生成</div>
+              <div className="mt-0.5 text-2xs text-[var(--muted)]">开启后，对话中输入生图/改图提示词时可自动路由到此模型</div>
+            </div>
+            <Switch checked={Boolean(model.outputs_image)} label="支持图像生成" onChange={(outputs_image) => onChange({ outputs_image })} />
           </div>
         </div>
       </Collapse>

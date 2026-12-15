@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from "react";
 import {
-  IconAdd, IconArchive, IconChat, IconCopy, IconDone, IconFailed, IconFile, IconFolder, IconBranch, IconMore, IconNewThread, IconPause, IconPlay, IconRefresh, IconEdit, IconWorkflow, IconSearch, IconSettings, IconStop, IconTrash,
+  IconAdd, IconArchive, IconChat, IconChevronDown, IconCopy, IconDone, IconFailed, IconFile, IconFolder, IconBranch, IconMore, IconNewThread, IconPause, IconPlay, IconRefresh, IconEdit, IconWorkflow, IconSearch, IconSettings, IconStop, IconTrash,
   iconForBrand,
 } from "../icons";
 import { engineBrandSlug } from "../../brands";
@@ -15,8 +15,9 @@ import { pushToast } from "../toast";
 import { summarizeThreadAttention } from "../turnInsights";
 import { Collapse, CollapseCaret, MOD_KEY, Menu, Tooltip } from "./Overlay";
 import { MascotEmpty, TomiaBrandMark } from "./TomiaMascot";
+import { SidebarUpdatePill, useResolvedUpdateView } from "./UpdateBanner";
 
-const MENU_ROW = "flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-ui font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer";
+const MENU_ROW = "flex h-8 w-full items-center gap-3 rounded-lg px-3 text-ui font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer";
 
 export function Sidebar({ onCloseMobile, onOpenSettings, onPreloadSettings, onOpenPalette }: { onCloseMobile?: () => void; onOpenSettings: () => void; onPreloadSettings?: () => void; onOpenPalette?: () => void }) {
   const state = useWorkbenchSelector((s) => ({
@@ -30,8 +31,11 @@ export function Sidebar({ onCloseMobile, onOpenSettings, onPreloadSettings, onOp
     approvals: s.approvals,
     tasks: s.tasks,
     connection: s.connection,
+    appVersion: s.appVersion,
     itemsByThread: s.itemsByThread,
   }), shallowEqual);
+  const updateView = useResolvedUpdateView(state.appVersion ?? undefined);
+  const hasSettingsUpdateDot = updateView.phase === "downloaded" || (updateView.phase === "available" && !updateView.dismissed);
   const assistantByThread = useMemo(() => Object.fromEntries(Object.entries(state.itemsByThread).map(([id, items]) => [id, groupAssistantRuns(items).filter((run) => isActiveAssistantStatus(run.status))])), [state.itemsByThread]);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameText, setRenameText] = useState("");
@@ -91,7 +95,7 @@ export function Sidebar({ onCloseMobile, onOpenSettings, onPreloadSettings, onOp
 
   return (
     <aside className="flex h-full w-68 shrink-0 flex-col border-r border-[var(--border)] bg-[var(--sidebar)] select-none" aria-label="Tomia 工作区侧栏">
-      <div className={`shrink-0 space-y-0.5 border-b border-[var(--border)] px-2 pb-2 desktop-drag-region ${desktop?.platform === "darwin" ? "pt-10" : "pt-2"}`}>
+      <div className={`shrink-0 space-y-1 border-b border-[var(--border)] px-3 pb-3 desktop-drag-region ${desktop?.platform === "darwin" ? "pt-10" : "pt-3"}`}>
         <div className="mb-2 flex h-8 items-center gap-2 px-1">
           <TomiaBrandMark size={20} />
           <span className="text-ui font-semibold tracking-tight text-[var(--text)]">Tomia</span>
@@ -99,7 +103,7 @@ export function Sidebar({ onCloseMobile, onOpenSettings, onPreloadSettings, onOp
         <button
           type="button"
           onClick={() => { store.startNewThreadDraft(); onCloseMobile?.(); }}
-          className="flex h-8 w-full items-center gap-2.5 rounded-lg border border-[var(--border-strong)] bg-[var(--panel)] px-2.5 text-ui font-medium text-[var(--text)] transition-colors hover:bg-[var(--panel-alt)] cursor-pointer"
+          className="flex h-8 w-full items-center gap-3 rounded-lg border border-[var(--border-strong)] bg-[var(--panel)] px-3 text-ui font-medium text-[var(--text)] transition-colors hover:bg-[var(--panel-alt)] cursor-pointer"
         >
           <IconNewThread size={16} className="shrink-0" />
           <span className="flex-1 text-left">新会话</span>
@@ -107,11 +111,11 @@ export function Sidebar({ onCloseMobile, onOpenSettings, onPreloadSettings, onOp
         <button
           type="button"
           onClick={onOpenPalette}
-          className="flex h-8 w-full items-center gap-2.5 rounded-lg border border-[var(--border)] bg-[var(--panel)]/70 px-2.5 text-ui text-[var(--muted)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text)] cursor-pointer"
+          className="flex h-8 w-full items-center gap-3 rounded-lg border border-[var(--border)] bg-[var(--panel)]/70 px-3 text-ui text-[var(--muted)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text)] cursor-pointer"
         >
           <IconSearch size={16} className="shrink-0" />
           <span className="min-w-0 flex-1 truncate text-left">搜索或命令…</span>
-          <span className="shrink-0 rounded-md border border-[var(--border)] bg-[var(--panel-alt)] px-1 py-0.5 text-2xs font-mono tabular-nums">{MOD_KEY}K</span>
+          <span className="shrink-0 rounded-md border border-[var(--border)] bg-[var(--panel-alt)] px-1 py-1 text-2xs font-mono tabular-nums">{MOD_KEY}K</span>
         </button>
         <button
           type="button"
@@ -123,22 +127,22 @@ export function Sidebar({ onCloseMobile, onOpenSettings, onPreloadSettings, onOp
         </button>
       </div>
 
-      <div className="flex-1 overflow-y-auto px-2 py-2 space-y-3">
+      <div className="flex-1 overflow-y-auto px-3 py-3 space-y-4">
         {groupedThreads.length === 0 ? (
           <MascotEmpty name="scene-empty-box" size={72} title="还没有历史会话" description="输入需求即可开始新对话" className="px-3 py-6" />
         ) : (
-          <div className="space-y-3">
+          <div className="space-y-4">
             {groupedThreads.map(([dirPath, list]) => {
               const open = !collapsedDirs[dirPath];
               const isStandalone = dirPath === "__standalone__";
               const groupLabel = isStandalone ? "自由对话" : dirShortName(dirPath);
               return (
-                <div key={dirPath} className="space-y-0.5">
+                <div key={dirPath} className="space-y-1">
                   <div className="group flex h-7 w-full items-center gap-1 rounded-md pl-2 pr-1 text-xs font-medium text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)]">
                     <button
                       type="button"
                       onClick={() => setCollapsedDirs((prev) => ({ ...prev, [dirPath]: !prev[dirPath] }))}
-                      className="flex min-w-0 flex-1 items-center gap-1.5 text-left cursor-pointer"
+                      className="flex min-w-0 flex-1 items-center gap-2 text-left cursor-pointer"
                     >
                       <CollapseCaret open={open} />
                       {isStandalone ? <IconChat size={14} className="shrink-0" /> : <IconFolder size={14} className="shrink-0" />}
@@ -158,7 +162,7 @@ export function Sidebar({ onCloseMobile, onOpenSettings, onPreloadSettings, onOp
                   </div>
 
                   <Collapse open={open}>
-                    <div className="space-y-0.5">
+                    <div className="space-y-1">
                       {list.map((thread) => (
                         <ThreadRow
                           key={thread.id}
@@ -197,7 +201,7 @@ export function Sidebar({ onCloseMobile, onOpenSettings, onPreloadSettings, onOp
             <span>已归档</span>
           </button>
           <Collapse open={archivedOpen}>
-            <div className="mt-1 space-y-0.5 px-1">
+            <div className="mt-1 space-y-1 px-1">
               {archivedThreads === null ? (
                 <div className="px-2 py-1 text-xs text-[var(--muted)]">加载中…</div>
               ) : archivedThreads.length === 0 ? (
@@ -234,7 +238,7 @@ export function Sidebar({ onCloseMobile, onOpenSettings, onPreloadSettings, onOp
           </div>
 
           <Collapse open={runsOpen}>
-            <div className="mt-1 space-y-1.5 px-1">
+            <div className="mt-1 space-y-2 px-1">
               {state.runs.length === 0 ? (
                 <div className="px-2 py-1 text-xs text-[var(--muted)]">暂无运行记录</div>
               ) : (
@@ -247,18 +251,18 @@ export function Sidebar({ onCloseMobile, onOpenSettings, onPreloadSettings, onOp
                     ));
                     const activeRun = state.activeKind === "run" && state.activeRunId === run.id;
                     return (
-                      <div key={run.id} className={`rounded-lg border border-[var(--border)] p-2 text-xs space-y-1.5 ${activeRun ? "bg-[var(--panel-alt)]" : "bg-[var(--panel)]"}`}>
+                      <div key={run.id} className={`rounded-lg border border-[var(--border)] p-2 text-xs space-y-2 ${activeRun ? "bg-[var(--panel-alt)]" : "bg-[var(--panel)]"}`}>
                         <div
                           onClick={() => { void store.selectRun(run.id); onCloseMobile?.(); }}
-                          className="flex min-w-0 cursor-pointer items-center justify-between gap-1 rounded-md px-1 py-0.5 transition-colors hover:bg-[var(--hover)]"
+                          className="flex min-w-0 cursor-pointer items-center justify-between gap-1 rounded-md px-1 py-1 transition-colors hover:bg-[var(--hover)]"
                         >
-                          <span className="flex min-w-0 items-center gap-1.5">
+                          <span className="flex min-w-0 items-center gap-2">
                             <RunStatusGlyph status={run.status} />
                             <span className="truncate font-mono text-xs">{run.id}</span>
                           </span>
                           <span className="flex shrink-0 items-center gap-1">
                             {pendingApprovals.length > 0 && (
-                              <span className="flex h-5 items-center gap-1 rounded-full bg-[var(--warn-soft)] px-1.5 text-2xs font-medium tabular-nums text-[var(--warn)]">
+                              <span className="flex h-5 items-center gap-1 rounded-full bg-[var(--warn-soft)] px-2 text-2xs font-medium tabular-nums text-[var(--warn)]">
                                 <span className="h-1.5 w-1.5 rounded-full bg-[var(--warn)] animate-pulse" />
                                 待审批 {pendingApprovals.length}
                               </span>
@@ -287,14 +291,14 @@ export function Sidebar({ onCloseMobile, onOpenSettings, onPreloadSettings, onOp
                             )}
                           </span>
                         </div>
-                        <div className="space-y-0.5">
+                        <div className="space-y-1">
                           {runTasks.map((task) => {
                             const active = state.activeKind === "task" && state.activeTaskId === task.id;
                             return (
                               <div
                                 key={task.id}
                                 onClick={() => { void store.selectTask(task.id, run.id); onCloseMobile?.(); }}
-                                className={`flex items-center justify-between gap-1.5 rounded-md px-2 py-1 text-xs transition-colors cursor-pointer ${active ? "surface-selected font-medium" : "hover:bg-[var(--hover)]"}`}
+                                className={`flex items-center justify-between gap-2 rounded-md px-2 py-1 text-xs transition-colors cursor-pointer ${active ? "surface-selected font-medium" : "hover:bg-[var(--hover)]"}`}
                               >
                                 <span className="min-w-0 truncate"><span className="font-mono">{task.brief_id ?? task.brief.id}</span> {task.brief.title}</span>
                                 <span className="shrink-0 font-mono text-2xs tabular-nums text-[var(--muted)]">
@@ -328,15 +332,15 @@ export function Sidebar({ onCloseMobile, onOpenSettings, onPreloadSettings, onOp
         </div>
       </div>
 
-      <div className="shrink-0 space-y-1 border-t border-[var(--border)] px-2 py-2">
+      <div className="shrink-0 space-y-1 border-t border-[var(--border)] px-3 py-3">
         {hasAttention && (
-          <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--panel)] px-2.5 py-2 surface-card mb-1">
+          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--panel)] px-3 py-2 mb-1">
             {attention.waiting.length > 0 && (
               <Tooltip content="跳至下一个待审批/待回答会话 (Alt+A)">
                 <button
                   type="button"
                   onClick={jumpToNextWaiting}
-                  className="flex h-6 items-center gap-1.5 rounded-full bg-[var(--warn-soft)] px-2 text-xs font-medium text-[var(--warn)] transition-opacity hover:opacity-85 cursor-pointer"
+                  className="flex h-6 items-center gap-2 rounded-full bg-[var(--warn-soft)] px-2 text-xs font-medium text-[var(--warn)] transition-opacity hover:opacity-85 cursor-pointer"
                 >
                   <span className="h-1.5 w-1.5 rounded-full bg-[var(--warn)] animate-pulse" />
                   <span>待处理 {attention.waiting.length}</span>
@@ -352,43 +356,52 @@ export function Sidebar({ onCloseMobile, onOpenSettings, onPreloadSettings, onOp
             <button
               type="button"
               onClick={() => setThreadFilter((v) => v === "all" ? "active" : "all")}
-              className={`ml-auto flex h-6 items-center rounded-md px-1.5 text-xs transition-colors cursor-pointer ${effectiveFilter === "active" ? "bg-[var(--panel-alt)] font-medium text-[var(--text)]" : "text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--text)]"}`}
+              className={`ml-auto flex h-6 items-center rounded-md px-2 text-xs transition-colors cursor-pointer ${effectiveFilter === "active" ? "bg-[var(--panel-alt)] font-medium text-[var(--text)]" : "text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--text)]"}`}
             >
               {effectiveFilter === "active" ? "全部" : "仅看活跃"}
             </button>
           </div>
         )}
-        <button
-          type="button"
-          onClick={() => { onOpenSettings(); onCloseMobile?.(); }}
-          onPointerEnter={onPreloadSettings}
-          onFocus={onPreloadSettings}
-          className={MENU_ROW}
-        >
-          <IconSettings size={16} className="shrink-0" />
-          <span className="flex-1 text-left">设置</span>
-          <span className="shrink-0 rounded-md border border-[var(--border)] px-1 py-0.5 text-2xs font-mono tabular-nums">{MOD_KEY},</span>
-        </button>
-        <div className="flex h-7 items-center justify-between px-2.5 text-xs text-[var(--muted)]">
+        <SidebarUpdatePill fallbackVersion={state.appVersion ?? undefined} />
+        <div className="flex h-8 items-center gap-1">
           {desktop ? (
             <Tooltip content="切换或管理连接">
               <button
                 type="button"
                 onClick={() => void desktop.openConnectionManager()}
-                className="flex min-w-0 items-center gap-2 rounded-md px-1 py-0.5 text-left transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
+                className="flex h-8 w-full min-w-0 flex-1 items-center gap-2 rounded-lg px-2 text-ui font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
               >
-                <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${state.connection === "live" ? "bg-[var(--ok)] shadow-[0_0_5px_var(--ok)]" : "bg-[var(--warn)] animate-pulse"}`} />
+                <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${state.connection === "live" ? "bg-[var(--ok)]" : "bg-[var(--warn)] animate-pulse"}`} />
                 <span className="truncate">{desktop.connection.name}</span>
                 {desktop.connection.kind !== "local" && <span className="shrink-0 rounded-md border border-[var(--border)] px-1 font-mono text-2xs">{desktop.connection.kind.toUpperCase()}</span>}
                 {state.connection !== "live" && <span className="shrink-0 text-xs">重连中…</span>}
+                <IconChevronDown size={12} className="ml-auto shrink-0 opacity-50" />
               </button>
             </Tooltip>
           ) : (
-            <span className="flex items-center gap-2">
-              <span className={`h-1.5 w-1.5 rounded-full ${state.connection === "live" ? "bg-[var(--ok)] shadow-[0_0_5px_var(--ok)]" : "bg-[var(--warn)] animate-pulse"}`} />
-              <span>{state.connection === "live" ? "本机守护进程" : "重连中…"}</span>
+            <span className="flex h-8 min-w-0 flex-1 items-center gap-2 px-2 text-ui text-[var(--muted)]">
+              <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${state.connection === "live" ? "bg-[var(--ok)]" : "bg-[var(--warn)] animate-pulse"}`} />
+              <span className="truncate">{state.connection === "live" ? "本机守护进程" : "重连中…"}</span>
             </span>
           )}
+          <Tooltip content={hasSettingsUpdateDot && updateView.latestVersion ? `设置 (${MOD_KEY},) · 发现新版本 v${updateView.latestVersion}` : `设置 (${MOD_KEY},)`}>
+            <button
+              type="button"
+              aria-label={hasSettingsUpdateDot && updateView.latestVersion ? `设置（发现新版本 v${updateView.latestVersion}）` : "设置"}
+              onClick={() => { onOpenSettings(); onCloseMobile?.(); }}
+              onPointerEnter={onPreloadSettings}
+              onFocus={onPreloadSettings}
+              className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
+            >
+              <IconSettings size={16} />
+              {hasSettingsUpdateDot && (
+                <span
+                  aria-hidden="true"
+                  className={`absolute top-1.5 right-1.5 h-2 w-2 rounded-full ring-2 ring-[var(--sidebar)] ${updateView.phase === "downloaded" ? "bg-[var(--ok)]" : "bg-[var(--link)]"}`}
+                />
+              )}
+            </button>
+          </Tooltip>
         </div>
       </div>
     </aside>
@@ -442,12 +455,12 @@ function ThreadRow({
   return (
     <div
       onClick={onSelect}
-      className={`group relative flex items-center gap-2 rounded-lg px-2.5 py-2 text-ui transition-colors cursor-pointer ${selected ? "surface-selected font-medium" : thread.status === "RUNNING" ? "text-[var(--text)] hover:bg-[var(--hover)]" : "text-[var(--text-secondary)] hover:bg-[var(--hover)]"}`}
+      className={`group relative flex items-center gap-2 rounded-lg px-3 py-2 text-ui transition-colors cursor-pointer ${selected ? "surface-selected font-medium" : thread.status === "RUNNING" ? "text-[var(--text)] hover:bg-[var(--hover)]" : "text-[var(--text-secondary)] hover:bg-[var(--hover)]"}`}
     >
       <ThreadStatusIcon status={thread.status} collabSummary={thread.collab_summary} />
       <div className="min-w-0 flex-1">
         {assistantRuns.length > 0 && (
-          <div className="mb-0.5 flex items-center gap-0.5">
+          <div className="mb-1 flex items-center gap-1">
             {assistantRuns.slice(0, 3).map((run) => (
               <AssistantAvatar key={run.runId} avatar={run.avatar} name={run.name} size={14} ring={assistantStatusMeta(run.status).tone} />
             ))}
@@ -465,14 +478,14 @@ function ThreadRow({
               if (e.key === "Escape") onCancelRename();
             }}
             onClick={(e) => e.stopPropagation()}
-            className="w-full rounded-md border border-[var(--border-strong)] bg-[var(--panel)] px-1.5 py-0.5 text-ui focus:outline-none"
+            className="w-full rounded-md border border-[var(--border-strong)] bg-[var(--panel)] px-2 py-1 text-ui focus:outline-none"
           />
         ) : (
           <div title={thread.title} className="truncate" onDoubleClick={(e) => { e.stopPropagation(); onStartRename(); }}>
             {thread.title}
           </div>
         )}
-        <div className="mt-0.5 flex items-center gap-1.5 truncate text-xs text-[var(--muted)]">
+        <div className="mt-1 flex items-center gap-2 truncate text-xs text-[var(--muted)]">
           {thread.collab_summary || thread.interaction_mode === "collab" ? (
             <CollabSubtitle summary={thread.collab_summary} />
           ) : thread.interaction_mode === "fusion" ? (
@@ -495,8 +508,8 @@ function ThreadRow({
 
       {!renaming && (
         <div
-          style={{ background: `linear-gradient(to left, ${rowBg} 65%, transparent)` }}
-          className={`absolute right-1 top-1/2 flex -translate-y-1/2 items-center pl-4 transition-opacity duration-120 group-hover:opacity-100 group-focus-within:opacity-100 ${menuOpen ? "opacity-100" : "opacity-0"}`}
+          style={{ backgroundColor: rowBg }}
+          className={`absolute right-1 top-1/2 flex -translate-y-1/2 items-center rounded-md pl-1 transition-opacity duration-120 group-hover:opacity-100 group-focus-within:opacity-100 ${menuOpen ? "opacity-100" : "opacity-0"}`}
         >
           <Tooltip content="更多">
             <button
@@ -573,7 +586,7 @@ function ArchivedRow({ thread, onRestored, onDeleted }: { thread: ThreadRecord; 
   }
 
   return (
-    <div className="group relative flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-ui text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)]">
+    <div className="group relative flex items-center gap-2 rounded-lg px-3 py-2 text-ui text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)]">
       <IconArchive size={12} className="shrink-0 text-[var(--muted)]" />
       <div className="min-w-0 flex-1">
         <div className="truncate">{thread.title}</div>

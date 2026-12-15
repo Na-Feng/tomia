@@ -24,10 +24,10 @@ export function StickyTurnBar({
   return (
     <div className="pointer-events-none absolute inset-x-0 top-2 z-10 px-4 md:px-8">
       <div className="mx-auto max-w-3xl">
-        <div className={`pointer-events-auto inline-flex h-7 max-w-full animate-fade-in items-center gap-1 rounded-lg border border-[var(--border)]/80 px-1.5 text-xs surface-popover ${stickyMaxWidth}`}>
+        <div className={`pointer-events-auto inline-flex h-7 max-w-full animate-fade-in items-center gap-1 rounded-lg border border-[var(--border)]/80 px-2 text-xs surface-popover ${stickyMaxWidth}`}>
           <span className="shrink-0 font-mono text-2xs tabular-nums text-[var(--muted)]">#{turn.index}</span>
           <span className="min-w-0 truncate font-medium text-[var(--text-secondary)]">{turn.title}</span>
-          <span className="ml-1 flex h-5 shrink-0 items-center gap-0.5 border-l border-[var(--border)]/70 pl-1">
+          <span className="ml-1 flex h-5 shrink-0 items-center gap-1 border-l border-[var(--border)]/70 pl-1">
             <Tooltip content={collapsed ? "展开本轮" : "收起本轮"}>
               <button
                 type="button"
@@ -142,7 +142,7 @@ export function ConversationOutline({
           onClick={toggleOpen}
           onMouseEnter={() => { cancelClose(); onOpenChange(true); }}
           onMouseLeave={scheduleClose}
-          className="hidden sm:flex absolute right-2 top-1/2 -translate-y-1/2 z-20 max-h-[min(52vh,260px)] overflow-hidden flex-col items-end gap-1 rounded-lg py-2 px-1.5 transition-colors hover:bg-[var(--hover)] cursor-pointer"
+          className="hidden sm:flex absolute right-2 top-1/2 -translate-y-1/2 z-20 max-h-[min(52vh,260px)] overflow-hidden flex-col items-end gap-1 rounded-lg py-2 px-2 transition-colors hover:bg-[var(--hover)] cursor-pointer"
         >
           {buildOutlineTicks(turns, activeTurnSeq, activeAnchorId).map((tick) => (
             <span
@@ -158,11 +158,11 @@ export function ConversationOutline({
           ref={panelRef}
           onMouseEnter={cancelClose}
           onMouseLeave={scheduleClose}
-          className="absolute right-8 top-1/2 z-30 w-64 max-w-[calc(100vw-32px)] -translate-y-1/2 surface-popover rounded-2xl border border-[var(--border-strong)] p-2.5 animate-pop-in"
+          className="absolute right-8 top-1/2 z-30 w-64 max-w-[calc(100vw-32px)] -translate-y-1/2 surface-popover rounded-xl border border-[var(--border-strong)] p-3 animate-pop-in"
         >
-          <div className="flex h-8 items-center gap-1.5">
+          <div className="flex h-8 items-center gap-2">
             <span className="relative min-w-0 flex-1">
-              <IconSearch size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--muted)]" />
+              <IconSearch size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--muted)]" />
               <input
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
@@ -200,7 +200,7 @@ export function ConversationOutline({
                     onJump(turn.anchorId, turn.seq);
                     if (!pinned) onOpenChange(false);
                   }}
-                  className={`flex h-8 w-full items-center gap-2 rounded-lg px-2.5 text-left text-ui transition-colors cursor-pointer ${activeTurnSeq === turn.seq ? "surface-selected font-medium" : "text-[var(--text-secondary)] hover:bg-[var(--hover)] hover:text-[var(--text)]"}`}
+                  className={`flex h-8 w-full items-center gap-2 rounded-lg px-3 text-left text-ui transition-colors cursor-pointer ${activeTurnSeq === turn.seq ? "surface-selected font-medium" : "text-[var(--text-secondary)] hover:bg-[var(--hover)] hover:text-[var(--text)]"}`}
                 >
                   <span className="shrink-0 font-mono text-2xs tabular-nums text-[var(--muted)]">#{turn.index}</span>
                   <span className="min-w-0 flex-1 truncate">{turn.title}</span>

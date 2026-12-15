@@ -1,4 +1,4 @@
-export type ToolCategory = "edit" | "shell" | "read" | "search" | "todo" | "web" | "other";
+export type ToolCategory = "edit" | "shell" | "read" | "search" | "todo" | "web" | "image" | "other";
 export type TodoItemStatus = "pending" | "in_progress" | "completed";
 export type TodoItem = { content: string; status: TodoItemStatus };
 
@@ -39,6 +39,7 @@ export function toRelativeWorkspacePath(cwd: string, rawPath: string): string {
 
 export function classifyTool(name: string): ToolCategory {
   if (/^(TodoWrite|todo_write|update_plan|write_todos|TaskCreate|TaskUpdate)\b/i.test(name)) return "todo";
+  if (/^(?:mcp__tomia__|mcp:tomia:|tomia\/)?(?:generate_image|list_image_models)\b/i.test(name)) return "image";
   if (/^(Edit|Write|MultiEdit|NotebookEdit|apply_patch|fileChange|write_to_file|replace_file_content|multi_replace_file_content)\b/i.test(name)) return "edit";
   if (/^(Bash|shell|exec|commandExecution|run_command|PowerShell)\b/i.test(name)) return "shell";
   if (/^(Read|view_file|view_file_outline|view_code_item|LS|list_dir|read)\b/i.test(name)) return "read";
@@ -186,6 +187,16 @@ export function extractToolStartMeta(name: string, input: unknown, cwd: string):
   if (category === "todo") {
     const todos = extractTodos(obj);
     if (todos) meta.todos = todos;
+  }
+  if (category === "image") {
+    if (/list_image_models\b/i.test(name)) {
+      meta.summary = "查询可用生图模型";
+    } else {
+      const prompt = firstString(obj, ["prompt"]);
+      const verb = obj?.mode === "edit" || (Array.isArray(obj?.input_images) && obj.input_images.length > 0) ? "编辑图片" : "生成图片";
+      meta.summary = prompt ? `${verb}: ${prompt.trim().slice(0, 100)}` : verb;
+    }
+    return meta;
   }
   const target = meta.file_path ?? meta.command ?? meta.pattern ?? firstString(obj, ["url"]);
   meta.summary = typeof target === "string" && target.trim() ? `${name}: ${target.trim().slice(0, 120)}` : name;

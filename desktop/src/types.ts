@@ -66,6 +66,37 @@ export interface DesktopNotifyPayload {
 
 export type DesktopThemeMode = "system" | "light" | "dark";
 
+export type DesktopUpdatePhase =
+  | "idle"
+  | "checking"
+  | "available"
+  | "up-to-date"
+  | "downloading"
+  | "downloaded"
+  | "unsupported"
+  | "error";
+
+export interface DesktopUpdateProgress {
+  percent: number;
+  transferred: number;
+  total: number;
+  bytesPerSecond: number;
+}
+
+export interface DesktopUpdateState {
+  phase: DesktopUpdatePhase;
+  isPackaged: boolean;
+  currentVersion: string;
+  latestVersion?: string;
+  releaseName?: string;
+  releaseNotes?: string;
+  releaseDate?: string;
+  releasesUrl: string;
+  progress?: DesktopUpdateProgress;
+  error?: string;
+  checkedAt?: string;
+}
+
 export interface TrayPopoverState {
   appVersion: string;
   theme: DesktopThemeMode;

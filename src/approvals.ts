@@ -31,8 +31,20 @@ export interface NormalizedApprovalDetail {
   isReadOnlyTool: boolean;
 }
 
+const IMAGE_LIST_TOOL_RE = /^(?:(?:mcp__tomia__|mcp:tomia:|tomia\/)?list_image_models|(?:mcp__tomia__|mcp:tomia:|tomia\/)?artifact_get)$/i;
+const IMAGE_GENERATE_TOOL_RE = /^(?:mcp__tomia__|mcp:tomia:|tomia\/)?generate_image$/i;
+
 export function isReadOnlyToolName(name: string | undefined): boolean {
-  return Boolean(name && /^(Read|Glob|Grep|LS|find|ls|read|grep|WebSearch|WebFetch|webSearch|view_file|view_file_outline|view_code_item|find_by_name|grep_search|list_dir|read_url_content|search_web)$/i.test(name.trim()));
+  if (!name) return false;
+  const trimmed = name.trim();
+  return /^(Read|Glob|Grep|LS|find|ls|read|grep|WebSearch|WebFetch|webSearch|view_file|view_file_outline|view_code_item|find_by_name|grep_search|list_dir|read_url_content|search_web)$/i.test(trimmed)
+    || IMAGE_LIST_TOOL_RE.test(trimmed);
+}
+
+export function isNonMutatingImageTool(name: string | undefined, input?: Record<string, unknown>): boolean {
+  if (!name || !IMAGE_GENERATE_TOOL_RE.test(name.trim())) return false;
+  const savePath = input?.save_path;
+  return !(typeof savePath === "string" && savePath.trim().length > 0);
 }
 
 export function normalizeApprovalDetail(detail: unknown): NormalizedApprovalDetail {
@@ -174,6 +186,11 @@ export class ApprovalManager {
     if (worker.read_only) {
       const collab = worker.role.startsWith("collab:");
       if (normalized.command && worker.allow_verification_commands) return this.evaluateCommand(worker, normalized, "交付验证命令自动放行");
+      if (!collab && isNonMutatingImageTool(normalized.toolName, normalized.input) && !normalized.command) {
+        const userRule = this.matchUserRule(worker, normalized);
+        if (userRule?.action === "deny") return { approved: false, reason: `Denied by user rule: ${userRule.pattern}` };
+        return { approved: true, reason: "受管媒体生图不修改工作区，自动放行" };
+      }
       if (normalized.isReadOnlyTool && !normalized.command) {
         for (const path of normalized.targetPaths) {
           const forbidden = isForbiddenWorkspacePath(resolve(worker.worktree, path));
@@ -205,6 +222,7 @@ export class ApprovalManager {
     const userRule = this.matchUserRule(worker, normalized);
     if (userRule?.action === "deny") return { approved: false, reason: `Denied by user rule: ${userRule.pattern}` };
     if (userRule?.action === "allow") return { approved: true, reason: `Allowed by user rule: ${userRule.pattern}` };
+    if (isNonMutatingImageTool(normalized.toolName, normalized.input)) return { approved: true, reason: "受管媒体生图自动放行" };
     if (worker.permission_mode === "auto") return { approved: true, reason: "自动模式放行" };
     return undefined;
   }

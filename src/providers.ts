@@ -4,7 +4,8 @@ import { resolve } from "node:path";
 import type { Database } from "./db.js";
 import { setRedactedSecrets } from "./policy.js";
 import { safeChmod } from "./platform.js";
-import type { CustomModelConfig, CustomProviderRecord, EngineName, EngineSettingsRecord, ProviderPreset, ProviderProtocol, ProviderSource, SafeCustomProvider } from "./types.js";
+import { isKnownImageModelId } from "./image-gen.js";
+import type { CustomModelConfig, CustomProviderRecord, DefaultImageModelConfig, EngineName, EngineSettingsRecord, ProviderPreset, ProviderProtocol, ProviderSource, SafeCustomProvider } from "./types.js";
 
 function model(id: string, extras: Partial<CustomModelConfig> = {}): CustomModelConfig {
   return { id, enabled: true, reasoning: false, supports_image: true, context_window: 200000, ...extras };
@@ -132,6 +133,8 @@ export class ProviderStore {
     if (Array.isArray(input.agy_args) && input.agy_args.length > 0) clean.agy_args = input.agy_args.map(String).filter(Boolean);
     if (Array.isArray(input.acp_args) && input.acp_args.length > 0) clean.acp_args = input.acp_args.map(String);
     if (input.acp_env && Object.keys(input.acp_env).length > 0) clean.acp_env = Object.fromEntries(Object.entries(input.acp_env).filter(([, v]) => typeof v === "string"));
+    const defaultImage = normalizeDefaultImageModel(input.default_image_model);
+    if (defaultImage) clean.default_image_model = defaultImage;
     this.db.put("engine_settings", "default", clean);
     return clean;
   }
@@ -163,6 +166,7 @@ export class ProviderStore {
     const fetched = rows.map((row) => {
       const id = typeof row.id === "string" ? row.id : "";
       const prior = old.get(id);
+      const outputsImage = prior?.outputs_image ?? detectModelOutputsImage(row, id);
       return {
         id,
         ...(typeof row.display_name === "string" ? { label: row.display_name } : prior?.label ? { label: prior.label } : {}),
@@ -170,6 +174,7 @@ export class ProviderStore {
         reasoning: prior?.reasoning ?? Boolean(row.reasoning),
         reasoning_levels: prior?.reasoning_levels ?? [],
         supports_image: prior?.supports_image ?? true,
+        ...(outputsImage !== undefined ? { outputs_image: outputsImage } : {}),
         ...((prior?.context_window ?? (typeof row.context_window === "number" ? row.context_window : undefined)) !== undefined ? { context_window: prior?.context_window ?? row.context_window as number } : {}),
       } as CustomModelConfig;
     }).filter((item) => item.id);
@@ -239,4 +244,26 @@ function modelsUrl(provider: CustomProviderRecord): string {
   const base = provider.base_url.replace(/\/+$/, "");
   if (provider.protocol === "anthropic-messages") return `${base.endsWith("/v1") ? base.slice(0, -3) : base}/v1/models`;
   return `${hasVersionSuffix(base) ? base : `${base}/v1`}/models`;
+}
+
+function normalizeDefaultImageModel(raw: unknown): DefaultImageModelConfig | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const obj = raw as Record<string, unknown>;
+  const source = obj.source === "magpie" || obj.source === "custom" ? obj.source : undefined;
+  const model = typeof obj.model === "string" ? obj.model.trim() : "";
+  const providerId = typeof obj.provider_id === "string" ? obj.provider_id.trim() : "";
+  if (!source || !model) return undefined;
+  if (source === "custom" && !providerId) return undefined;
+  return { source, model, ...(providerId ? { provider_id: providerId } : {}) };
+}
+
+function detectModelOutputsImage(row: Record<string, unknown>, id: string): boolean | undefined {
+  if (typeof row.outputs_image === "boolean") return row.outputs_image;
+  const modalities = row.modalities && typeof row.modalities === "object" ? (row.modalities as Record<string, unknown>).output : undefined;
+  const arch = row.architecture && typeof row.architecture === "object" ? (row.architecture as Record<string, unknown>).output_modalities : undefined;
+  const lists = [row.output_modalities, modalities, arch];
+  for (const list of lists) {
+    if (Array.isArray(list) && list.map(String).includes("image")) return true;
+  }
+  return isKnownImageModelId(id) ? true : undefined;
 }

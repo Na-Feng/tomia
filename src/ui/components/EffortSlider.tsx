@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { IconThinking } from "../icons";
 import {
-  buildEffortStops, buildFluidSpectrumGradient, clampRatio, effortHint, effortIndexFromRatio,
+  buildEffortStops, clampRatio, effortHint, effortIndexFromRatio,
   effortRatioForIndex, effortTone, formatEffortLabel, interpolateEffortAccent,
 } from "../effortUtils";
 
@@ -13,9 +13,9 @@ export function EffortBadge({ effort, showAuto = false }: { effort?: string; sho
       style={{
         color: tone.color,
         backgroundColor: tone.soft,
-        boxShadow: `inset 0 0 0 1px ${tone.border}`,
+        borderColor: tone.border,
       }}
-      className={`inline-flex shrink-0 items-center justify-center gap-1.5 rounded-md px-2 py-0.5 text-xs font-medium ${showAuto ? "min-w-14" : ""}`}
+      className={`inline-flex shrink-0 items-center justify-center gap-2 rounded-md border px-2 py-1 text-xs font-medium ${showAuto ? "min-w-14" : ""}`}
     >
       <span
         style={{ backgroundColor: effort ? tone.accent : "var(--border-strong)" }}
@@ -64,16 +64,18 @@ export function EffortSlider({
     : effortRatioForIndex(committedIndex, stops.length);
   const previewEffort = stops[activeIndex];
   const tone = effortTone(previewEffort);
-  const spectrum = buildFluidSpectrumGradient(options);
   const thumbAccent = interpolateEffortAccent(visualRatio, options);
-  const shimmerOpacity = tone.tier === "auto" ? 0 : tone.tier === "low" ? 0.25 : tone.tier === "medium" ? 0.35 : tone.tier === "high" ? 0.45 : 0.55;
 
   function applyVisualRatio(ratio: number) {
     const r = clampRatio(ratio);
+    const accent = interpolateEffortAccent(r, options);
     if (fillMaskRef.current) fillMaskRef.current.style.transform = `translate3d(${(r - 1) * 100}%, 0, 0)`;
-    if (fillInnerRef.current) fillInnerRef.current.style.transform = `translate3d(${(1 - r) * 100}%, 0, 0)`;
+    if (fillInnerRef.current) {
+      fillInnerRef.current.style.transform = `translate3d(${(1 - r) * 100}%, 0, 0)`;
+      fillInnerRef.current.style.backgroundColor = accent;
+    }
     if (thumbWrapRef.current) thumbWrapRef.current.style.transform = `translate3d(${r * 100}%, 0, 0)`;
-    if (thumbDotRef.current) thumbDotRef.current.style.borderColor = interpolateEffortAccent(r, options);
+    if (thumbDotRef.current) thumbDotRef.current.style.borderColor = accent;
   }
 
   function ratioFromClientX(clientX: number, rect = dragRectRef.current ?? trackRef.current?.getBoundingClientRect() ?? null): number {
@@ -97,7 +99,7 @@ export function EffortSlider({
   return (
     <div ref={rootRef} className="space-y-2 select-none" data-dragging={dragging ? "true" : undefined}>
       <div className="flex h-6 min-w-0 items-center justify-between gap-2">
-        <div className="flex min-w-0 flex-1 items-center gap-1.5">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
           <IconThinking size={14} className="shrink-0" style={{ color: tone.color }} />
           <span className="shrink-0 text-xs font-medium text-[var(--text)]">思考强度</span>
           <span className="min-w-0 truncate text-xs text-[var(--muted)]">· {effortHint(previewEffort)}</span>
@@ -191,7 +193,7 @@ export function EffortSlider({
       >
         <div
           ref={trackRef}
-          className="relative h-3 w-full rounded-full bg-[var(--panel-alt)] ring-1 ring-[var(--border)] transition-shadow duration-200"
+          className="relative h-2 w-full rounded-full bg-[var(--panel-alt)] ring-1 ring-[var(--border)]"
         >
           {stops.map((stop, idx) => {
             if (idx === 0 || idx === stops.length - 1) return null;
@@ -215,15 +217,11 @@ export function EffortSlider({
               <div
                 ref={fillInnerRef}
                 style={{
-                  background: spectrum,
+                  backgroundColor: thumbAccent,
                   transform: `translate3d(${(1 - visualRatio) * 100}%, 0, 0)`,
                 }}
                 className="effort-gpu-slide absolute inset-0"
-              >
-                <span className="effort-fluid-sheen transition-opacity duration-200" style={{ opacity: shimmerOpacity }} />
-                <span className="effort-fluid-glint transition-opacity duration-200" style={{ opacity: shimmerOpacity }} />
-                <span className="effort-fluid-glass" />
-              </div>
+              />
             </div>
           </div>
 
@@ -234,19 +232,14 @@ export function EffortSlider({
           >
             <span
               ref={thumbDotRef}
-              style={{
-                borderColor: thumbAccent,
-                boxShadow: dragging
-                  ? "0 0 0 3px var(--brand-glow), var(--shadow-popover)"
-                  : "var(--shadow-popover)",
-              }}
-              className={`absolute left-0 top-1/2 h-4 w-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 bg-[var(--panel)] transition-transform duration-150 ease-out ${dragging ? "scale-110" : "group-hover:scale-105"}`}
+              style={{ borderColor: thumbAccent }}
+              className={`absolute left-0 top-1/2 h-4 w-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 bg-[var(--panel)] transition-transform duration-140 ease-out ${dragging ? "scale-110" : "group-hover:scale-105"}`}
             />
           </div>
         </div>
       </div>
 
-      <div className="flex items-center justify-between gap-1 px-0.5">
+      <div className="flex items-center justify-between gap-1 px-1">
         {stops.map((stop, idx) => {
           const active = idx === activeIndex;
           const stopTone = effortTone(stop);
@@ -257,7 +250,7 @@ export function EffortSlider({
               disabled={disabled}
               onClick={() => { if (!disabled) commitIndex(idx); }}
               style={active ? { color: stopTone.color } : undefined}
-              className={`rounded-md px-1.5 py-0.5 text-xs cursor-pointer disabled:cursor-not-allowed ${active ? "font-semibold bg-[var(--hover)]" : "text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)]"}`}
+              className={`rounded-md px-2 py-1 text-xs cursor-pointer disabled:cursor-not-allowed ${active ? "font-semibold bg-[var(--hover)]" : "text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)]"}`}
             >
               {formatEffortLabel(stop)}
             </button>

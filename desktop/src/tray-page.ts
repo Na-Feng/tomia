@@ -409,9 +409,6 @@ function render(state) {
   if (activeId) {
     const prev = list.querySelector('button[data-conn-id="' + CSS.escape(activeId) + '"]');
     if (prev) prev.focus();
-  } else if (document.activeElement === document.body) {
-    const first = list.querySelector('.conn-item');
-    if (first) first.focus();
   }
 
   requestAnimationFrame(syncHeight);

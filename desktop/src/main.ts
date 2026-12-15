@@ -12,7 +12,7 @@ import { computeTrayPopoverBounds, renderTrayPopoverPage, TRAY_POPOVER_MAX_HEIGH
 import { DesktopUpdateController } from "./updater.js";
 import { SshTunnelManager } from "./ssh-tunnel.js";
 import { readWindowStateFile, resolveWindowState, writeWindowStateFile } from "./window-state.js";
-import type { ConnectionProfile, ConnectionStatus, DaemonReadyInfo, DesktopThemeMode, TrayPopoverState, WindowConnectionMeta } from "./types.js";
+import type { ConnectionProfile, ConnectionStatus, DaemonReadyInfo, DesktopThemeMode, DesktopUpdateState, TrayPopoverState, WindowConnectionMeta } from "./types.js";
 
 const { autoUpdater } = electronUpdaterPkg as typeof import("electron-updater");
 const TOMIA_REPO_URL = "https://github.com/Na-Feng/tomia";
@@ -367,6 +367,7 @@ function buildTrayContextMenu(): Menu {
     { label: "打开工作台", click: () => { void switchConnection(localMeta.id).catch((error) => showError("打开工作台失败", error)); } },
     { label: "管理连接…", click: openConnectionManager },
     { type: "separator" },
+    { label: "检查更新…", click: () => { void desktopUpdater?.checkForUpdatesInteractive(); } },
     { label: "重启本机引擎", enabled: !restartingLocal, click: () => { void restartLocalDaemon(); } },
     { type: "separator" },
     { label: "退出 Tomia", click: () => { quitting = true; app.quit(); } },
@@ -622,6 +623,32 @@ function sendManagerStates(): void {
   managerWindow.webContents.send("manager:states-changed", connectionStore.list(connectionStates));
 }
 
+function hasLiveWorkspaceWindow(): boolean {
+  for (const window of workspaceWindows) {
+    if (!window.isDestroyed()) return true;
+  }
+  return false;
+}
+
+function broadcastUpdateState(state: DesktopUpdateState): void {
+  for (const window of workspaceWindows) {
+    if (!window.isDestroyed()) window.webContents.send("desktop:update-state", state);
+  }
+}
+
+function openUpdateModalInWorkspace(): void {
+  const target = [...workspaceWindows].find((window) => !window.isDestroyed() && window.isFocused())
+    ?? [...workspaceWindows].find((window) => !window.isDestroyed());
+  if (!target) {
+    focusOrOpenMainWindow();
+    return;
+  }
+  if (target.isMinimized()) target.restore();
+  target.show();
+  target.focus();
+  target.webContents.send("desktop:open-update-modal");
+}
+
 async function bootstrap(): Promise<void> {
   const t0 = Date.now();
   const step = (name: string) => process.stdout.write(`STEP ${name} +${Date.now() - t0}ms @${Date.now()}\n`);
@@ -642,6 +669,10 @@ async function bootstrap(): Promise<void> {
       releasesUrl: TOMIA_RELEASES_URL,
       openExternal: openExternalSafely,
       updater: autoUpdater,
+      hasRendererUi: hasLiveWorkspaceWindow,
+      onOpenUi: openUpdateModalInWorkspace,
+      onStateChange: broadcastUpdateState,
+      onBeforeInstall: () => { quitting = true; },
       dialog: {
         showMessageBox: (options) => dialog.showMessageBox(options),
         showErrorBox: (title, message) => dialog.showErrorBox(title, message),
@@ -666,7 +697,10 @@ async function bootstrap(): Promise<void> {
       connectionForSender: (sender) => connectionByWebContents.get(sender.id),
       openConnectionManager,
       switchConnection,
-      checkForUpdates: () => desktopUpdater?.checkForUpdatesInteractive(),
+      getUpdateState: () => desktopUpdater?.getState(),
+      checkForUpdates: () => desktopUpdater?.checkForUpdates(),
+      downloadUpdate: () => desktopUpdater?.downloadUpdate(),
+      installUpdate: () => desktopUpdater?.installUpdate() ?? false,
       setTheme: (theme) => applyDesktopTheme(theme, true),
     });
     registerManagerIpc({

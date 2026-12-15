@@ -28,7 +28,7 @@ export function LiveTurnStatus({ thread, items, liveDelta, stats, phase }: { thr
       <button
         type="button"
         onClick={() => document.getElementById(`approval-${approvalId}`)?.scrollIntoView({ behavior: "smooth", block: "center" })}
-        className="flex min-h-10 w-full items-center gap-2 rounded-xl border border-[var(--warn)]/25 bg-[var(--warn-soft)]/65 px-3 py-1.5 text-ui text-[var(--warn)] surface-card transition-colors hover:bg-[var(--warn-soft)] cursor-pointer"
+        className="flex min-h-10 w-full items-center gap-2 rounded-xl border border-[var(--warn)]/25 bg-[var(--warn-soft)]/65 px-3 py-2 text-ui text-[var(--warn)] surface-card transition-colors hover:bg-[var(--warn-soft)] cursor-pointer"
       >
         <TomiaMascot name={thread.status === "WAITING_APPROVAL" ? "waiting" : "thinking-talk"} size={26} />
         <span className="min-w-0 flex-1 truncate text-left">{thread.status === "WAITING_APPROVAL" ? "等待你的审批" : "等待你的回答"}</span>
@@ -49,6 +49,7 @@ export function LiveTurnStatus({ thread, items, liveDelta, stats, phase }: { thr
     else if (category === "read") toolStatus = `正在查阅 ${target}…`;
     else if (category === "search") toolStatus = `正在搜索 ${target}…`;
     else if (category === "todo") toolStatus = "正在更新任务进度…";
+    else if (category === "image") toolStatus = /list_image_models\b/i.test(name) ? "正在查询生图模型…" : "正在生成图片…";
     else toolStatus = `正在执行 ${target}…`;
   }
   const status = liveDelta ? "生成回复…" : assistantLabel ?? toolStatus ?? (phase === "starting" ? "启动引擎会话…" : phase === "generating_image" ? "正在生成图片…" : phase === "compacting" ? "正在压缩上下文…" : "思考中…");
@@ -56,16 +57,16 @@ export function LiveTurnStatus({ thread, items, liveDelta, stats, phase }: { thr
   const mascot: MascotMood = liveDelta
     ? "coding"
     : runningTool
-      ? toolCategory === "read" || toolCategory === "search" ? "thinking" : "coding"
+      ? toolCategory === "image" ? "loading" : toolCategory === "read" || toolCategory === "search" ? "thinking" : "coding"
       : phase === "starting" || phase === "compacting" || phase === "generating_image"
         ? "loading"
         : "thinking";
   const rate = stats?.liveTokensPerSec ?? 0;
   return (
-    <div className="flex min-h-10 items-center gap-2.5 rounded-xl border border-[var(--border)] bg-[var(--panel)] px-3 py-1.5 text-ui surface-card">
+    <div className="flex min-h-10 items-center gap-3 rounded-xl border border-[var(--border)] bg-[var(--panel)] px-3 py-2 text-ui surface-card">
       <span className="shrink-0"><TomiaMascot name={mascot} size={26} motion="float" /></span>
       <span className="min-w-0 flex-1 truncate shimmer-text font-medium">{status}</span>
-      <span className="shrink-0 rounded-md bg-[var(--panel-alt)] px-2 py-0.5 font-mono text-2xs tabular-nums text-[var(--muted)]">
+      <span className="shrink-0 rounded-md bg-[var(--panel-alt)] px-2 py-1 font-mono text-2xs tabular-nums text-[var(--muted)]">
         {rate > 0 ? `${rate.toFixed(1)} tok/s · ` : ""}{elapsed}
       </span>
     </div>

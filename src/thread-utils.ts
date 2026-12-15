@@ -4,20 +4,21 @@ import type { Database } from "./db.js";
 import type { RuntimePaths } from "./paths.js";
 import type { ApprovalManager } from "./approvals.js";
 import type { ArtifactStore } from "./artifacts.js";
-import { buildFusionLeadSystemPrompt, RICH_MARKDOWN_OUTPUT_GUIDANCE } from "./fusion-prompts.js";
-import { isMagpieImageModel, materializeInlineDataImages } from "./image-gen.js";
+import { buildFusionLeadSystemPrompt, IMAGE_GENERATION_GUIDANCE, RICH_MARKDOWN_OUTPUT_GUIDANCE } from "./fusion-prompts.js";
+import { isKnownImageModelId, isMagpieImageModel, materializeInlineDataImages } from "./image-gen.js";
+import { isCustomImageModel } from "./image-service.js";
 import type { Logger } from "./log.js";
 import { buildRoutedSessionSpec } from "./session-routing.js";
 import { computeCacheHitRate, nextLowCacheStreak, shouldAlertLowCache, shouldWarnHighContext, resolveUpstreamKey, UPSTREAM_SWITCH_COMPACT_TOKENS } from "./usage-metrics.js";
 import { shouldRequestHotHandoff } from "./thread-handoff.js";
 import type {
   AssistantTurnMetrics, CollabOverrides, ContextAttachment, DiscoverySnapshot, DiscoveredModel, EnvironmentSpec, FusionConfig, FusionDelegationInput,
-  FusionDelegationResult, FusionOverrides, QueuedMessageSummary, ResolvedImageAttachment, SessionHandle, EngineAdapter, EngineName,
+  FusionDelegationResult, FusionOverrides, ImageGenerationToolHandlers, QueuedMessageSummary, ResolvedImageAttachment, SessionHandle, EngineAdapter, EngineName,
   ImageAttachment, ProjectConfig, ProviderSource, SessionSpec, ThreadInteractionMode, ThreadItemRecord, ThreadPermissionMode, ThreadRecord, ThreadUsage, Usage, WorkerRecord,
 } from "./types.js";
 import type { ProviderStore } from "./providers.js";
 
-export { RICH_MARKDOWN_OUTPUT_GUIDANCE };
+export { IMAGE_GENERATION_GUIDANCE, RICH_MARKDOWN_OUTPUT_GUIDANCE };
 
 export interface PendingMessage {
   id: string;
@@ -46,6 +47,7 @@ export interface ThreadManagerOptions {
   resolveWorkerThread?: (workerId: string) => string | undefined;
   getDiscovery?: () => DiscoverySnapshot | undefined;
   getInteractiveMcp?: (workerId: string) => { mcpUrl: string; mcpToken: string } | undefined;
+  getImageTools?: (workerId: string) => ImageGenerationToolHandlers | undefined;
   validateAssistantDispatch?: (thread: ThreadRecord, assistantIds: string[]) => void;
   runAssistantTurn?: (thread: ThreadRecord, assistantIds: string[], text: string, images?: ResolvedImageAttachment[], attachments?: ContextAttachment[]) => { dispatchId: string; done: Promise<void> };
   takeAssistantRelay?: (threadId: string) => string | undefined;
@@ -89,6 +91,7 @@ export interface ActiveThread {
   pendingApprovals: number;
   deltaChars: number;
   images: ImageAttachment[];
+  lastUserImages?: ResolvedImageAttachment[];
   turnUsage?: Usage;
   skipLowCacheOnce?: boolean;
   highContextHinted?: boolean;
@@ -404,13 +407,23 @@ export function configureCoreSame(thread: ThreadRecord, target: ThreadConfigureT
     target.model === thread.model && target.effort === thread.effort && target.interaction_mode === (thread.interaction_mode ?? "code");
 }
 
-export function analyzeConfigureSession(thread: ThreadRecord, target: ThreadConfigureTarget, magpieModels: DiscoveredModel[]) {
+function isCustomProviderImageTarget(providerId: string | undefined, modelId: string | undefined, providers?: ProviderStore): boolean {
+  if (!providerId || !modelId) return false;
+  const provider = providers?.getRecord(providerId);
+  if (!provider || !provider.enabled || provider.protocol === "anthropic-messages") return false;
+  const model = provider.models.find((item) => item.id === modelId);
+  return model ? isCustomImageModel(model) : isKnownImageModelId(modelId);
+}
+
+export function analyzeConfigureSession(thread: ThreadRecord, target: ThreadConfigureTarget, magpieModels: DiscoveredModel[], providers?: ProviderStore) {
   const prevEngine = thread.engine;
   const prevSource = thread.provider_source ?? "native";
   const nextDiscovered = magpieModels.find((model) => model.id === target.model);
   const prevDiscovered = magpieModels.find((model) => model.id === thread.model);
-  const nextIsImage = target.provider_source === "magpie" && isMagpieImageModel(target.model, nextDiscovered);
-  const prevIsImage = prevSource === "magpie" && isMagpieImageModel(thread.model, prevDiscovered);
+  const nextIsImage = (target.provider_source === "magpie" && isMagpieImageModel(target.model, nextDiscovered))
+    || (target.provider_source === "custom" && isCustomProviderImageTarget(target.provider_id, target.model, providers));
+  const prevIsImage = (prevSource === "magpie" && isMagpieImageModel(thread.model, prevDiscovered))
+    || (prevSource === "custom" && isCustomProviderImageTarget(thread.provider_id, thread.model, providers));
   const crossSession = target.engine !== prevEngine || target.provider_source !== prevSource;
   const preserveImageRef = nextIsImage || (prevIsImage && target.engine === prevEngine && Boolean(thread.engine_session_ref));
   const prevUpstream = resolveUpstreamKey({ engine: prevEngine, providerSource: prevSource, ...(thread.provider_id ? { providerId: thread.provider_id } : {}), ...(thread.model ? { model: thread.model } : {}), ...(prevDiscovered ? { discoveredModel: prevDiscovered } : {}) });
@@ -471,6 +484,7 @@ export function buildInteractiveSessionSpec(thread: ThreadRecord, deps: {
   environment: EnvironmentSpec;
   providers?: ProviderStore;
   mcp?: { mcpUrl: string; mcpToken: string };
+  imageTools?: ImageGenerationToolHandlers;
   fusionConfig?: FusionConfig;
   discoveredModel?: DiscoveredModel;
   onSidekickRun?: (input: FusionDelegationInput) => Promise<FusionDelegationResult>;
@@ -488,8 +502,8 @@ export function buildInteractiveSessionSpec(thread: ThreadRecord, deps: {
   const systemPrompt = isFusion && deps.fusionConfig
     ? buildFusionLeadSystemPrompt(thread.cwd, deps.fusionConfig.sidekick_tier, deps.fusionConfig.lead.instructions, deps.assistantRoster)
     : standalone
-      ? `You are a helpful standalone AI assistant in a workspace-free chat session with no local project repository bound. Answer the user directly without assuming access to local project files. If the user asks to generate images, call the generate_image tool and embed the returned Markdown image link.\n\n${RICH_MARKDOWN_OUTPUT_GUIDANCE}`
-      : `You are an interactive coding assistant working inside ${thread.cwd}. Follow the active mode instructions (CODE or read-only PLAN) provided in user messages. In read-only PLAN mode, explore and output a concrete plan without modifying files or running mutating commands. If the user asks to generate images, call the generate_image tool and embed the returned Markdown image link.\n\n${RICH_MARKDOWN_OUTPUT_GUIDANCE}`;
+      ? `You are a helpful standalone AI assistant in a workspace-free chat session with no local project repository bound. Answer the user directly without assuming access to local project files.\n\n${IMAGE_GENERATION_GUIDANCE}\n\n${RICH_MARKDOWN_OUTPUT_GUIDANCE}`
+      : `You are an interactive coding assistant working inside ${thread.cwd}. Follow the active mode instructions (CODE or read-only PLAN) provided in user messages. In read-only PLAN mode, explore and output a concrete plan without modifying files or running mutating commands.\n\n${IMAGE_GENERATION_GUIDANCE}\n\n${RICH_MARKDOWN_OUTPUT_GUIDANCE}`;
   const routed = buildRoutedSessionSpec({
     runtime: deps.runtime, projectRoot: deps.projectRoot, cwd: thread.cwd, taskId: thread.id,
     sessionId: thread.worker_id, workerId: thread.worker_id, role: isFusion ? "fusion:lead" : "interactive", engine,
@@ -509,6 +523,7 @@ export function buildInteractiveSessionSpec(thread: ThreadRecord, deps: {
   return {
     ...routed.spec,
     ...(deps.mcp ? { mcpUrl: deps.mcp.mcpUrl, mcpToken: deps.mcp.mcpToken } : {}),
+    ...(deps.imageTools ? { imageTools: deps.imageTools } : {}),
     ...(isFusion && deps.fusionConfig ? { mcpToolTimeoutSec: deps.fusionConfig.max_delegation_minutes * 60 + 30 } : {}),
     ...(isFusion && deps.onSidekickRun ? { onSidekickRun: deps.onSidekickRun } : {}),
   };

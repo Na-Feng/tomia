@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { IconCheck, IconClose, IconImageOff, IconDesktop, IconPlug, IconRefresh, IconWorkflow, IconSearch, IconStar, iconForBrand } from "../icons";
 import { engineBrandSlug, modelBrandSlug, providerBrandSlug, type BrandSlug } from "../../brands";
 import { Tooltip } from "./Overlay";
@@ -6,7 +6,7 @@ import { contextWindowTooltip, formatContextWindow } from "./ComposerStatus";
 import { DEFAULT_ENGINE_EFFORT_LEVELS } from "../effortUtils";
 import { EffortSlider } from "./EffortSlider";
 import type { DiscoverySnapshot, EngineName, ProviderSource } from "../../types";
-import { store, useWorkbench } from "../store";
+import { store, useWorkbenchSelector } from "../store";
 
 export interface ModelSelection {
   engine: EngineName;
@@ -103,6 +103,7 @@ interface RowModel {
   reasoning: boolean;
   reasoningLevels: string[];
   supportsImage: boolean;
+  outputsImage?: boolean;
   contextWindow?: number;
   magpieBaseUrl?: string;
   isGroup?: boolean;
@@ -129,7 +130,7 @@ export function ModelSelector({
   onChange: (next: ModelSelection) => void;
   onSelectComplete?: (next: ModelSelection) => void;
 }) {
-  const state = useWorkbench();
+  const pinnedModels = useWorkbenchSelector((s) => s.prefs.pinnedModels);
   const [filter, setFilter] = useState("");
   const [browseEngine, setBrowseEngine] = useState(value.engine);
   const [customModel, setCustomModel] = useState(() => value.provider_source === "native" ? (value.model ?? "") : "");
@@ -189,7 +190,7 @@ export function ModelSelector({
           key: `magpie:${m.provider_id}:${m.id}`,
           source: "magpie", providerId: m.provider_id, providerLabel: m.is_routing_group ? "智能路由（Magpie）" : (m.provider_label ?? m.provider_id),
           model: m.id, label: m.label, reasoning: m.reasoning, reasoningLevels: m.reasoning_levels,
-          supportsImage: m.supports_image, ...(m.context_window ? { contextWindow: m.context_window } : {}),
+          supportsImage: m.supports_image, ...(m.outputs_image ? { outputsImage: true } : {}), ...(m.context_window ? { contextWindow: m.context_window } : {}),
           ...(magpie.base_url ? { magpieBaseUrl: magpie.base_url } : {}), ...(m.is_routing_group ? { isGroup: true } : {}),
         });
       }
@@ -203,7 +204,7 @@ export function ModelSelector({
           source: "custom", providerId: provider.id, providerLabel: provider.name,
           model: model.id, label: model.label ?? model.id,
           reasoning: Boolean(model.reasoning), reasoningLevels: model.reasoning_levels ?? [],
-          supportsImage: model.supports_image !== false, ...(model.context_window ? { contextWindow: model.context_window } : {}),
+          supportsImage: model.supports_image !== false, ...(model.outputs_image ? { outputsImage: true } : {}), ...(model.context_window ? { contextWindow: model.context_window } : {}),
         });
       }
     }
@@ -214,7 +215,7 @@ export function ModelSelector({
     const q = filter.trim().toLowerCase();
     const matches = (row: RowModel) => !q || row.model.toLowerCase().includes(q) || row.label.toLowerCase().includes(q) || row.providerLabel.toLowerCase().includes(q);
     const visible = rows.filter(matches);
-    const pinOrder = new Map(state.prefs.pinnedModels.map((id, index) => [id, index]));
+    const pinOrder = new Map(pinnedModels.map((id, index) => [id, index]));
     const pinned = visible.filter((row) => pinOrder.has(row.key)).sort((a, b) => (pinOrder.get(a.key) ?? 0) - (pinOrder.get(b.key) ?? 0));
     const rest = visible.filter((row) => !pinOrder.has(row.key));
     const map = new Map<string, { label: string; isGroup: boolean; providerId: string; items: RowModel[] }>();
@@ -229,7 +230,7 @@ export function ModelSelector({
       return a[1].label.localeCompare(b[1].label);
     });
     return { pinned, groups };
-  }, [rows, filter, state.prefs.pinnedModels]);
+  }, [rows, filter, pinnedModels]);
 
   const nativeDefaultLabel = browseEngine === "antigravity"
     ? "自动选择（由引擎决定）"
@@ -286,7 +287,7 @@ export function ModelSelector({
     el?.scrollIntoView({ block: "nearest" });
   }
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (didInitialScroll.current || !initialScrollKey) return;
     didInitialScroll.current = true;
     scrollToKey(initialScrollKey);
@@ -380,25 +381,26 @@ export function ModelSelector({
     const highlighted = activeKey === row.key;
     const itemSlug = modelBrandSlug(row.model, row.providerId, row.providerLabel, row.label);
     const ModelIcon = itemSlug ? iconForBrand(itemSlug) : undefined;
-    const pinned = state.prefs.pinnedModels.includes(row.key);
+    const pinned = pinnedModels.includes(row.key);
     const context = formatContextWindow(row.contextWindow);
     return (
-      <div key={row.key} data-key={row.key} className={`flex h-8 w-full items-center rounded-md px-1.5 transition-colors ${active ? "surface-selected" : highlighted ? "bg-[var(--hover)] text-[var(--text)]" : "hover:bg-[var(--hover)]"}`}>
+      <div key={row.key} data-key={row.key} className={`flex h-8 w-full items-center rounded-md px-2 transition-colors [content-visibility:auto] [contain-intrinsic-size:auto_32px] ${active ? "surface-selected" : highlighted ? "bg-[var(--hover)] text-[var(--text)]" : "hover:bg-[var(--hover)]"}`}>
         <button
           type="button"
           onClick={() => pickModel(selectionFor(row), true)}
           className="flex min-w-0 flex-1 items-center justify-between gap-2 text-left cursor-pointer"
         >
-          <span className="flex min-w-0 items-center gap-1.5">
+          <span className="flex min-w-0 items-center gap-2">
             {row.isGroup ? <IconWorkflow size={14} className="shrink-0 text-[var(--muted)]" /> : ModelIcon ? <ModelIcon size={14} className="shrink-0 text-[var(--muted)]" /> : row.source === "custom" ? <IconPlug size={14} className="shrink-0 text-[var(--muted)]" /> : null}
             <span className={`truncate ${active ? "font-medium" : ""}`}>{row.label}</span>
             {row.label !== row.model && <span className="truncate font-mono text-2xs font-normal text-[var(--muted)]">{row.model}</span>}
             {pinned && <span className="truncate text-xs text-[var(--muted)]">· {row.providerLabel}</span>}
             {row.isDefault && <span className="shrink-0 text-xs text-[var(--muted)]">默认推荐</span>}
           </span>
-          <span className="flex shrink-0 items-center gap-1.5 text-[var(--muted)]">
-            {context && row.contextWindow !== undefined && <Tooltip content={contextWindowTooltip(row.contextWindow)}><span className="rounded-full border border-[var(--border)] px-1.5 py-0.5 text-2xs tabular-nums">{context}</span></Tooltip>}
-            {row.reasoning && <Tooltip content="支持深度思考与分步推理"><span className="rounded-full border border-[var(--border)] px-1.5 py-0.5 text-xs">推理</span></Tooltip>}
+          <span className="flex shrink-0 items-center gap-2 text-[var(--muted)]">
+            {context && row.contextWindow !== undefined && <Tooltip content={contextWindowTooltip(row.contextWindow)}><span className="rounded-full border border-[var(--border)] px-2 py-1 text-2xs tabular-nums">{context}</span></Tooltip>}
+            {row.outputsImage && <Tooltip content="支持图像生成与编辑"><span className="rounded-full border border-[var(--border)] px-2 py-1 text-xs">生图</span></Tooltip>}
+            {row.reasoning && <Tooltip content="支持深度思考与分步推理"><span className="rounded-full border border-[var(--border)] px-2 py-1 text-xs">推理</span></Tooltip>}
             {!row.supportsImage && <Tooltip content="仅文本，不支持图片"><span className="flex"><IconImageOff size={12} /></span></Tooltip>}
             {active && <IconCheck size={14} className="text-[var(--brand)]" />}
           </span>
@@ -427,8 +429,8 @@ export function ModelSelector({
   const NativeEngineIcon = nativeSlug ? iconForBrand(nativeSlug) : undefined;
 
   return (
-    <div className="space-y-3 text-ui select-none">
-      <div className="flex rounded-lg bg-[var(--panel-alt)] p-0.5 border border-[var(--border)]">
+    <div className="flex min-h-0 flex-col gap-3 text-ui select-none">
+      <div className="flex shrink-0 rounded-lg bg-[var(--panel-alt)] p-1 border border-[var(--border)]">
         {engineItems.map((item) => {
           const info = discovery?.engines.find((e) => e.engine === item.id);
           const disabled = Boolean(info && !info.installed);
@@ -447,7 +449,7 @@ export function ModelSelector({
                   if (disabled) return;
                   setBrowseEngine(item.id);
                 }}
-                className={`flex h-7 min-w-0 flex-auto items-center justify-center gap-1.5 rounded-md px-2 text-xs font-medium transition-colors cursor-pointer aria-disabled:opacity-35 aria-disabled:cursor-not-allowed ${active ? "bg-[var(--panel)] text-[var(--text)] surface-card" : "text-[var(--muted)] hover:text-[var(--text)]"}`}
+                className={`flex h-7 min-w-0 flex-auto items-center justify-center gap-2 rounded-md px-2 text-xs font-medium transition-colors cursor-pointer aria-disabled:opacity-35 aria-disabled:cursor-not-allowed ${active ? "bg-[var(--panel)] text-[var(--text)] surface-card" : "text-[var(--muted)] hover:text-[var(--text)]"}`}
               >
                 {EngineIcon && <EngineIcon size={12} className={`shrink-0 ${ready ? "text-[var(--text-secondary)]" : "text-[var(--muted)]"}`} />}
                 <span className={`h-1.5 w-1.5 rounded-full ${ready ? "bg-[var(--ok)]" : "bg-[var(--muted)]/40"}`} />
@@ -458,7 +460,7 @@ export function ModelSelector({
         })}
       </div>
 
-      <div className="relative">
+      <div className="relative shrink-0">
         <IconSearch size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--muted)]" />
         <input
           data-autofocus
@@ -470,7 +472,7 @@ export function ModelSelector({
             else if (e.key === "Enter") { e.preventDefault(); activateKeyboardItem(); }
           }}
           placeholder="搜索模型名称或供应商…"
-          className={`h-8 w-full rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] pl-8 text-ui placeholder:text-[var(--muted)] focus:border-[var(--border-strong)] focus:outline-none ${filter ? "pr-8" : "pr-2.5"}`}
+          className={`h-8 w-full rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] pl-8 text-ui placeholder:text-[var(--muted)] focus:border-[var(--border-strong)] focus:outline-none ${filter ? "pr-8" : "pr-3"}`}
         />
         {filter && (
           <button
@@ -484,15 +486,15 @@ export function ModelSelector({
         )}
       </div>
 
-      {browseDiffers && <div className="px-1 text-xs text-[var(--muted)]">点选下方模型以切换至 {browseLabel}</div>}
+      {browseDiffers && <div className="shrink-0 px-1 text-xs text-[var(--muted)]">点选下方模型以切换至 {browseLabel}</div>}
 
       {canRouteProviders && magpie?.status === "offline_configured" && (
-        <div className="rounded-lg border border-[var(--warn)]/30 bg-[var(--warn-soft)] px-3 py-2 text-xs text-[var(--warn)]">
+        <div className="shrink-0 rounded-lg border border-[var(--warn)]/30 bg-[var(--warn-soft)] px-3 py-2 text-xs text-[var(--warn)]">
           检测到 Magpie 配置（{magpie.configured_providers.length} 个供应商），启动 magpie 后自动解锁全部模型。
         </div>
       )}
       {noUsableEngine && (
-        <div className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] px-3 py-2 text-xs text-[var(--muted)]">
+        <div className="flex shrink-0 items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] px-3 py-2 text-xs text-[var(--muted)]">
           <span>当前引擎未检测到原生登录或兼容供应商</span>
           <button type="button" onClick={() => { onSelectComplete?.(value); store.openSettings("providers"); }} className="flex h-7 items-center gap-1 rounded-md bg-[var(--accent)] px-2 font-medium text-[var(--on-solid)] transition-opacity hover:opacity-90 cursor-pointer">
             <IconPlug size={12} />
@@ -502,7 +504,7 @@ export function ModelSelector({
       )}
 
       {browseEngine === "acp" && engineInfo?.installed && !engineInfo.native_authenticated && (
-        <div className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] px-3 py-2 text-xs text-[var(--muted)]">
+        <div className="flex shrink-0 items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] px-3 py-2 text-xs text-[var(--muted)]">
           <span>未配置 ACP 启动命令</span>
           <button type="button" onClick={() => { onSelectComplete?.(value); store.openSettings("engines"); }} className="flex h-7 items-center gap-1 rounded-md bg-[var(--accent)] px-2 font-medium text-[var(--on-solid)] transition-opacity hover:opacity-90 cursor-pointer">
             <IconPlug size={12} />
@@ -512,7 +514,7 @@ export function ModelSelector({
       )}
 
       {browseEngine === "antigravity" && engineInfo?.installed && !engineInfo.native_authenticated && (
-        <div className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] px-3 py-2 text-xs text-[var(--muted)]">
+        <div className="flex shrink-0 items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] px-3 py-2 text-xs text-[var(--muted)]">
           <span>{engineInfo.auth_hint ?? "未检测到 Antigravity 登录态，请在终端执行 agy 完成 Google 登录"}</span>
           <button type="button" onClick={() => void store.loadDiscovery(true)} className="flex h-7 items-center gap-1 rounded-md bg-[var(--panel)] px-2 font-medium ring-1 ring-[var(--border-strong)] transition-colors hover:bg-[var(--hover)] cursor-pointer">
             <IconRefresh size={12} />
@@ -521,7 +523,7 @@ export function ModelSelector({
         </div>
       )}
 
-      <div ref={listRef} className="max-h-72 overflow-y-auto rounded-lg border border-[var(--border)] bg-[var(--bg)] p-1 space-y-2">
+      <div ref={listRef} className="min-h-0 max-h-72 overflow-y-auto rounded-lg border border-[var(--border)] bg-[var(--bg)] p-1 space-y-2">
         {(showNativeDefault || showCustomNative) && (
           <div>
             <div className="px-2 py-1 text-xs font-medium text-[var(--muted)]">本机原生</div>
@@ -531,9 +533,9 @@ export function ModelSelector({
                 data-key="native-default"
                 disabled={antigravityLocked}
                 onClick={() => pickModel(nativeSelection(undefined), true)}
-                className={`flex h-8 w-full items-center justify-between gap-2 rounded-md px-2.5 text-left transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 ${nativeDefaultActive && !antigravityLocked ? "surface-selected font-medium" : activeKey === "native-default" ? "bg-[var(--hover)] text-[var(--text)]" : "hover:bg-[var(--hover)]"}`}
+                className={`flex h-8 w-full items-center justify-between gap-2 rounded-md px-3 text-left transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 ${nativeDefaultActive && !antigravityLocked ? "surface-selected font-medium" : activeKey === "native-default" ? "bg-[var(--hover)] text-[var(--text)]" : "hover:bg-[var(--hover)]"}`}
               >
-                <span className="flex min-w-0 items-center gap-1.5">
+                <span className="flex min-w-0 items-center gap-2">
                   {NativeEngineIcon ? <NativeEngineIcon size={14} className="shrink-0 text-[var(--muted)]" /> : <IconDesktop size={14} className="shrink-0 text-[var(--muted)]" />}
                   {browseEngine !== "antigravity" && browseEngine !== "acp" && !engineInfo?.native_default_model ? (
                     <Tooltip content="读取自本机配置中的默认模型"><span className="truncate">跟随 CLI 默认配置</span></Tooltip>
@@ -546,7 +548,7 @@ export function ModelSelector({
               </button>
             )}
             {showCustomNative && (customOpen ? (
-              <div data-key="native-custom" className="flex items-center gap-1.5 rounded-md px-1.5 py-1">
+              <div data-key="native-custom" className="flex items-center gap-2 rounded-md px-2 py-1">
                 <input
                   ref={customInputRef}
                   value={customModel}
@@ -562,9 +564,9 @@ export function ModelSelector({
                 type="button"
                 data-key="native-custom"
                 onClick={() => setCustomOpen(true)}
-                className={`flex h-8 w-full items-center justify-between gap-2 rounded-md px-2.5 text-left transition-colors cursor-pointer ${customNativeActive ? "surface-selected font-medium" : activeKey === "native-custom" ? "bg-[var(--hover)] text-[var(--text)]" : "hover:bg-[var(--hover)]"}`}
+                className={`flex h-8 w-full items-center justify-between gap-2 rounded-md px-3 text-left transition-colors cursor-pointer ${customNativeActive ? "surface-selected font-medium" : activeKey === "native-custom" ? "bg-[var(--hover)] text-[var(--text)]" : "hover:bg-[var(--hover)]"}`}
               >
-                <span className="flex min-w-0 items-center gap-1.5">
+                <span className="flex min-w-0 items-center gap-2">
                   <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center text-[var(--muted)]">＋</span>
                   <span className={`truncate ${customNativeActive ? "font-mono text-xs" : ""}`}>{customNativeActive ? customModel.trim() : "指定其他原生模型 ID…"}</span>
                   {customNativeActive && <span className="shrink-0 text-xs text-[var(--muted)]">自定义</span>}
@@ -578,7 +580,7 @@ export function ModelSelector({
         {grouped.pinned.length > 0 && (
           <div>
             <div className="px-2 py-1 text-xs font-medium text-[var(--muted)]">常用收藏</div>
-            <div className="space-y-0.5">{grouped.pinned.map(renderRow)}</div>
+            <div className="space-y-1">{grouped.pinned.map(renderRow)}</div>
           </div>
         )}
 
@@ -592,7 +594,7 @@ export function ModelSelector({
               })()}
               {group.isGroup ? <Tooltip content="由本地网关按策略自动分发请求"><span>智能路由（Magpie）</span></Tooltip> : <span>{group.label}</span>}
             </div>
-            <div className="space-y-0.5">{group.items.map(renderRow)}</div>
+            <div className="space-y-1">{group.items.map(renderRow)}</div>
           </div>
         ))}
 
@@ -600,7 +602,7 @@ export function ModelSelector({
       </div>
 
       {effortOptions.length > 0 && (
-        <div className="rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] px-2.5 py-2">
+        <div className="shrink-0 rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] px-3 py-2">
           <EffortSlider value={displayedEffort} options={effortOptions} onChange={pickEffort} />
         </div>
       )}

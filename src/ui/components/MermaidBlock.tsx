@@ -138,7 +138,7 @@ export function MermaidBlock({ code, streaming }: { code: string; streaming?: bo
     setCopied(true);
     window.setTimeout(() => setCopied(false), 1200);
   };
-  const btn = "flex h-6 items-center gap-1 rounded-md px-1.5 text-xs text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer";
+  const btn = "flex h-6 items-center gap-1 rounded-md px-2 text-xs text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer";
 
   if (streaming) {
     return (
@@ -176,7 +176,7 @@ export function MermaidBlock({ code, streaming }: { code: string; streaming?: bo
   return (
     <div className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--sidebar)]">
       <div className="flex h-8 items-center justify-between border-b border-[var(--border)] px-3 text-xs text-[var(--muted)]">
-        <span className="flex items-center gap-1.5 font-mono"><IconImage size={12} />mermaid</span>
+        <span className="flex items-center gap-2 font-mono"><IconImage size={12} />mermaid</span>
         <span className="flex items-center gap-1">
           <button type="button" onClick={() => setView("chart")} className={`${btn} ${view === "chart" ? "bg-[var(--panel-alt)] text-[var(--text)]" : ""}`}>图表</button>
           <button type="button" onClick={() => setView("source")} className={`${btn} ${view === "source" ? "bg-[var(--panel-alt)] text-[var(--text)]" : ""}`}>源码</button>
@@ -185,7 +185,7 @@ export function MermaidBlock({ code, streaming }: { code: string; streaming?: bo
           <Tooltip content={copied ? "已复制" : "复制源码"}><button type="button" onClick={copy} className={btn}><span className="relative flex"><IconCopy size={12} className={copied ? "opacity-0" : "opacity-100"} /><IconCheck size={12} className={`absolute inset-0 ${copied ? "opacity-100" : "opacity-0"}`} /></span>复制</button></Tooltip>
         </span>
       </div>
-      {failed ? <div className="flex items-center gap-1.5 border-b border-[var(--border)] bg-[var(--warn-soft)] px-3 py-1.5 text-xs text-[var(--warn)]"><IconWarning size={14} /><span className="min-w-0 truncate">Mermaid 语法解析失败，已降级展示源码{error ? `：${error.split("\n")[0]}` : ""}</span></div> : null}
+      {failed ? <div className="flex items-center gap-2 border-b border-[var(--border)] bg-[var(--warn-soft)] px-3 py-2 text-xs text-[var(--warn)]"><IconWarning size={14} /><span className="min-w-0 truncate">Mermaid 语法解析失败，已降级展示源码{error ? `：${error.split("\n")[0]}` : ""}</span></div> : null}
       {view === "chart" && !failed ? (
         <div className="overflow-auto p-4">
           <div ref={renderRef} style={{ transform: `scale(${zoom})`, transformOrigin: "top center" }} dangerouslySetInnerHTML={{ __html: svg }} />
@@ -193,8 +193,8 @@ export function MermaidBlock({ code, streaming }: { code: string; streaming?: bo
       ) : (
         <pre className="overflow-x-auto p-4 text-ui leading-6"><code>{sourceBody}</code></pre>
       )}
-      <Dialog open={fullscreen} onClose={() => setFullscreen(false)} label="Mermaid 全屏预览" size="auto" overlayClassName="bg-black/65 backdrop-blur-sm" className="flex h-full w-full flex-col overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--bg)]">
-        <div className="flex h-11 shrink-0 items-center justify-between border-b border-[var(--border)] bg-[var(--panel)] px-3 text-xs text-[var(--muted)]">
+      <Dialog open={fullscreen} onClose={() => setFullscreen(false)} label="Mermaid 全屏预览" size="auto" overlayClassName="bg-black/55" className="flex h-full w-full flex-col overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--bg)]">
+        <div className="flex h-12 shrink-0 items-center justify-between border-b border-[var(--border)] bg-[var(--panel)] px-4 text-xs text-[var(--muted)]">
           <span className="font-mono">mermaid · 全屏</span>
           <span className="flex items-center gap-1">
             {controls(true)}
@@ -202,7 +202,7 @@ export function MermaidBlock({ code, streaming }: { code: string; streaming?: bo
           </span>
         </div>
         <div className="min-h-0 flex-1 overflow-auto p-8">
-          <div className="mx-auto w-fit rounded-xl bg-[var(--panel)] p-6 shadow-2xl" style={{ transform: `scale(${lightboxZoom})`, transformOrigin: "top center" }} dangerouslySetInnerHTML={{ __html: svg }} />
+          <div className="mx-auto w-fit rounded-xl border border-[var(--border)] bg-[var(--panel)] p-6" style={{ transform: `scale(${lightboxZoom})`, transformOrigin: "top center" }} dangerouslySetInnerHTML={{ __html: svg }} />
         </div>
       </Dialog>
     </div>

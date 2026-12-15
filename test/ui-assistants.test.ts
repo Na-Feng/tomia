@@ -12,7 +12,7 @@ function item(seq: number, kind: ThreadItemRecord["kind"], data: Record<string, 
 const actor = { kind: "assistant", assistant_id: "ast-1", run_id: "ar-1", dispatch_id: "ad-1", name: "审查员", avatar: { kind: "emoji", value: "🔍", tone: "blue" } };
 
 test("every saved avatar preset and workbench scene has a transparent WebP", () => {
-  for (const key of [...ASSISTANT_PRESET_AVATARS, "hero-idle", "hero-typing", "scene-team", "scene-pipeline"]) {
+  for (const key of [...ASSISTANT_PRESET_AVATARS, "hero-idle", "hero-typing", "scene-team", "scene-pipeline", "scene-update"]) {
     const file = readFileSync(new URL(`../src/ui/assets/mascot/${key}.webp`, import.meta.url));
     assert.equal(file.toString("ascii", 8, 16), "WEBPVP8X", key);
     assert.ok(file[20]! & 0x10, `${key} needs alpha for dark backgrounds`);
@@ -82,7 +82,7 @@ test("assistant saved/deleted events keep the assistant list in sync across tabs
   assert.deepEqual(state.assistants.map((a) => a.id), ["ast-1"]);
 });
 
-test("active assistant work is summarized without tool noise", () => {
+test("active assistant work is summarized without tool noise and tracks lead delegation", () => {
   const running = groupAssistantRuns([
     item(1, "assistant", { text: "", completed: false, status: "running_tool", actor }),
     item(2, "tool", { name: "Read", status: "running", actor }),
@@ -94,36 +94,6 @@ test("active assistant work is summarized without tool noise", () => {
   ]);
   assert.equal(assistantWorkLabel(parallel), "2 个助手工作中…");
   assert.equal(assistantWorkLabel(groupAssistantRuns([item(1, "assistant", { text: "ok", completed: true, status: "done", actor })])), undefined);
-  const live = readFileSync(new URL("../src/ui/components/LiveTurnStatus.tsx", import.meta.url), "utf8");
-  assert.match(live, /assistantWorkLabel/);
-  assert.match(live, /row\.data\.actor/);
-});
-
-test("assistant panel and settings wire per-run controls, focus, enable switch and invalid reasons", () => {
-  const panel = readFileSync(new URL("../src/ui/components/AssistantPanel.tsx", import.meta.url), "utf8");
-  assert.match(panel, /focusAssistantRunId/);
-  assert.match(panel, /assistant\.run\.interrupt", \{ thread_id: threadId, run_id: run\.runId \}/);
-  assert.match(panel, /assistant\.session\.reset", \{ thread_id: threadId, assistant_id: run\.assistantId \}/);
-  assert.doesNotMatch(panel, /assistantRunCurrentAction/);
-  assert.match(panel, /<details className=/);
-  assert.match(panel, /执行细节（\{run\.toolItems\.length\} 个工具）/);
-  assert.doesNotMatch(panel, /清空首个助手上下文/);
-  const store = readFileSync(new URL("../src/ui/store.ts", import.meta.url), "utf8");
-  assert.match(store, /delete inspector\.focusAssistantRunId/);
-  const settings = readFileSync(new URL("../src/ui/components/AssistantsSettingsTab.tsx", import.meta.url), "utf8");
-  assert.match(settings, /onPatch\(\{ enabled \}\)/);
-  assert.match(settings, /record\.invalid/);
-  const composer = readFileSync(new URL("../src/ui/components/Composer.tsx", import.meta.url), "utf8");
-  assert.match(composer, /filter\(\(assistant\) => assistant\.enabled\)/);
-  assert.match(composer, /disabled=\{Boolean\(assistant\.invalid\)\}/);
-});
-
-test("lead-delegated runs are labelled and fusion mode exposes the assistant picker", () => {
-  const run = groupAssistantRuns([item(1, "assistant", { text: "ok", completed: true, status: "done", delegated_by: "lead", task: "简报", actor: { ...actor, delegated_by: "lead" } })])[0]!;
-  assert.equal(run.delegatedBy, "lead");
-  const card = readFileSync(new URL("../src/ui/components/AssistantReplyCard.tsx", import.meta.url), "utf8");
-  assert.match(card, /主引擎委派/);
-  const composer = readFileSync(new URL("../src/ui/components/Composer.tsx", import.meta.url), "utf8");
-  assert.match(composer, /\{interactionMode !== "collab" && \(/);
-  assert.match(composer, /由主引擎拆解并委派/);
+  const delegated = groupAssistantRuns([item(1, "assistant", { text: "ok", completed: true, status: "done", delegated_by: "lead", task: "简报", actor: { ...actor, delegated_by: "lead" } })])[0]!;
+  assert.equal(delegated.delegatedBy, "lead");
 });

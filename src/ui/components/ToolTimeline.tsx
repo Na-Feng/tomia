@@ -6,7 +6,7 @@ import { formatLiveElapsed, formatSmartDuration } from "../formatUtils";
 import { useNowTick } from "../store";
 export { groupTimelineEntries, isExploreTool, isTodoTool, summarizeExploreGroup, type TimelineEntry } from "../timelineUtils";
 export { groupExecutionTraces, isTraceProcessItem, summarizeTraceHeader, truncateParamPreview, type ExecutionTraceGroup, type TurnTimelineBlock } from "../timelineUtils";
-import { IconCheck, IconCopy, IconDone, IconFailed, IconSpinner, IconThinking, IconTools, IconEdit, IconFile, IconSearch, IconTerminal, IconGlobe, IconTrace, type Icon } from "../icons";
+import { IconCheck, IconChevronRight, IconCopy, IconDone, IconFailed, IconImage, IconSpinner, IconThinking, IconTools, IconEdit, IconFile, IconSearch, IconTerminal, IconGlobe, type Icon, type IconSize } from "../icons";
 import { Collapse, CollapseCaret, Tooltip } from "./Overlay";
 
 
@@ -16,10 +16,11 @@ function toolIcon(name: string): Icon {
   if (/^(Bash|shell|exec|commandExecution)\b/i.test(name)) return IconTerminal;
   if (/^(Grep|Glob|LS|find)\b/i.test(name)) return IconSearch;
   if (/^(WebFetch|WebSearch|webSearch)\b/.test(name)) return IconGlobe;
+  if (/(?:generate_image|list_image_models)\b/i.test(name)) return IconImage;
   return IconTools;
 }
 
-function statusIcon(item: ThreadItemRecord, Fallback: Icon, size = 12) {
+function statusIcon(item: ThreadItemRecord, Fallback: Icon, size: IconSize = 12) {
   if (item.data.status === "running") return <IconSpinner size={size} className="shrink-0 animate-spin text-[var(--text-secondary)]" />;
   if (item.data.status === "interrupted") return <IconFailed size={size} className="shrink-0 text-[var(--err)]" />;
   return <Fallback size={size} className="shrink-0 text-[var(--muted)]" />;
@@ -46,7 +47,7 @@ export function ExploreSummaryRow({ items, cwd }: { items: ThreadItemRecord[]; c
         <CollapseCaret open={open} />
       </button>
       <Collapse open={open}>
-        <div className="ml-4 min-w-0 max-w-full border-l-2 border-[var(--border)] pl-3 space-y-0.5">
+        <div className="ml-4 min-w-0 max-w-full border-l-2 border-[var(--border)] pl-3 space-y-1">
           {items.map((item) => {
             const expanded = expandedSeq === item.seq;
             return (
@@ -54,7 +55,7 @@ export function ExploreSummaryRow({ items, cwd }: { items: ThreadItemRecord[]; c
                 <button
                   type="button"
                   onClick={() => setExpandedSeq(expanded ? null : item.seq)}
-                  className="flex w-full items-center gap-1.5 rounded-md px-1.5 py-0.5 text-left font-mono text-2xs tabular-nums text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
+                  className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left font-mono text-2xs tabular-nums text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
                 >
                   {statusIcon(item, toolCategory(item) === "search" ? IconSearch : IconFile)}
                   <span className="min-w-0 flex-1 truncate">{truncateParamPreview(item.data.pattern ? String(item.data.pattern) : toolItemPath(item, cwd))}</span>
@@ -73,12 +74,12 @@ export function ExploreSummaryRow({ items, cwd }: { items: ThreadItemRecord[]; c
 
 export function TodoProgressRow({ item }: { item: ThreadItemRecord }) {
   const todos = (Array.isArray(item.data.todos) ? item.data.todos : []) as TodoItem[];
-  const [open, setOpen] = useState(todos.length > 0 && todos.length <= 6);
+  const [open, setOpen] = useState(false);
   const done = todos.filter((todo) => todo.status === "completed").length;
   const current = todos.find((todo) => todo.status === "in_progress");
   const percent = todos.length ? Math.round(done / todos.length * 100) : 0;
   return (
-    <div className="min-w-0 max-w-full rounded-lg border border-[var(--border)] bg-[var(--panel)] px-2.5 py-1.5">
+    <div className="min-w-0 max-w-full rounded-lg border border-[var(--border)] bg-[var(--panel)] px-3 py-2">
       <button type="button" onClick={() => setOpen((value) => !value)} className="flex w-full min-w-0 items-center gap-2 text-left text-xs text-[var(--text-secondary)] transition-colors hover:text-[var(--text)] cursor-pointer">
         {item.data.status === "running" ? <IconSpinner size={12} className="shrink-0 animate-spin" /> : <IconDone size={12} className="shrink-0 text-[var(--ok)]" />}
         <span className="shrink-0">任务进度 · 已完成 {done}/{todos.length}</span>
@@ -89,9 +90,9 @@ export function TodoProgressRow({ item }: { item: ThreadItemRecord }) {
         <CollapseCaret open={open} />
       </button>
       <Collapse open={open}>
-        <div className="mt-1 space-y-0.5 pl-5">
+        <div className="mt-1 space-y-1 pl-5">
           {todos.map((todo, index) => (
-            <div key={`${index}-${todo.content}`} className="flex items-center gap-1.5 text-xs">
+            <div key={`${index}-${todo.content}`} className="flex items-center gap-2 text-xs">
               {todo.status === "completed" ? <IconDone size={12} className="shrink-0 text-[var(--ok)]" /> : todo.status === "in_progress" ? <IconSpinner size={12} className="shrink-0 animate-spin text-[var(--text-secondary)]" /> : <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--muted)]" />}
               <span className={todo.status === "completed" ? "line-through text-[var(--muted)]" : todo.status === "in_progress" ? "text-[var(--text)]" : "text-[var(--text-secondary)]"}>{todo.content}</span>
             </div>
@@ -123,10 +124,10 @@ function EditToolRow({ item, onOpenFile }: { item: ThreadItemRecord; cwd?: strin
   const patch = String(item.data.patch_preview ?? "");
   const fallback = previewText(item);
   return (
-    <div className="min-w-0 max-w-full rounded-lg border border-[var(--border)] bg-[var(--panel)] px-2.5 py-1">
+    <div className="min-w-0 max-w-full rounded-lg border border-[var(--border)] bg-[var(--panel)] px-3 py-1">
       <div className="flex h-7 min-w-0 items-center gap-2 text-xs">
         {statusIcon(item, toolIcon(String(item.data.name ?? "")))}
-        <span className="shrink-0 rounded-md bg-[var(--panel-alt)] px-1.5 py-0.5 text-2xs font-mono text-[var(--text-secondary)]">{verb}</span>
+        <span className="shrink-0 rounded-md bg-[var(--panel-alt)] px-2 py-1 text-2xs font-mono text-[var(--text-secondary)]">{verb}</span>
         <Tooltip content={file ? "在右侧检查器查看 Diff" : undefined}>
           <button
             type="button"
@@ -136,8 +137,8 @@ function EditToolRow({ item, onOpenFile }: { item: ThreadItemRecord; cwd?: strin
             {truncateParamPreview(file || String(item.data.summary ?? item.data.name ?? "文件"))}
           </button>
         </Tooltip>
-        {additions > 0 && <span className="shrink-0 rounded-md bg-[var(--ok-soft)] px-1.5 py-0.5 font-mono text-2xs tabular-nums text-[var(--ok)]">+{additions}</span>}
-        {deletions > 0 && <span className="shrink-0 rounded-md bg-[var(--err-soft)] px-1.5 py-0.5 font-mono text-2xs tabular-nums text-[var(--err)]">-{deletions}</span>}
+        {additions > 0 && <span className="shrink-0 rounded-md bg-[var(--ok-soft)] px-2 py-1 font-mono text-2xs tabular-nums text-[var(--ok)]">+{additions}</span>}
+        {deletions > 0 && <span className="shrink-0 rounded-md bg-[var(--err-soft)] px-2 py-1 font-mono text-2xs tabular-nums text-[var(--err)]">-{deletions}</span>}
         <button type="button" aria-label="展开工具详情" onClick={() => setOpen((value) => !value)} className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer">
           <CollapseCaret open={open} />
         </button>
@@ -190,12 +191,12 @@ function ShellToolRow({ item, liveOutput }: { item: ThreadItemRecord; liveOutput
   }
 
   return (
-    <div className={`min-w-0 max-w-full rounded-lg border px-2.5 py-1 ${failed ? "border-[var(--err)]/30 bg-[var(--err-soft)]/35" : "border-[var(--border)] bg-[var(--code-bg)]"}`}>
+    <div className={`min-w-0 max-w-full rounded-lg border px-3 py-1 ${failed ? "border-[var(--err)]/30 bg-[var(--err-soft)]/35" : "border-[var(--border)] bg-[var(--code-bg)]"}`}>
       <div className="flex h-7 min-w-0 items-center gap-2 text-xs">
         {statusIcon(item, toolIcon(String(item.data.name ?? "")))}
         <span className="shrink-0 font-mono text-xs text-[var(--muted)]">$</span>
         <span className="min-w-0 flex-1 truncate font-mono text-[var(--text)]">{truncateParamPreview(command)}</span>
-        {exitCode !== undefined && <span className={`shrink-0 rounded-md px-1.5 py-0.5 font-mono text-2xs tabular-nums ${exitCode === 0 ? "bg-[var(--ok-soft)] text-[var(--ok)]" : "bg-[var(--err-soft)] text-[var(--err)]"}`}>exit {exitCode}</span>}
+        {exitCode !== undefined && <span className={`shrink-0 rounded-md px-2 py-1 font-mono text-2xs tabular-nums ${exitCode === 0 ? "bg-[var(--ok-soft)] text-[var(--ok)]" : "bg-[var(--err-soft)] text-[var(--err)]"}`}>exit {exitCode}</span>}
         {duration && <span className="shrink-0 font-mono text-2xs tabular-nums text-[var(--muted)]">{duration}</span>}
         <Tooltip content={copiedCmd ? "已复制命令" : "复制命令"}>
           <button type="button" aria-label="复制命令" onClick={copyCommand} className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer">
@@ -211,7 +212,7 @@ function ShellToolRow({ item, liveOutput }: { item: ThreadItemRecord; liveOutput
         <div className="relative mt-1">
           {fullOutput && (
             <Tooltip content={copiedOut ? "已复制输出" : "复制命令输出"}>
-              <button type="button" aria-label="复制命令输出" onClick={copyOutput} className="absolute right-2 top-2 flex h-6 items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--panel)] px-1.5 text-xs text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer">
+              <button type="button" aria-label="复制命令输出" onClick={copyOutput} className="absolute right-2 top-2 flex h-6 items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--panel)] px-2 text-xs text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer">
                 {copiedOut ? <IconCheck size={12} className="text-[var(--ok)]" /> : <IconCopy size={12} />}
                 <span>{copiedOut ? "已复制" : "复制"}</span>
               </button>
@@ -229,7 +230,7 @@ function GenericToolRow({ item }: { item: ThreadItemRecord }) {
   const input = String(item.data.input_preview ?? "");
   const output = previewText(item);
   return (
-    <div className="min-w-0 max-w-full rounded-lg border border-[var(--border)] bg-[var(--panel)] px-2.5 py-1">
+    <div className="min-w-0 max-w-full rounded-lg border border-[var(--border)] bg-[var(--panel)] px-3 py-1">
       <button type="button" onClick={() => setOpen((value) => !value)} className="flex h-7 w-full min-w-0 items-center gap-2 text-left text-xs transition-colors hover:text-[var(--text)] cursor-pointer">
         {statusIcon(item, toolIcon(String(item.data.name ?? "")))}
         <span className="min-w-0 flex-1 truncate font-mono text-[var(--text-secondary)]">{truncateParamPreview(String(item.data.summary ?? item.data.name ?? "tool"))}</span>
@@ -265,7 +266,7 @@ export function ThinkingRow({ text, durationMs, live, startedAt }: { text: strin
         <CollapseCaret open={open} />
       </button>
       <Collapse open={open}>
-        <div className="ml-3 min-w-0 max-w-full break-words whitespace-pre-wrap border-l-2 border-[var(--border-strong)] bg-[var(--panel-alt)]/40 rounded-r-lg py-2 pl-3 pr-2.5 text-xs leading-5 text-[var(--muted)]">{text || latest}</div>
+        <div className="ml-3 min-w-0 max-w-full break-words whitespace-pre-wrap border-l-2 border-[var(--border-strong)] bg-[var(--panel-alt)]/40 rounded-r-lg py-2 pl-3 pr-3 text-xs leading-5 text-[var(--muted)]">{text || latest}</div>
       </Collapse>
     </div>
   );
@@ -294,7 +295,7 @@ export function ResolvedApprovalRow({ item }: { item: ThreadItemRecord }) {
   const approved = state === "APPROVED";
   const label = approved ? "已允许" : state === "DENIED" ? "已拒绝" : "已超时";
   return (
-    <div className="min-w-0 max-w-full rounded-lg border border-[var(--border)] bg-[var(--panel)] px-2.5 py-1">
+    <div className="min-w-0 max-w-full rounded-lg border border-[var(--border)] bg-[var(--panel)] px-3 py-1">
       <button type="button" onClick={() => setOpen((value) => !value)} className="flex h-7 w-full min-w-0 items-center gap-2 text-left text-xs transition-colors hover:text-[var(--text)] cursor-pointer">
         {approved ? <IconCheck size={12} className="shrink-0 text-[var(--ok)]" /> : <IconFailed size={12} className="shrink-0 text-[var(--err)]" />}
         <span className={`shrink-0 ${approved ? "text-[var(--ok)]" : "text-[var(--err)]"}`}>{label}</span>
@@ -331,8 +332,7 @@ export function ExecutionTraceBox({
 }) {
   const summary = summarizeTraceHeader(items, cwd, liveThinking?.text);
   const isLive = Boolean(live || summary.running);
-  const [userOpen, setUserOpen] = useState<boolean | null>(null);
-  const open = userOpen ?? isLive;
+  const [open, setOpen] = useState(false);
   const stickBottomRef = useRef(true);
   const isLiveRef = useRef(isLive);
   isLiveRef.current = isLive;
@@ -345,43 +345,69 @@ export function ExecutionTraceBox({
     observer.observe(node, { childList: true, subtree: true, characterData: true });
     return () => observer.disconnect();
   }, []);
+  const traceBody = (
+    <div
+      ref={scrollBodyRef}
+      onScroll={(e) => {
+        const el = e.currentTarget;
+        stickBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+      }}
+      style={{ overflowAnchor: "auto" }}
+      className={`max-h-56 overflow-y-auto overscroll-contain bg-[var(--bg)]/50 px-3 py-3 min-w-0 max-w-full ${isLive ? "border-t border-[var(--border)]" : ""}`}
+    >
+      <div className="relative pl-3 border-l border-[var(--border)] space-y-2">
+      {groupTimelineEntries(items).map((entry, index) => {
+        if (entry.type === "explore") return <ExploreSummaryRow key={`explore-${index}`} items={entry.items} cwd={cwd} />;
+        const item = entry.item;
+        const key = `${item.seq}-${item.item_key ?? index}`;
+        if (item.kind === "thinking") return <ThinkingRow key={key} text={String(item.data.text ?? "")} durationMs={Number(item.data.duration_ms ?? 0) || undefined} />;
+        if (item.kind === "approval") return <ResolvedApprovalRow key={key} item={item} />;
+        const liveOutput = threadId && liveToolOutputByKey ? liveToolOutputByKey[`${threadId}:${item.item_key ?? ""}`] : undefined;
+        return <ToolTimelineRow key={key} item={item} cwd={cwd} liveOutput={liveOutput} onOpenFile={onOpenFile} />;
+      })}
+      {liveThinking?.text ? <ThinkingRow live text={liveThinking.text} startedAt={liveThinking.startedAt} /> : null}
+      </div>
+    </div>
+  );
+  if (!isLive) {
+    return (
+      <div className="min-w-0 max-w-full">
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen((value) => !value)}
+          className="inline-flex max-w-full items-center gap-1.5 rounded-lg py-1 pr-2 text-left text-xs text-[var(--muted)] transition-colors hover:text-[var(--text)] cursor-pointer"
+        >
+          <IconChevronRight size={12} className={`shrink-0 transition-transform duration-150 ${open ? "rotate-90" : ""}`} />
+          <span className="truncate">
+            已执行 {summary.stepCount} 个操作{summary.totalDurationMs > 0 ? ` · ${formatDurationValue(summary.totalDurationMs)}` : ""}
+          </span>
+        </button>
+        <Collapse open={open}>
+          <div className="mt-1.5 min-w-0 max-w-full overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--panel)] surface-card">
+            {traceBody}
+          </div>
+        </Collapse>
+      </div>
+    );
+  }
   return (
-    <div className={`min-w-0 max-w-full overflow-hidden rounded-xl border bg-[var(--panel)] surface-card ${isLive ? "border-[var(--border-strong)]" : "border-[var(--border)]"}`}>
-      {isLive && <div className="h-0.5 w-full bg-[var(--border)] live-beam-track" />}
+    <div className="min-w-0 max-w-full overflow-hidden rounded-xl border border-[var(--border-strong)] bg-[var(--panel)] surface-card">
+      <div aria-hidden="true" className="h-0.5 w-full bg-[var(--border)] live-beam-track" />
       <button
         type="button"
-        onClick={() => setUserOpen(!open)}
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
         className="flex h-9 w-full min-w-0 items-center gap-2 px-3 text-left text-xs text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
       >
-        {isLive ? <IconSpinner size={12} className="shrink-0 animate-spin text-[var(--link)]" /> : <IconTrace size={12} className="shrink-0" />}
-        <span className="shrink-0 font-medium text-[var(--text)]">{isLive ? `执行操作 · ${summary.stepCount} 个` : `已执行 ${summary.stepCount} 个操作`}</span>
-        {summary.totalDurationMs > 0 && <span className="shrink-0 rounded-md bg-[var(--panel-alt)] px-1.5 py-0.5 font-mono text-2xs tabular-nums text-[var(--muted)]">{formatDurationValue(summary.totalDurationMs)}</span>}
-        <span className="min-w-0 flex-1 truncate">{summary.latestSummary}</span>
-        <CollapseCaret open={open} />
+        <IconSpinner size={12} className="shrink-0 animate-spin text-[var(--link)]" />
+        <span className="shrink-0 font-medium text-[var(--text)]">执行操作 · {summary.stepCount} 个</span>
+        {summary.totalDurationMs > 0 && <span className="shrink-0 font-mono text-2xs tabular-nums text-[var(--muted)]">{formatDurationValue(summary.totalDurationMs)}</span>}
+        {summary.latestSummary && <span className="min-w-0 flex-1 truncate shimmer-text">{summary.latestSummary}</span>}
+        <IconChevronRight size={12} className={`ml-auto shrink-0 transition-transform duration-150 ${open ? "rotate-90" : ""}`} />
       </button>
       <Collapse open={open}>
-        <div
-          ref={scrollBodyRef}
-          onScroll={(e) => {
-            const el = e.currentTarget;
-            stickBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
-          }}
-          style={{ overflowAnchor: "auto" }}
-          className="max-h-56 overflow-y-auto overscroll-contain border-t border-[var(--border)] bg-[var(--bg)]/50 px-3 py-2.5 min-w-0 max-w-full"
-        >
-          <div className="relative pl-3 border-l border-[var(--border)] space-y-1.5">
-          {groupTimelineEntries(items).map((entry, index) => {
-            if (entry.type === "explore") return <ExploreSummaryRow key={`explore-${index}`} items={entry.items} cwd={cwd} />;
-            const item = entry.item;
-            const key = `${item.seq}-${item.item_key ?? index}`;
-            if (item.kind === "thinking") return <ThinkingRow key={key} text={String(item.data.text ?? "")} durationMs={Number(item.data.duration_ms ?? 0) || undefined} />;
-            if (item.kind === "approval") return <ResolvedApprovalRow key={key} item={item} />;
-            const liveOutput = threadId && liveToolOutputByKey ? liveToolOutputByKey[`${threadId}:${item.item_key ?? ""}`] : undefined;
-            return <ToolTimelineRow key={key} item={item} cwd={cwd} liveOutput={liveOutput} onOpenFile={onOpenFile} />;
-          })}
-          {liveThinking?.text ? <ThinkingRow live text={liveThinking.text} startedAt={liveThinking.startedAt} /> : null}
-          </div>
-        </div>
+        {traceBody}
       </Collapse>
     </div>
   );

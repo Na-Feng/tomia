@@ -23,8 +23,8 @@ export function SlashMenu({ entries, activeIndex, onSelect, onHoverIndex }: {
 }) {
   return (
     <div className="py-1">
-      <div className="px-2.5 pb-1 pt-0.5 text-xs text-[var(--muted)]">斜杠命令 · 技能 · Tab/Enter 选中</div>
-      {entries.length === 0 && <div className="px-2.5 py-2 text-ui text-[var(--muted)]">没有匹配的命令或技能</div>}
+      <div className="px-3 pb-1 pt-1 text-xs text-[var(--muted)]">斜杠命令 · 技能 · Tab/Enter 选中</div>
+      {entries.length === 0 && <div className="px-3 py-2 text-ui text-[var(--muted)]">没有匹配的命令或技能</div>}
       {entries.map((entry, index) => (
         <button
           key={entry.id}
@@ -33,7 +33,7 @@ export function SlashMenu({ entries, activeIndex, onSelect, onHoverIndex }: {
           data-index={index}
           onMouseDown={(e) => { e.preventDefault(); onSelect(entry); }}
           onMouseEnter={() => onHoverIndex(index)}
-          className={`flex h-8 w-full items-center gap-2 rounded-lg px-2.5 text-left transition-colors cursor-pointer ${index === activeIndex ? "bg-[var(--panel-alt)] text-[var(--text)]" : "text-[var(--text-secondary)] hover:bg-[var(--hover)]"}`}
+          className={`flex h-8 w-full items-center gap-2 rounded-lg px-3 text-left transition-colors cursor-pointer ${index === activeIndex ? "bg-[var(--panel-alt)] text-[var(--text)]" : "text-[var(--text-secondary)] hover:bg-[var(--hover)]"}`}
         >
           <span className="shrink-0 text-[var(--muted)]">{entryIcon(entry)}</span>
           <span className="shrink-0 font-mono text-xs text-[var(--accent)]">{entry.command}</span>

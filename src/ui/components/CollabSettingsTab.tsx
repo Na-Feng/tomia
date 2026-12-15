@@ -28,7 +28,7 @@ function effortBadge(profile: CollabRoleProfile) {
   return (
     <span
       style={{ color: tone.color, backgroundColor: tone.soft, boxShadow: `inset 0 0 0 1px ${tone.border}` }}
-      className="inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-2xs font-mono font-medium"
+      className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-2xs font-mono font-medium"
     >
       <span style={{ backgroundColor: tone.accent }} className="h-1.5 w-1.5 rounded-full" />
       <span>{formatEffortLabel(profile.effort)}</span>
@@ -146,7 +146,7 @@ export function CollabSettingsTab({ registerGuard }: { registerGuard?: (handle: 
               <button
                 type="button"
                 onClick={applyFusionPair}
-                className="rounded-md border border-[var(--border)] bg-[var(--panel-alt)] px-2 py-0.5 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
+                className="rounded-md border border-[var(--border)] bg-[var(--panel-alt)] px-2 py-1 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
               >
                 从双擎配对一键填充
               </button>
@@ -169,7 +169,7 @@ export function CollabSettingsTab({ registerGuard }: { registerGuard?: (handle: 
                   <button
                     type="button"
                     onClick={() => togglePanel(role.id, "model")}
-                    className={`flex h-9 min-w-0 items-center gap-2 rounded-full border px-2.5 text-left transition-colors cursor-pointer ${active ? "border-[var(--border-strong)] bg-[var(--hover)]" : "border-[var(--border)] bg-[var(--panel-alt)] hover:bg-[var(--hover)]"}`}
+                    className={`flex h-9 min-w-0 items-center gap-2 rounded-full border px-3 text-left transition-colors cursor-pointer ${active ? "border-[var(--border-strong)] bg-[var(--hover)]" : "border-[var(--border)] bg-[var(--panel-alt)] hover:bg-[var(--hover)]"}`}
                   >
                     <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: `var(--role-${role.id})` }} />
                     <span className="shrink-0 text-xs font-medium text-[var(--text)]">{role.shortLabel}</span>
@@ -210,21 +210,21 @@ export function CollabSettingsTab({ registerGuard }: { registerGuard?: (handle: 
             <div className="flex min-h-16 items-center justify-between gap-3 px-4 py-3">
               <div>
                 <div className="text-ui font-medium text-[var(--text)]">单任务审查打回上限</div>
-                <div className="mt-0.5 text-xs text-[var(--muted)]">达到上限后移交交付者终审</div>
+                <div className="mt-1 text-xs text-[var(--muted)]">达到上限后移交交付者终审</div>
               </div>
               <NumberStepper value={draft.max_task_review_rounds} min={1} max={10} unit="轮" ariaLabel="单任务审查打回上限" onChange={(value) => patchRounds("max_task_review_rounds", value, 1, 10)} />
             </div>
             <div className="flex min-h-16 items-center justify-between gap-3 px-4 py-3">
               <div>
                 <div className="text-ui font-medium text-[var(--text)]">最大终审返工轮数</div>
-                <div className="mt-0.5 text-xs text-[var(--muted)]">0 表示仅终审不自动返工</div>
+                <div className="mt-1 text-xs text-[var(--muted)]">0 表示仅终审不自动返工</div>
               </div>
               <NumberStepper value={draft.max_delivery_rounds} min={0} max={10} unit="轮" ariaLabel="最大终审返工轮数" onChange={(value) => patchRounds("max_delivery_rounds", value, 0, 10)} />
             </div>
             <div className="flex min-h-16 items-center justify-between gap-3 px-4 py-3">
               <div>
                 <div className="text-ui font-medium text-[var(--text)]">方案产出后先确认再执行</div>
-                <div className="mt-0.5 text-xs text-[var(--muted)]">开启后 Analyst 方案需人工批准，可补充意见修订</div>
+                <div className="mt-1 text-xs text-[var(--muted)]">开启后 Analyst 方案需人工批准，可补充意见修订</div>
               </div>
               <Switch checked={draft.confirm_plan === true} label="方案产出后先确认再执行" onChange={(confirm_plan) => { setError(undefined); setMessage(undefined); setDraft((current) => current ? { ...current, confirm_plan } : current); }} />
             </div>
@@ -253,22 +253,22 @@ function RoleRow({ role, profile, discovery, modelOpen, instructionsOpen, onTogg
   return (
     <section className="px-4 py-3">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex min-w-0 items-center gap-2.5">
+        <div className="flex min-w-0 items-center gap-3">
           <div className="relative shrink-0">
             <img src={illustration(`role-${role.id}`)} width={36} height={36} alt="" />
             <span className="absolute -right-0.5 -bottom-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-[var(--panel)]" style={{ backgroundColor: `var(--role-${role.id})` }} />
           </div>
           <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-2">
               <span className="text-ui font-medium text-[var(--text)]">{role.label}</span>
-              <span className="rounded-full bg-[var(--panel-alt)] px-1.5 py-0.5 text-xs text-[var(--muted)] ring-1 ring-[var(--border)]">{role.access}</span>
+              <span className="rounded-full bg-[var(--panel-alt)] px-2 py-1 text-xs text-[var(--muted)] ring-1 ring-[var(--border)]">{role.access}</span>
             </div>
-            <div className="mt-0.5 truncate text-xs text-[var(--muted)]">{role.desc}</div>
+            <div className="mt-1 truncate text-xs text-[var(--muted)]">{role.desc}</div>
           </div>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
           <Tooltip content={display.tooltip}>
-            <button type="button" onClick={onToggleModel} className="flex h-8 min-w-0 items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] px-2 text-left text-ui transition-colors hover:bg-[var(--hover)] cursor-pointer">
+            <button type="button" onClick={onToggleModel} className="flex h-8 min-w-0 items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] px-2 text-left text-ui transition-colors hover:bg-[var(--hover)] cursor-pointer">
               {BrandIcon && <BrandIcon size={14} className="shrink-0 text-[var(--muted)]" />}
               <span className="max-w-36 truncate font-medium text-[var(--text)]">{display.modelLabel}</span>
               <span className="hidden max-w-28 truncate font-mono text-2xs text-[var(--muted)] md:inline">{display.sourceLabel}</span>
@@ -276,7 +276,7 @@ function RoleRow({ role, profile, discovery, modelOpen, instructionsOpen, onTogg
               <IconChevronDown size={12} className={`shrink-0 text-[var(--muted)] transition-transform ${modelOpen ? "rotate-180" : ""}`} />
             </button>
           </Tooltip>
-          <button type="button" onClick={onToggleInstructions} className={`flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors cursor-pointer ${instructionsOpen ? "border-[var(--border-strong)] bg-[var(--hover)] text-[var(--text)]" : "border-[var(--border)] text-[var(--text-secondary)] hover:bg-[var(--hover)]"}`}>
+          <button type="button" onClick={onToggleInstructions} className={`flex h-8 items-center gap-2 rounded-lg border px-3 text-xs font-medium transition-colors cursor-pointer ${instructionsOpen ? "border-[var(--border-strong)] bg-[var(--hover)] text-[var(--text)]" : "border-[var(--border)] text-[var(--text-secondary)] hover:bg-[var(--hover)]"}`}>
             <IconEdit size={12} />
             <span>{instructions ? "已设约束" : "约束"}</span>
             {instructions && <span className="h-1.5 w-1.5 rounded-full bg-[var(--ok)]" />}
@@ -327,7 +327,7 @@ function RoleRow({ role, profile, discovery, modelOpen, instructionsOpen, onTogg
                 onChange({ ...profile, instructions: event.target.value });
               }
             }}
-            className="mt-1.5 w-full resize-y rounded-lg border border-[var(--border)] bg-[var(--panel)] px-2.5 py-2 text-xs text-[var(--text)] placeholder:text-[var(--muted)] focus:border-[var(--border-strong)] focus:outline-none"
+            className="mt-2 w-full resize-y rounded-lg border border-[var(--border)] bg-[var(--panel)] px-3 py-2 text-xs text-[var(--text)] placeholder:text-[var(--muted)] focus:border-[var(--border-strong)] focus:outline-none"
           />
         </div>
       </Collapse>

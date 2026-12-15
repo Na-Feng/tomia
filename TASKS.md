@@ -33,7 +33,7 @@
 - [~] Claude Code / Codex / Pi / ACP / Antigravity 长耗时工具调用、流式思考/压缩事件、跨引擎原生 `/compact` 与热交接、`updateConfig` 热更新、空闲 suspend/resume 缓存命中率收益及自定义供应商 14 厂商真实端点。
 - [~] 真实 Codex `requestUserInput`、真实 `agy` `elicitation/create`、真实 Pi `ask_user` 及 >10 分钟长时审批/提问等待保活。
 - [~] 真实多引擎 Fusion（含 `sidekick_run(assistant_id)` 选型质量与成本、长耗时 MCP 超时保活）、Collab 四角色协作（含 `confirm_plan`）、Pipeline 端到端与自定义助手串行/并发接力。
-- [~] 真实引擎按 `RICH_MARKDOWN_OUTPUT_GUIDANCE` 稳定输出 Mermaid/KaTeX/带语言标记代码块及真实引擎图片输出。
+- [~] 真实引擎按 `RICH_MARKDOWN_OUTPUT_GUIDANCE` 稳定输出 Mermaid/KaTeX/带语言标记代码块、真实引擎经 `list_image_models`/`generate_image` 自动识别生图与改图意图，以及真实自定义供应商 `/images/generations`、`/images/edits` 与聊天多模态生图端点端到端验证。
 
 ### 工作台 UI 与浏览器交互
 - [~] 真实浏览器人工视觉与交互回归：高负载长流式/长表格帧率、Markdown/Shiki/Mermaid 主题切换与全屏导出/KaTeX 滚动、Diff 语法高亮与横向滚动、HTML/SVG 预览隔离真实 XSS 载荷、设置页亮暗主题与真实数据列表、多助手并发流式与头像裁剪上传、白猫插画全页面回归及 `prefers-reduced-motion` 低帧率表现。

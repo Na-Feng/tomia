@@ -5,10 +5,9 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { z } from "zod";
 import type { Orchestrator } from "./orchestrator.js";
 import type { Logger } from "./log.js";
-import type { DiscoveredModel, FusionDelegationInput, FusionDelegationResult, TurnReport } from "./types.js";
+import type { FusionDelegationInput, FusionDelegationResult, TurnReport } from "./types.js";
 import { fusionDelegationInputSchema } from "./fusion-config.js";
-import { generateMagpieImage } from "./image-gen.js";
-import { saveWorkspaceImage } from "./workspace.js";
+import type { ImageToolService } from "./image-service.js";
 import { TOMIA_VERSION } from "./version.js";
 
 const reportSchema = z.object({
@@ -27,7 +26,7 @@ export class McpGateway {
     private readonly orchestrator: Orchestrator,
     private readonly log: Logger,
     private readonly options: {
-      resolveMagpie?: () => { baseUrl: string; models: DiscoveredModel[] };
+      imageService?: ImageToolService;
       isReady?: () => boolean;
       runSidekick?: (workerId: string, input: FusionDelegationInput, hooks?: { onProgress?: (message: string) => void }) => Promise<FusionDelegationResult>;
     } = {},
@@ -150,53 +149,30 @@ export class McpGateway {
   }
 
   private registerGenerateImageTool(server: McpServer, workerId: string): void {
+    server.registerTool("list_image_models", {
+      description: "List available image generation and image editing models across configured custom providers and Magpie, including the active default image model. Call before generate_image when the user asks what image models exist or wants a specific model/provider.",
+      inputSchema: z.object({}),
+    }, async () => {
+      if (!this.options.imageService) throw new Error("生图服务不可用");
+      const catalog = await this.options.imageService.listModels();
+      return text(JSON.stringify(catalog, null, 2));
+    });
     server.registerTool("generate_image", {
-      description: "Generate an image through the configured Magpie image model",
+      description: "Generate a new image or edit/restyle existing images using Tomia's configured image models (custom providers or Magpie). Invoke whenever the user asks to create, draw, design, illustrate, or edit an image (poster, avatar, icon, wallpaper, illustration, product shot, background swap, style transfer). For image editing, pass mode='edit' and/or input_images (artifact://image/... URIs, workspace-relative image paths, or 'latest' to edit the user's attached/most recent image). Generated images are automatically stored and rendered in chat.",
       inputSchema: z.object({
-        prompt: z.string().min(1),
-        model: z.string().optional(),
-        size: z.string().optional(),
-        save_path: z.string().optional(),
+        prompt: z.string().min(1).describe("Detailed image generation or editing prompt"),
+        model: z.string().optional().describe("Optional image model ID; omit to use the default configured image model"),
+        provider_id: z.string().optional().describe("Optional provider ID from list_image_models (e.g. 'magpie' or custom provider id)"),
+        size: z.string().optional().describe("Optional pixel size such as '1024x1024', '1536x1024', '1024x1536'"),
+        aspect_ratio: z.string().optional().describe("Optional aspect ratio such as '1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3'"),
+        mode: z.enum(["generate", "edit"]).optional().describe("Set 'edit' when modifying/restyling an existing image"),
+        input_images: z.array(z.string()).max(4).optional().describe("Reference images for editing: artifact://image/... URIs, workspace image paths, or 'latest'"),
+        save_path: z.string().optional().describe("Optional workspace-relative path to also save the generated image file (write mode only)"),
       }),
     }, async (args) => {
-      const resolved = this.options.resolveMagpie?.();
-      if (!resolved) throw new Error("Magpie 模型解析器不可用，无法生成图片");
-      const models = resolved.models;
-      const requested = args.model?.trim();
-      const found = requested ? models.find((model) => model.id === requested) : models.find((model) => model.outputs_image);
-      const model = requested || found?.id;
-      if (!model) throw new Error("未找到可用的 Magpie 生图模型，请通过 model 参数显式指定");
-      const worker = args.save_path ? this.orchestrator.getWorker(workerId) : undefined;
-      if (args.save_path && worker?.read_only) throw new Error("只读模式下禁止写入工作区图片");
-      const result = await generateMagpieImage({
-        baseUrl: resolved.baseUrl,
-        model,
-        prompt: args.prompt,
-        ...(args.size ? { size: args.size } : {}),
-        ...(found?.native_endpoints ? { nativeEndpoints: found.native_endpoints } : {}),
-        artifacts: this.orchestrator.artifacts,
-        producer: workerId,
-      });
-      let savedPath: string | undefined;
-      if (args.save_path && worker?.worktree && result.images[0]) {
-        const bytes = this.orchestrator.artifacts.readBinary(result.images[0].uri).bytes;
-        savedPath = saveWorkspaceImage(worker.worktree, args.save_path, bytes);
-      }
-      const mdLines = result.images.map((image, index) => `![${image.name ?? `Generated Image ${index + 1}`}](/api/artifact/raw?uri=${encodeURIComponent(image.uri)})`).join("\n");
-      const payload = {
-        images: result.images.map((image) => ({ ...image, url: `/api/artifact/raw?uri=${encodeURIComponent(image.uri)}` })),
-        markdown: mdLines,
-        ...(savedPath ? { saved_path: savedPath } : {}),
-        ...(result.text ? { text: result.text } : {}),
-      };
-      const content: Array<{ type: "text"; text: string } | { type: "image"; data: string; mimeType: string }> = [
-        { type: "text", text: JSON.stringify(payload, null, 2) },
-      ];
-      for (const image of result.images) {
-        const bytes = this.orchestrator.artifacts.readBinary(image.uri).bytes;
-        content.push({ type: "image", data: bytes.toString("base64"), mimeType: image.mime_type });
-      }
-      return { content };
+      if (!this.options.imageService) throw new Error("生图服务不可用");
+      const result = await this.options.imageService.generate(workerId, args);
+      return text(JSON.stringify(result, null, 2));
     });
   }
 

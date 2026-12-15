@@ -48,11 +48,12 @@ test("renderTrayPopoverPage enforces strict SHA-256 CSP and includes redesigned 
   assert.ok(html.includes("确认重启？"));
   assert.ok(html.includes("退出"));
   assert.ok(html.includes("ArrowDown"));
+  assert.equal(html.includes("else if (document.activeElement === document.body) {\n    const first = list.querySelector('.conn-item');"), false);
   assert.ok(html.includes('data-theme="dark"'));
   assert.ok(html.includes("prefers-color-scheme:dark"));
   assert.ok(html.includes("state.resolvedTheme"));
-  assert.equal(html.includes('data-vibrancy="true"'), false);
+  assert.equal(html.includes('<body data-vibrancy="true"'), false);
 
   const withVibrancy = renderTrayPopoverPage({ vibrancy: true });
-  assert.ok(withVibrancy.includes('data-vibrancy="true"'));
+  assert.ok(withVibrancy.includes('<body data-vibrancy="true"'));
 });

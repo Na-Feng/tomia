@@ -339,6 +339,14 @@ export interface ThreadUsage {
   updated_at: string;
 }
 
+import type { ImageGenerationToolHandlers } from "./image-service.js";
+export type {
+  ImageGenerateToolInput,
+  ImageGenerateToolResult,
+  ImageGenerationToolHandlers,
+  ImageToolModelInfo,
+} from "./image-service.js";
+
 export interface SessionSpec {
   sessionId: string;
   workerId: string;
@@ -356,6 +364,7 @@ export interface SessionSpec {
   mcpToken?: string;
   mcpToolTimeoutSec?: number;
   onSidekickRun?: (input: FusionDelegationInput) => Promise<FusionDelegationResult>;
+  imageTools?: ImageGenerationToolHandlers;
   engineSessionRef?: string;
   command?: string;
   args?: string[];
@@ -726,6 +735,7 @@ export interface CustomModelConfig {
   reasoning?: boolean;
   reasoning_levels?: string[];
   supports_image?: boolean;
+  outputs_image?: boolean;
   context_window?: number;
 }
 
@@ -759,6 +769,12 @@ export interface ProviderPreset {
   models: CustomModelConfig[];
 }
 
+export interface DefaultImageModelConfig {
+  source: "magpie" | "custom";
+  provider_id?: string;
+  model: string;
+}
+
 export interface EngineSettingsRecord {
   claude_binary?: string;
   codex_binary?: string;
@@ -768,6 +784,7 @@ export interface EngineSettingsRecord {
   acp_args?: string[];
   acp_env?: Record<string, string>;
   magpie_url_override?: string;
+  default_image_model?: DefaultImageModelConfig;
 }
 
 export interface DiscoveredModel {

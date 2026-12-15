@@ -18,7 +18,7 @@ function readPackageVersion(): string {
       continue;
     }
   }
-  return "0.1.0";
+  return "0.0.1";
 }
 
 export const TOMIA_VERSION = readPackageVersion();

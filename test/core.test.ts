@@ -1,21 +1,25 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { connect } from "node:net";
+import { DatabaseSync } from "node:sqlite";
 import { Database } from "../src/db.js";
+import { CommittedEventBus } from "../src/event-bus.js";
+import { RpcValidationError, toRpcError, validateRpcParams } from "../src/rpc-schema.js";
+import { CommandLog } from "../src/persistence/command-log.js";
+import { TomiaDaemon } from "../src/daemon-runtime.js";
 import { RpcServer } from "../src/rpc-server.js";
 import { runCommand } from "../src/git.js";
 import { MessageQueue } from "../src/queue.js";
 import { ArtifactStore } from "../src/artifacts.js";
 import { decideCommand, pathAllowed, pathsOverlap, redact } from "../src/policy.js";
-import { validateTasks, parseDuration, defaultPolicy } from "../src/config.js";
+import { validateTasks, parseDuration, defaultPolicy, loadConfig, loadTasks } from "../src/config.js";
 import { testRoot, makeRepo, writePipeline, commitConfig, makeOrchestrator, cleanup } from "./helpers.js";
 import { runGate } from "../src/gates.js";
-import { loadConfig } from "../src/config.js";
 import { TomiaRpcTest } from "./rpc-helper.js";
-import type { TaskBrief } from "../src/types.js";
+import type { RunRecord, TaskBrief } from "../src/types.js";
 
 after(cleanup);
 
@@ -157,8 +161,6 @@ function task(id: string, depends: string[]): TaskBrief {
   return { id, title: id, goal: id, acceptance: ["ok"], scope: { paths: ["src/**"] }, non_goals: [], depends_on: depends };
 }
 
-void existsSync;
-
 test("database publishes events only after commit and isolates listener failures", () => {
   mkdirSync(testRoot, { recursive: true });
   const errors: unknown[] = [];
@@ -215,4 +217,182 @@ test("RPC server rejects oversized request lines", async () => {
   });
   assert.match(response, /-32001/);
   await server.close(socketPath);
+});
+
+test("validateRpcParams accepts valid params and rejects wrong types with -32602", () => {
+  assert.doesNotThrow(() => validateRpcParams("thread.create", { engine: "codex", workspace_mode: "project" }));
+  assert.doesNotThrow(() => validateRpcParams("unknown.method", { anything: 1 }));
+
+  assert.throws(
+    () => validateRpcParams("thread.create", { engine: "bogus" }),
+    (error: unknown) => error instanceof RpcValidationError && error.code === -32602 && error.issues.some((issue) => issue.path === "engine"),
+  );
+  assert.throws(
+    () => validateRpcParams("approval.decide", { approval_id: "a", approved: "yes" }),
+    (error: unknown) => error instanceof RpcValidationError && error.issues.some((issue) => issue.path === "approved"),
+  );
+  assert.throws(
+    () => validateRpcParams("run.create", { tasks: [] }),
+    (error: unknown) => error instanceof RpcValidationError && error.issues.some((issue) => issue.path === "tasks"),
+  );
+  assert.throws(
+    () => validateRpcParams("queue.update", { message_id: "m", version: "3", body: "x" }),
+    (error: unknown) => error instanceof RpcValidationError && error.issues.some((issue) => issue.path === "version"),
+  );
+});
+
+test("toRpcError maps validation errors to -32602 and others to -32000", () => {
+  const validation = toRpcError(new RpcValidationError("thread.create", [{ path: "engine", message: "Invalid" }]));
+  assert.equal(validation.code, -32602);
+  assert.deepEqual(validation.data, { issues: [{ path: "engine", message: "Invalid" }] });
+
+  const generic = toRpcError(new Error("boom"));
+  assert.deepEqual(generic, { code: -32000, message: "boom" });
+});
+
+test("CommittedEventBus fans out committed events and isolates sink failures", () => {
+  mkdirSync(testRoot, { recursive: true });
+  const db = new Database(resolve(testRoot, `${randomUUID()}.db`));
+  const sinkErrors: unknown[] = [];
+  const bus = new CommittedEventBus(db, (error) => sinkErrors.push(error));
+  const seen: number[] = [];
+  const unsubscribe = bus.subscribe((event) => seen.push(event.seq));
+  bus.subscribe(() => { throw new Error("sink boom"); });
+
+  const seq = db.commit("x", "1", { value: 1 }, "x.created");
+  assert.deepEqual(seen, [seq], "all sinks receive the committed event");
+  assert.equal(sinkErrors.length, 1, "throwing sink is reported");
+
+  assert.throws(() => db.transaction(() => { db.put("y", "1", { value: 1 }); db.append("y.created"); throw new Error("rollback"); }), /rollback/);
+  assert.deepEqual(seen, [seq], "rolled back events are never fanned out");
+
+  unsubscribe();
+  const second = db.commit("x", "2", { value: 2 }, "x.created");
+  assert.deepEqual(seen, [seq], "unsubscribed sink stops receiving");
+
+  bus.close();
+  db.commit("x", "3", { value: 3 }, "x.created");
+  assert.deepEqual(seen, [seq]);
+  assert.ok(second > seq);
+  db.close();
+});
+
+test("daemon web RPC returns -32602 for schema violations", async () => {
+  const root = await makeRepo("p1-rpc-daemon");
+  writePipeline(root);
+  writeFileSync(resolve(root, "seed.txt"), "seed\n");
+  await commitConfig(root);
+  const daemon = new TomiaDaemon(root);
+  await daemon.start();
+  try {
+    const info = daemon.readyInfo();
+    const response = await fetch(`http://127.0.0.1:${info.port}/api/rpc`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-tomia-token": info.token },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "approval.decide", params: { approval_id: "x", approved: "yes" } }),
+    });
+    const body = await response.json() as { error?: { code?: number; data?: { issues?: unknown[] } } };
+    assert.equal(body.error?.code, -32602);
+    assert.ok(Array.isArray(body.error?.data?.issues) && body.error!.data!.issues!.length > 0);
+  } finally {
+    await daemon.stop();
+  }
+});
+
+test("CommandLog deduplicates across database reconnects", () => {
+  mkdirSync(testRoot, { recursive: true });
+  const path = resolve(testRoot, `${randomUUID()}.db`);
+  const db1 = new Database(path);
+  const log1 = new CommandLog(db1);
+  assert.equal(log1.claim("run.create:k1", "run.create").status, "new");
+  log1.complete("run.create:k1", { id: "run-1" });
+  db1.close();
+
+  const db2 = new Database(path);
+  const log2 = new CommandLog(db2);
+  const replay = log2.claim("run.create:k1", "run.create");
+  assert.equal(replay.status, "done");
+  assert.deepEqual(replay.status === "done" ? replay.result : undefined, { id: "run-1" });
+  log2.release("run.create:k1");
+  assert.equal(log2.claim("run.create:k1", "run.create").status, "new");
+  db2.close();
+});
+
+test("Database facade keeps entity, event, thread and queue stores coherent", () => {
+  mkdirSync(testRoot, { recursive: true });
+  const db = new Database(resolve(testRoot, `${randomUUID()}.db`));
+  const seen: number[] = [];
+  db.onEvent((event) => seen.push(event.seq));
+  const seq = db.commit("x", "1", { value: 1 }, "x.created");
+  assert.deepEqual(seen, [seq]);
+  assert.deepEqual(db.get("x", "1"), { value: 1 });
+  assert.equal(db.list<{ value: number }>("x").length, 1);
+  const item = db.appendThreadItem("t1", "user", { text: "hi" });
+  const upserted = db.upsertThreadItem("t1", "k1", "assistant", { text: "yo" });
+  assert.equal(db.listThreadItems("t1").length, 2);
+  assert.equal(item.seq < upserted.seq, true);
+  db.replaceThreadQueue("t1", [{ id: "q1", text: "a", created_at: new Date().toISOString() }]);
+  assert.deepEqual(db.listThreadQueue("t1").map((row) => row.id), ["q1"]);
+  db.clearThreadQueue("t1");
+  assert.deepEqual(db.listThreadQueue("t1"), []);
+  db.close();
+});
+
+test("idempotency_key makes run.create safe to retry over RPC", async () => {
+  const root = await makeRepo("p3-idempotent");
+  writePipeline(root);
+  await commitConfig(root);
+  const daemon = new TomiaDaemon(root);
+  await daemon.start();
+  try {
+    const tasks = loadTasks(root);
+    const first = await daemon.router.handle("run.create", { tasks, idempotency_key: "dup-1" }) as RunRecord;
+    const replay = await daemon.router.handle("run.create", { tasks, idempotency_key: "dup-1" }) as RunRecord;
+    assert.equal(replay.id, first.id, "same idempotency key replays the cached result");
+    const runs = await daemon.router.handle("run.list", {}) as RunRecord[];
+    assert.equal(runs.length, 1, "duplicate request does not create a second run");
+
+    const other = await daemon.router.handle("run.create", { tasks, idempotency_key: "dup-2" }) as RunRecord;
+    assert.notEqual(other.id, first.id);
+    assert.equal((await daemon.router.handle("run.list", {}) as RunRecord[]).length, 2);
+  } finally {
+    await daemon.stop();
+  }
+});
+
+test("appendThreadItemWithEvent commits item and event together", () => {
+  mkdirSync(testRoot, { recursive: true });
+  const db = new Database(resolve(testRoot, `${randomUUID()}.db`));
+  const events: Array<{ type: string; payload: Record<string, unknown> }> = [];
+  db.onEvent((event) => events.push({ type: event.type, payload: event.payload }));
+  const item = db.appendThreadItemWithEvent("t1", "notice", { kind: "x" }, { worker_id: "w1" });
+  assert.equal(events.length, 1);
+  assert.equal(events[0]?.type, "thread.item");
+  assert.equal((events[0]?.payload as { item: { seq: number } }).item.seq, item.seq);
+  assert.equal(db.listThreadItems("t1").length, 1);
+  db.close();
+});
+
+test("schema version migrates, backs up legacy databases and preserves data", () => {
+  mkdirSync(testRoot, { recursive: true });
+  const freshPath = resolve(testRoot, `${randomUUID()}.db`);
+  const fresh = new Database(freshPath);
+  assert.equal(fresh.schemaVersion(), 1);
+  fresh.close();
+  const reopened = new Database(freshPath);
+  assert.equal(reopened.schemaVersion(), 1);
+  reopened.close();
+
+  const legacyPath = resolve(testRoot, `${randomUUID()}.db`);
+  const raw = new DatabaseSync(legacyPath);
+  raw.exec("CREATE TABLE entities(kind TEXT NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY(kind,id));");
+  raw.prepare("INSERT INTO entities(kind,id,data,updated_at) VALUES(?,?,?,?)").run("x", "1", JSON.stringify({ v: 1 }), new Date().toISOString());
+  raw.close();
+
+  const migrated = new Database(legacyPath);
+  assert.equal(migrated.schemaVersion(), 1);
+  assert.deepEqual(migrated.get("x", "1"), { v: 1 });
+  migrated.close();
+  const backups = readdirSync(dirname(legacyPath)).filter((name) => name.startsWith(`${legacyPath.split("/").pop()}.bak-`));
+  assert.ok(backups.length > 0, "legacy database is backed up before migration");
 });

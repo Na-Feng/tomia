@@ -8,6 +8,7 @@ import { createWorktree, isGitRepository, removeWorktree, tryCurrentCommit } fro
 import { validateWorkspaceDirectory } from "./workspace.js";
 import { resolveMagpieBaseUrl, resolveMagpieConfigDir } from "./discovery.js";
 import { executeDirectImageTurn, isKnownImageModelId, isMagpieImageModel, storeBase64Image } from "./image-gen.js";
+import { isCustomImageModel } from "./image-service.js";
 import { extractToolCompleteMeta, extractToolStartMeta } from "./tool-meta.js";
 import { buildInteractiveSessionSpec, buildTurnMetrics, closeRemainingTools as closeToolsUtil, flushAssistantSegment as flushAssistantUtil, flushThinkingSegment as flushThinkingUtil, formatConfigureNotice, analyzeConfigureSession, applyConfigureTarget, applyThreadUsageReport, configureCoreSame, resolveConfigureTarget, upsertConfigureNotice, usageAfterConfigureReset, loadPersistedThreadQueue, materializeFinalAssistantText, netTimestamp, normalizeCollabOverrides, normalizeThreadRecord, persistThreadQueue, previewJson, queueSummaries, removeOpenToolKey, resetActiveTurnState, emitContextGovernanceHints, resolveConfigureHotHandoff, tryHotUpdateActiveSession, prependModeReminder} from "./thread-utils.js";
 import { normalizeFusionOverrides, sidekickProfileSignature } from "./fusion-config.js";
@@ -255,7 +256,7 @@ export class ThreadManager {
     const sidekickChanged = Boolean(prevFusionConfig && (!nextFusionConfig || sidekickProfileSignature(prevFusionConfig.sidekick, prevFusionConfig.sidekick_tier) !== sidekickProfileSignature(nextFusionConfig.sidekick, nextFusionConfig.sidekick_tier)));
     if (sidekickChanged) await this.options.onFusionResetSidekick?.(id, true);
     const magpieModels = this.options.getDiscovery?.()?.magpie.models ?? [];
-    const plan = analyzeConfigureSession(thread, target, magpieModels);
+    const plan = analyzeConfigureSession(thread, target, magpieModels, this.options.providers);
     const { nextDiscovered, nextIsImage, prevIsImage, crossSession, preserveImageRef, prevContextTokens } = plan;
     const hotPlan = await resolveConfigureHotHandoff({
       threadId: id, thread, items: this.options.db.listThreadItems(id), nextIsImage, prevIsImage,
@@ -466,7 +467,16 @@ export class ThreadManager {
     this.options.onSuggestion?.({ thread_id: thread.id, suggestion: null });
     const payload: PendingMessage = { id: randomUUID(), created_at: new Date().toISOString(), ...input };
     const discoveredModel = this.options.getDiscovery?.()?.magpie.models.find((model) => model.id === thread.model);
-    if (thread.provider_source === "magpie" && isMagpieImageModel(thread.model, discoveredModel)) {
+    const customProvider = thread.provider_source === "custom" && thread.provider_id
+      ? this.options.providers?.getRecord(thread.provider_id)
+      : undefined;
+    const customModel = customProvider?.models.find((model) => model.id === thread.model);
+    const isDirectMagpieImage = thread.provider_source === "magpie" && isMagpieImageModel(thread.model, discoveredModel);
+    const isDirectCustomImage = Boolean(
+      thread.provider_source === "custom" && customProvider?.enabled && customProvider.protocol !== "anthropic-messages"
+      && ((customModel && isCustomImageModel(customModel)) || (!customModel && isKnownImageModelId(thread.model))),
+    );
+    if (isDirectMagpieImage || isDirectCustomImage) {
       if (queueRest.length) {
         const merged = [...(this.imageQueues.get(thread.id) ?? [])];
         for (const item of queueRest) if (!merged.some((q) => q.id === item.id)) merged.push(item);
@@ -479,7 +489,12 @@ export class ThreadManager {
       thread.updated_at = new Date().toISOString();
       this.saveThread(thread, "thread.running");
       this.options.onPhase?.({ thread_id: thread.id, phase: "generating_image" });
-      const baseUrl = thread.magpie_base_url || resolveMagpieBaseUrl(resolveMagpieConfigDir(), this.options.providers?.getEngineSettings().magpie_url_override);
+      const baseUrl = isDirectCustomImage && customProvider
+        ? customProvider.base_url
+        : (thread.magpie_base_url || resolveMagpieBaseUrl(resolveMagpieConfigDir(), this.options.providers?.getEngineSettings().magpie_url_override));
+      const apiKey = isDirectCustomImage && customProvider ? (this.options.providers?.getSecret(customProvider.id) ?? "") : undefined;
+      const headers = isDirectCustomImage && customProvider ? customProvider.headers : undefined;
+      const sourceLabel = isDirectCustomImage && customProvider ? customProvider.name : "Magpie";
       const promise = (async () => {
         try {
           await executeDirectImageTurn({
@@ -490,6 +505,9 @@ export class ThreadManager {
             prompt: payload.text || "请根据附带的图片生成或编辑图片。",
             ...(payload.images?.length ? { inputImages: payload.images } : {}),
             baseUrl,
+            ...(apiKey !== undefined ? { apiKey } : {}),
+            ...(headers ? { headers } : {}),
+            sourceLabel,
             ...(discoveredModel ? { discovered: discoveredModel } : {}),
             artifacts: this.options.artifacts,
             signal: controller.signal,
@@ -508,8 +526,8 @@ export class ThreadManager {
       this.consumers.add(promise);
       return;
     }
-    if (thread.provider_source !== "magpie" && isKnownImageModelId(thread.model)) {
-      throw new Error("当前生图模型仅支持经由 Magpie 直连生图，请切换为 Magpie 渠道或选择文本对话模型");
+    if (thread.provider_source !== "magpie" && thread.provider_source !== "custom" && isKnownImageModelId(thread.model)) {
+      throw new Error("当前生图模型不支持原生直连，请切换为文本对话模型（由对话 Agent 自动调用生图工具）或切换至 Magpie / 自定义供应商渠道");
     }
     this.options.onPhase?.({ thread_id: thread.id, phase: "starting" });
     const adapter = this.adapter(thread.engine);
@@ -552,6 +570,7 @@ export class ThreadManager {
       active.pendingModeReminder = undefined;
     }
     active.lastActivityAt = Date.now();
+    active.lastUserImages = payload.images?.length ? payload.images : undefined;
     const attachmentBlock = formatAttachmentsForPrompt(payload.attachments, this.options.artifacts);
     const receipt = await adapter.sendTurn(active.handle, {
       text: attachmentBlock ? `${attachmentBlock}\n\n${promptText}` : promptText,
@@ -856,6 +875,7 @@ export class ThreadManager {
       environment: this.options.config.environment,
       ...(this.options.providers ? { providers: this.options.providers } : {}),
       ...(mcp ? { mcp } : {}),
+      ...(this.options.getImageTools?.(thread.worker_id) ? { imageTools: this.options.getImageTools(thread.worker_id)! } : {}),
       ...(fusionConfig ? { fusionConfig } : {}),
       ...(this.options.getDiscovery?.()?.magpie.models.find((model) => model.id === (fusionConfig?.lead.model ?? thread.model)) ? { discoveredModel: this.options.getDiscovery?.()?.magpie.models.find((model) => model.id === (fusionConfig?.lead.model ?? thread.model))! } : {}),
       ...(fusionConfig && this.options.onSidekickRun ? { onSidekickRun: (input) => this.options.onSidekickRun!(thread.id, input) } : {}),
@@ -864,6 +884,45 @@ export class ThreadManager {
   }
 
   findByWorkerId(workerId: string): ThreadRecord | undefined { return this.byWorkerId(workerId); }
+
+  attachGeneratedImages(workerId: string, images: ImageAttachment[]): void {
+    const thread = this.byWorkerId(workerId);
+    if (!thread) return;
+    const active = this.active.get(thread.id);
+    if (!active) return;
+    for (const image of images) {
+      if (!active.images.some((item) => item.uri === image.uri)) active.images.push(image);
+    }
+  }
+
+  setWorkerPhase(workerId: string, phase: "generating_image" | "thinking"): void {
+    const thread = this.byWorkerId(workerId);
+    if (!thread) return;
+    this.options.onPhase?.({ thread_id: thread.id, phase });
+  }
+
+  recentImagesForWorker(workerId: string): ResolvedImageAttachment[] {
+    const thread = this.byWorkerId(workerId);
+    if (!thread) return [];
+    const active = this.active.get(thread.id);
+    if (active?.lastUserImages?.length) return active.lastUserImages;
+    const items = this.options.db.listThreadItems(thread.id);
+    for (let i = items.length - 1; i >= 0; i--) {
+      const row = items[i];
+      if (!row || (row.kind !== "user" && row.kind !== "assistant")) continue;
+      const raw = Array.isArray(row.data.images) ? row.data.images as ImageAttachment[] : [];
+      if (raw.length === 0) continue;
+      const resolved: ResolvedImageAttachment[] = [];
+      for (const img of raw) {
+        if (!img?.uri) continue;
+        try {
+          resolved.push({ ...img, local_path: this.options.artifacts.pathFor(img.uri) });
+        } catch { /* ignore missing artifact */ }
+      }
+      if (resolved.length > 0) return resolved;
+    }
+    return [];
+  }
 
   private defaultEngine(): EngineName {
     const first = Object.values(this.options.config.pipeline.roles)[0]?.engine;

@@ -105,8 +105,8 @@ export function ApprovalCard({ item, threadId, thread }: { item: ThreadItemRecor
 
   return (
     <div ref={pending ? cardRef : undefined} id={`approval-${id}`} className={`min-w-0 max-w-full rounded-xl border bg-[var(--panel)] surface-card overflow-hidden text-ui ${pending ? "border-[var(--warn)]/30" : approvalState === "APPROVED" ? "border-[var(--ok)]/25" : approvalState === "DENIED" ? "border-[var(--err)]/25" : "border-[var(--border)]"}`}>
-      <div className={`flex items-center justify-between gap-2 px-4 py-2.5 border-b border-[var(--border)] ${pending ? "bg-[var(--warn-soft)]/50" : approvalState === "APPROVED" ? "bg-[var(--ok-soft)]/50" : approvalState === "DENIED" ? "bg-[var(--err-soft)]/50" : ""}`}>
-        <span className="flex min-w-0 items-center gap-1.5 font-medium text-[var(--text)]">
+      <div className={`flex items-center justify-between gap-2 px-4 py-3 border-b border-[var(--border)] ${pending ? "bg-[var(--warn-soft)]/50" : approvalState === "APPROVED" ? "bg-[var(--ok-soft)]/50" : approvalState === "DENIED" ? "bg-[var(--err-soft)]/50" : ""}`}>
+        <span className="flex min-w-0 items-center gap-2 font-medium text-[var(--text)]">
           <TomiaMascot name={pending ? "waiting" : approvalState === "APPROVED" ? "shield" : "alert"} size={30} />
           <span className="truncate">请求执行操作确认</span>
         </span>
@@ -129,13 +129,13 @@ export function ApprovalCard({ item, threadId, thread }: { item: ThreadItemRecor
       )}
 
       {pending && (
-        <div className="space-y-2.5">
+        <div className="space-y-3">
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
               disabled={submitting}
               onClick={() => void runAction(() => store.decideApproval(id, true))}
-              className="flex h-8 items-center gap-1.5 rounded-lg bg-[var(--brand)] px-3 font-medium text-[var(--on-solid)] transition-[transform,opacity,background-color] duration-120 hover:opacity-95 active:scale-[0.97] disabled:opacity-50 cursor-pointer"
+              className="flex h-8 items-center gap-2 rounded-lg bg-[var(--brand)] px-3 font-medium text-[var(--on-solid)] transition-[transform,opacity,background-color] duration-120 hover:opacity-95 active:scale-[0.97] disabled:opacity-50 cursor-pointer"
             >
               <span>允许</span>
               <span className="font-mono text-2xs tabular-nums opacity-70">{MOD_KEY}↵</span>
@@ -165,7 +165,7 @@ export function ApprovalCard({ item, threadId, thread }: { item: ThreadItemRecor
               type="button"
               disabled={submitting}
               onClick={() => void runAction(() => store.decideApproval(id, false))}
-              className="flex h-8 items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--panel)] px-3 font-medium text-[var(--err)] transition-colors hover:bg-[var(--err-soft)] disabled:opacity-50 cursor-pointer"
+              className="flex h-8 items-center gap-2 rounded-lg border border-[var(--border-strong)] bg-[var(--panel)] px-3 font-medium text-[var(--err)] transition-colors hover:bg-[var(--err-soft)] disabled:opacity-50 cursor-pointer"
             >
               <span>拒绝</span>
               <span className="font-mono text-2xs tabular-nums opacity-70">{MOD_KEY}⌫</span>
@@ -192,10 +192,10 @@ export function ApprovalCard({ item, threadId, thread }: { item: ThreadItemRecor
                 onChange={(event) => setPattern(event.target.value)}
                 onKeyDown={(event) => { if (event.key === "Enter" && !event.nativeEvent.isComposing) { event.preventDefault(); saveRuleAndAllow(); } }}
                 aria-label="审批规则匹配模式"
-                className="h-8 w-full rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] px-2.5 font-mono text-xs text-[var(--text)] focus:border-[var(--border-strong)] focus:outline-none"
+                className="h-8 w-full rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] px-3 font-mono text-xs text-[var(--text)] focus:border-[var(--border-strong)] focus:outline-none"
               />
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="inline-flex rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] p-0.5">
+                <div className="inline-flex rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] p-1">
                   {(["project", "global"] as const).map((nextScope) => (
                     <button
                       key={nextScope}
@@ -230,7 +230,7 @@ export function ApprovalCard({ item, threadId, thread }: { item: ThreadItemRecor
                 onKeyDown={(event) => { if (event.key === "Enter" && !event.nativeEvent.isComposing) { event.preventDefault(); denyWithReason(); } }}
                 placeholder="说明拒绝原因，帮助智能体调整方案"
                 aria-label="拒绝理由"
-                className="h-8 min-w-56 flex-1 rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] px-2.5 text-xs text-[var(--text)] placeholder:text-[var(--muted)] focus:border-[var(--border-strong)] focus:outline-none"
+                className="h-8 min-w-56 flex-1 rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] px-3 text-xs text-[var(--text)] placeholder:text-[var(--muted)] focus:border-[var(--border-strong)] focus:outline-none"
               />
               <button
                 type="button"

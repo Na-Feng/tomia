@@ -54,16 +54,16 @@ export function FusionDelegateCard({ item }: { item: ThreadItemRecord }) {
         className="flex min-h-9 w-full items-center gap-2 px-3 py-2 text-left text-xs transition-colors hover:bg-[var(--hover)]/60 cursor-pointer"
       >
         {statusIcon}
-        <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-[var(--panel-alt)] px-1.5 py-0.5 font-medium text-[var(--text)] ring-1 ring-[var(--border)]">
+        <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-[var(--panel-alt)] px-2 py-1 font-medium text-[var(--text)] ring-1 ring-[var(--border)]">
           <IconFusion size={12} className="text-[var(--accent)]" />
           <span>副手 · {MODE_LABELS[mode] ?? mode}</span>
         </span>
         <span className="min-w-0 flex-1 truncate text-[var(--text-secondary)]">
           {running && runningStep ? `${runningStep.summary}` : brief.replace(/\s+/g, " ").trim()}
         </span>
-        <span className="hidden sm:inline-flex shrink-0 items-center gap-1.5 font-mono text-2xs tabular-nums text-[var(--muted)]">
+        <span className="hidden sm:inline-flex shrink-0 items-center gap-2 font-mono text-2xs tabular-nums text-[var(--muted)]">
           <span className="max-w-28 truncate">{model}</span>
-          {reused && <span className="rounded-md px-1 py-0.5 bg-[var(--panel-alt)] text-[var(--ok)]">缓存复用</span>}
+          {reused && <span className="rounded-md px-1 py-1 bg-[var(--panel-alt)] text-[var(--ok)]">缓存复用</span>}
           {changedFiles.length > 0 && <span>{changedFiles.length} 文件</span>}
           {durationMs !== undefined && <span>{formatSmartDuration(durationMs)}</span>}
         </span>
@@ -71,18 +71,18 @@ export function FusionDelegateCard({ item }: { item: ThreadItemRecord }) {
       </button>
 
       <Collapse open={open}>
-        <div className="space-y-2.5 border-t border-[var(--border)] px-3 py-2.5 text-xs">
+        <div className="space-y-3 border-t border-[var(--border)] px-3 py-3 text-xs">
           <div>
             <div className="mb-1 text-xs font-medium text-[var(--muted)]">委派简报</div>
-            <div className="whitespace-pre-wrap break-words rounded-lg bg-[var(--panel-alt)]/70 px-2.5 py-1.5 text-[var(--text-secondary)]">{brief}</div>
+            <div className="whitespace-pre-wrap break-words rounded-lg bg-[var(--panel-alt)]/70 px-3 py-2 text-[var(--text-secondary)]">{brief}</div>
           </div>
 
           {steps.length > 0 && (
             <div>
               <div className="mb-1 text-xs font-medium text-[var(--muted)]">执行步骤（{steps.length}）</div>
-              <div className="max-h-40 space-y-1 overflow-y-auto border-l-2 border-[var(--border)] pl-2.5">
+              <div className="max-h-40 space-y-1 overflow-y-auto border-l-2 border-[var(--border)] pl-3">
                 {steps.map((step) => (
-                  <div key={step.key} className="flex items-center gap-1.5 font-mono text-2xs text-[var(--muted)]">
+                  <div key={step.key} className="flex items-center gap-2 font-mono text-2xs text-[var(--muted)]">
                     {step.status === "running"
                       ? <IconSpinner size={12} className="shrink-0 animate-spin text-[var(--accent)]" />
                       : step.status === "interrupted"
@@ -99,19 +99,19 @@ export function FusionDelegateCard({ item }: { item: ThreadItemRecord }) {
           {summary && (
             <div>
               <div className="mb-1 text-xs font-medium text-[var(--muted)]">副手回执</div>
-              <div className="max-h-48 overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-[var(--border)] bg-[var(--panel-alt)]/50 px-2.5 py-1.5 text-[var(--text-secondary)]">{summary}</div>
+              <div className="max-h-48 overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-[var(--border)] bg-[var(--panel-alt)]/50 px-3 py-2 text-[var(--text-secondary)]">{summary}</div>
             </div>
           )}
 
           {errorText && (
-            <div className="rounded-lg border border-[var(--err)]/30 bg-[var(--err-soft)] px-2.5 py-1.5 text-[var(--err)]">{errorText}</div>
+            <div className="rounded-lg border border-[var(--err)]/30 bg-[var(--err-soft)] px-3 py-2 text-[var(--err)]">{errorText}</div>
           )}
 
           {(changedFiles.length > 0 || diffArtifactUri || usage) && (
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)]/70 pt-2 text-2xs text-[var(--muted)] font-mono tabular-nums">
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-2">
                 {changedFiles.slice(0, 6).map((file) => (
-                  <span key={`${file.status}:${file.path}`} className="inline-flex items-center gap-1 rounded-md bg-[var(--panel-alt)] px-1.5 py-0.5 text-[var(--text-secondary)]">
+                  <span key={`${file.status}:${file.path}`} className="inline-flex items-center gap-1 rounded-md bg-[var(--panel-alt)] px-2 py-1 text-[var(--text-secondary)]">
                     <IconFile size={12} />
                     <span>{file.status} {file.path}</span>
                   </span>

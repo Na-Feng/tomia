@@ -14,7 +14,9 @@ export const ASSISTANT_LIMITS = {
 export const ASSISTANT_PRESET_AVATARS = [
   "role-analyst", "role-executor", "role-reviewer", "role-deliverer",
   "state-thinking", "state-coding", "state-done", "state-alert", "state-loading", "state-sleep", "state-wave",
+  "state-idea", "state-love", "state-cheer", "state-focus",
   "scene-coffee", "scene-crown", "scene-explore", "scene-idea", "scene-warning", "scene-empty-box",
+  "scene-search", "scene-review", "scene-trace", "scene-archive",
 ] as const;
 
 export const assistantToneSchema = z.enum(["blue", "green", "amber", "rose", "violet", "slate"]);

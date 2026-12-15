@@ -32,7 +32,7 @@ function SwitchModelRetryButton({ thread, onError }: { thread: ThreadRecord; onE
         <IconRefresh size={12} />
         <span>换模型续跑</span>
       </button>
-      <Popover open={open} onClose={() => setOpen(false)} anchorRef={anchorRef} side="top" className="w-112 max-w-[calc(100vw-32px)] p-3">
+      <Popover open={open} onClose={() => setOpen(false)} anchorRef={anchorRef} side="top" className="w-112 max-w-[calc(100vw-32px)] p-3 flex flex-col overflow-hidden">
         {open ? (
           <Suspense fallback={null}>
             <ModelSelector
@@ -93,14 +93,14 @@ export function NoticeRow({
           type="button"
           aria-expanded={expandedNotice}
           onClick={onToggleExpanded}
-          className="flex min-h-6 w-full items-center gap-1.5 text-left text-xs font-medium text-[var(--text-secondary)] transition-colors hover:text-[var(--text)] cursor-pointer"
+          className="flex min-h-6 w-full items-center gap-2 text-left text-xs font-medium text-[var(--text-secondary)] transition-colors hover:text-[var(--text)] cursor-pointer"
         >
           <IconRefresh size={12} className="shrink-0" />
           <span className="min-w-0 flex-1 truncate">{head}</span>
           <span className="shrink-0 text-2xs font-mono tabular-nums text-[var(--muted)]">{expandedNotice ? "收起" : "详情"}</span>
         </button>
         {expandedNotice ? (
-          <div className="mt-1.5 whitespace-pre-wrap break-words border-t border-[var(--border)] pt-1.5 font-mono text-2xs text-[var(--muted)]">
+          <div className="mt-2 whitespace-pre-wrap break-words border-t border-[var(--border)] pt-2 font-mono text-2xs text-[var(--muted)]">
             {detail || String(item.data.message ?? "")}
             {artifactUri ? `\n完整 transcript：${artifactUri}` : ""}
           </div>
@@ -144,7 +144,7 @@ export function NoticeRow({
     return (
       <div className="min-w-0 max-w-full break-words px-1 py-1 text-ui whitespace-pre-wrap text-[var(--err)]">
         <div className="flex items-start gap-2">
-          <TomiaMascot name="alert" size={18} className="mt-0.5" />
+          <TomiaMascot name="alert" size={18} className="mt-1" />
           <div className="min-w-0 flex-1">{noticeBody}</div>
         </div>
       </div>

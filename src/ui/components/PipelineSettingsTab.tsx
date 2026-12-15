@@ -113,7 +113,7 @@ function effortBadge(effort: string) {
   return (
     <span
       style={{ color: tone.color, backgroundColor: tone.soft, boxShadow: `inset 0 0 0 1px ${tone.border}` }}
-      className="inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-2xs font-mono font-medium"
+      className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-2xs font-mono font-medium"
     >
       <span style={{ backgroundColor: tone.accent }} className="h-1.5 w-1.5 rounded-full" />
       <span>{formatEffortLabel(effort)}</span>
@@ -290,20 +290,20 @@ export function PipelineSettingsTab({ registerGuard }: { registerGuard?: (handle
         title="流水线"
         description="配置流水线角色模型、阶段门禁流转与运行预算。"
         action={(
-          <div className="flex h-8 items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--panel)] px-2.5 text-xs surface-card">
+          <div className="flex h-8 items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--panel)] px-3 text-xs surface-card">
             <span className="max-w-36 truncate font-medium text-[var(--text)]">{draft.name}</span>
-            <span className={`rounded-full px-1.5 py-0.5 text-xs ${initialized ? "bg-[var(--ok-soft)] text-[var(--ok)]" : "bg-[var(--warn-soft)] text-[var(--warn)]"}`}>{initialized ? "已初始化" : "未初始化"}</span>
+            <span className={`rounded-full px-2 py-1 text-xs ${initialized ? "bg-[var(--ok-soft)] text-[var(--ok)]" : "bg-[var(--warn-soft)] text-[var(--warn)]"}`}>{initialized ? "已初始化" : "未初始化"}</span>
           </div>
         )}
       />
       <div className="space-y-5">
         {state.pipelineConfig && !state.pipelineConfig.initialized && (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--warn)]/35 bg-[var(--warn-soft)] px-3 py-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--warn)]/35 bg-[var(--warn-soft)] px-3 py-3">
             <div className="min-w-0">
               <div className="text-ui font-medium text-[var(--warn)]">项目尚未初始化流水线配置</div>
-              <div className="mt-0.5 text-xs text-[var(--warn)]">初始化后将写入默认 pipeline、policy 与环境文件</div>
+              <div className="mt-1 text-xs text-[var(--warn)]">初始化后将写入默认 pipeline、policy 与环境文件</div>
             </div>
-            <button type="button" disabled={initializing} onClick={() => void initialize()} className="flex h-8 items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3 text-xs font-medium text-[var(--on-solid)] transition-[transform,opacity,background-color] duration-120 active:scale-[0.97] cursor-pointer disabled:opacity-45">
+            <button type="button" disabled={initializing} onClick={() => void initialize()} className="flex h-8 items-center gap-2 rounded-lg bg-[var(--accent)] px-3 text-xs font-medium text-[var(--on-solid)] transition-[transform,opacity,background-color] duration-120 active:scale-[0.97] cursor-pointer disabled:opacity-45">
               {initializing ? <IconSpinner size={14} className="animate-spin" /> : <IconCheck size={14} />}
               <span>一键初始化默认配置</span>
             </button>
@@ -326,13 +326,13 @@ export function PipelineSettingsTab({ registerGuard }: { registerGuard?: (handle
                   <button
                     type="button"
                     onClick={() => focusStage(stage.id, index)}
-                    className={`min-w-24 rounded-xl border px-2.5 py-2 text-left transition-colors cursor-pointer ${focusedStageId === stage.id ? "border-[var(--border-strong)] bg-[var(--hover)]" : "border-[var(--border)] bg-[var(--panel-alt)] hover:bg-[var(--hover)]"}`}
+                    className={`min-w-24 rounded-xl border px-3 py-2 text-left transition-colors cursor-pointer ${focusedStageId === stage.id ? "border-[var(--border-strong)] bg-[var(--hover)]" : "border-[var(--border)] bg-[var(--panel-alt)] hover:bg-[var(--hover)]"}`}
                   >
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-2">
                       <span className="text-xs font-medium text-[var(--text)]">{stageName(stage.id)}</span>
                       {stage.max_bounces > 0 && <span className="font-mono text-2xs tabular-nums text-[var(--muted)]">≤{stage.max_bounces}次</span>}
                     </div>
-                    <div className="mt-0.5 flex items-center gap-1 text-xs text-[var(--muted)]">
+                    <div className="mt-1 flex items-center gap-1 text-xs text-[var(--muted)]">
                       <span className="truncate">{subInfo}</span>
                       {backTarget && <span className="rounded-md bg-[var(--warn-soft)] px-1 font-mono text-[var(--warn)]">↺ {stageName(backTarget)}</span>}
                     </div>
@@ -364,7 +364,7 @@ export function PipelineSettingsTab({ registerGuard }: { registerGuard?: (handle
           </div>
           {!draft.roles.planner && (
             <div className="px-4 py-3">
-              <button type="button" onClick={() => patchRole("planner", defaultPlannerSpec(draft.roles.coder ?? Object.values(draft.roles)[0]))} className="flex h-8 items-center gap-1.5 rounded-lg border border-[var(--border)] px-3 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] cursor-pointer">
+              <button type="button" onClick={() => patchRole("planner", defaultPlannerSpec(draft.roles.coder ?? Object.values(draft.roles)[0]))} className="flex h-8 items-center gap-2 rounded-lg border border-[var(--border)] px-3 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] cursor-pointer">
                 <IconAdd size={14} /><span>添加规划角色 (planner)</span>
               </button>
             </div>
@@ -382,21 +382,21 @@ export function PipelineSettingsTab({ registerGuard }: { registerGuard?: (handle
                       <span className={`flex h-5 w-5 items-center justify-center rounded-full font-mono text-2xs tabular-nums ${focused ? "bg-[var(--accent)] text-[var(--on-solid)]" : "bg-[var(--panel-alt)] text-[var(--muted)] ring-1 ring-[var(--border)]"}`}>{stageIndex + 1}</span>
                       <span className="text-ui font-medium text-[var(--text)]">{stageName(stage.id)}</span>
                       <span className="font-mono text-xs text-[var(--muted)]">{stage.id}</span>
-                      <span className="rounded-full bg-[var(--panel-alt)] px-2 py-0.5 text-xs text-[var(--muted)] ring-1 ring-[var(--border)]">{STAGE_TYPE_LABELS[stage.type]}</span>
-                      {stage.role && <span className="rounded-full bg-[var(--panel-alt)] px-2 py-0.5 text-xs text-[var(--muted)] ring-1 ring-[var(--border)]">{roleName(stage.role)}</span>}
+                      <span className="rounded-full bg-[var(--panel-alt)] px-2 py-1 text-xs text-[var(--muted)] ring-1 ring-[var(--border)]">{STAGE_TYPE_LABELS[stage.type]}</span>
+                      {stage.role && <span className="rounded-full bg-[var(--panel-alt)] px-2 py-1 text-xs text-[var(--muted)] ring-1 ring-[var(--border)]">{roleName(stage.role)}</span>}
                     </div>
                     <label className="flex items-center gap-2 text-xs text-[var(--muted)]">
                       <span>最大回环</span>
                       <NumberStepper value={stage.max_bounces} min={0} max={20} unit="次" ariaLabel={`${stageName(stage.id)}最大回环`} onChange={(value) => patchStage(stageIndex, { max_bounces: value })} />
                     </label>
                   </div>
-                  <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
                     {Object.entries(stage.on).map(([event, target]) => {
                       const targetIndex = stageIndexById.get(target);
                       const backward = targetIndex !== undefined && targetIndex < stageIndex;
                       const targetLabel = targetIndex !== undefined ? stageName(target) : TRANSITION_LABELS[target] ?? target;
                       return (
-                        <span key={event} className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs ring-1 ${backward ? "bg-[var(--warn-soft)] text-[var(--warn)] ring-[var(--warn)]/25" : "bg-[var(--panel-alt)] text-[var(--muted)] ring-[var(--border)]"}`}>
+                        <span key={event} className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs ring-1 ${backward ? "bg-[var(--warn-soft)] text-[var(--warn)] ring-[var(--warn)]/25" : "bg-[var(--panel-alt)] text-[var(--muted)] ring-[var(--border)]"}`}>
                           <span>{TRANSITION_LABELS[event] ?? event}</span>
                           <span>{backward ? "↺" : "→"}</span>
                           <span>{targetLabel}</span>
@@ -457,21 +457,21 @@ function PipelineRoleRow({ id, role, discovery, modelOpen, advancedOpen, onToggl
     <section className="px-4 py-3">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="text-ui font-medium text-[var(--text)]">{roleName(id)}</span>
             {roleName(id) !== id && <span className="font-mono text-2xs text-[var(--muted)]">{id}</span>}
-            <span className="rounded-full bg-[var(--panel-alt)] px-1.5 py-0.5 text-xs text-[var(--muted)] ring-1 ring-[var(--border)]">{role.access === "write" ? "读写" : "只读"}</span>
-            <span className="rounded-full bg-[var(--panel-alt)] px-1.5 py-0.5 text-xs text-[var(--muted)] ring-1 ring-[var(--border)]">{role.session === "persistent" ? "持久" : "按任务"}</span>
+            <span className="rounded-full bg-[var(--panel-alt)] px-2 py-1 text-xs text-[var(--muted)] ring-1 ring-[var(--border)]">{role.access === "write" ? "读写" : "只读"}</span>
+            <span className="rounded-full bg-[var(--panel-alt)] px-2 py-1 text-xs text-[var(--muted)] ring-1 ring-[var(--border)]">{role.session === "persistent" ? "持久" : "按任务"}</span>
             <Tooltip content={SANDBOX_META[role.sandbox]}>
-              <span className="rounded-full bg-[var(--panel-alt)] px-1.5 py-0.5 font-mono text-2xs text-[var(--muted)] ring-1 ring-[var(--border)]">{role.sandbox}</span>
+              <span className="rounded-full bg-[var(--panel-alt)] px-2 py-1 font-mono text-2xs text-[var(--muted)] ring-1 ring-[var(--border)]">{role.sandbox}</span>
             </Tooltip>
-            {role.system_prompt?.trim() && <span className="rounded-full bg-[var(--panel-alt)] px-1.5 py-0.5 text-xs text-[var(--accent)] ring-1 ring-[var(--accent)]/20">提示词</span>}
+            {role.system_prompt?.trim() && <span className="rounded-full bg-[var(--panel-alt)] px-2 py-1 text-xs text-[var(--accent)] ring-1 ring-[var(--accent)]/20">提示词</span>}
           </div>
-          <div className="mt-0.5 truncate text-xs text-[var(--muted)]">{meta?.desc ?? "自定义流水线角色"}</div>
+          <div className="mt-1 truncate text-xs text-[var(--muted)]">{meta?.desc ?? "自定义流水线角色"}</div>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
           <Tooltip content={display.tooltip}>
-            <button type="button" onClick={onToggleModel} className="flex h-8 min-w-0 items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] px-2 text-left text-ui transition-colors hover:bg-[var(--hover)] cursor-pointer">
+            <button type="button" onClick={onToggleModel} className="flex h-8 min-w-0 items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] px-2 text-left text-ui transition-colors hover:bg-[var(--hover)] cursor-pointer">
               {BrandIcon && <BrandIcon size={14} className="shrink-0 text-[var(--muted)]" />}
               <span className="max-w-36 truncate font-medium text-[var(--text)]">{display.modelLabel}</span>
               <span className="hidden max-w-28 truncate font-mono text-2xs text-[var(--muted)] md:inline">{display.sourceLabel}</span>
@@ -479,7 +479,7 @@ function PipelineRoleRow({ id, role, discovery, modelOpen, advancedOpen, onToggl
               <IconChevronDown size={12} className={`shrink-0 text-[var(--muted)] transition-transform ${modelOpen ? "rotate-180" : ""}`} />
             </button>
           </Tooltip>
-          <button type="button" onClick={onToggleAdvanced} className={`flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors cursor-pointer ${advancedOpen ? "border-[var(--border-strong)] bg-[var(--hover)] text-[var(--text)]" : "border-[var(--border)] text-[var(--text-secondary)] hover:bg-[var(--hover)]"}`}>
+          <button type="button" onClick={onToggleAdvanced} className={`flex h-8 items-center gap-2 rounded-lg border px-3 text-xs font-medium transition-colors cursor-pointer ${advancedOpen ? "border-[var(--border-strong)] bg-[var(--hover)] text-[var(--text)]" : "border-[var(--border)] text-[var(--text-secondary)] hover:bg-[var(--hover)]"}`}>
             <IconSettings size={12} />
             <span>高级</span>
           </button>
@@ -537,7 +537,7 @@ function PipelineRoleRow({ id, role, discovery, modelOpen, advancedOpen, onToggl
               } else {
                 patchRole({ system_prompt: value });
               }
-            }} className="mt-1 w-full resize-y rounded-lg border border-[var(--border)] bg-[var(--panel)] px-2.5 py-2 text-xs text-[var(--text)] placeholder:text-[var(--muted)] focus:border-[var(--border-strong)] focus:outline-none" />
+            }} className="mt-1 w-full resize-y rounded-lg border border-[var(--border)] bg-[var(--panel)] px-3 py-2 text-xs text-[var(--text)] placeholder:text-[var(--muted)] focus:border-[var(--border-strong)] focus:outline-none" />
           </div>
         </div>
       </Collapse>
@@ -559,13 +559,13 @@ function GateChecks({ stage, stageIndex, onPatchCheck, onRemoveCheck, onAddCheck
     <div className="mt-3 space-y-3 rounded-xl border border-[var(--border)] bg-[var(--panel-alt)] p-3">
       {builtins.length > 0 && (
         <div>
-          <div className="mb-1.5 text-xs font-medium text-[var(--muted)]">内置安全门禁</div>
-          <div className="flex flex-wrap gap-1.5">
+          <div className="mb-2 text-xs font-medium text-[var(--muted)]">内置安全门禁</div>
+          <div className="flex flex-wrap gap-2">
             {builtins.map(({ check, checkIndex }) => {
               const meta = check.builtin ? BUILTIN_CHECK_META[check.builtin] : undefined;
               return (
                 <Tooltip key={`${check.id}-${checkIndex}`} content={meta?.desc}>
-                  <span className="inline-flex h-7 items-center gap-1.5 rounded-full bg-[var(--ok-soft)] px-2.5 text-xs text-[var(--ok)] ring-1 ring-[var(--ok)]/20">
+                  <span className="inline-flex h-7 items-center gap-2 rounded-full bg-[var(--ok-soft)] px-3 text-xs text-[var(--ok)] ring-1 ring-[var(--ok)]/20">
                     <IconShieldCheck size={12} />
                     <span>{meta?.label ?? check.builtin}</span>
                   </span>

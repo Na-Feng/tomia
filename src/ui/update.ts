@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { rpc } from "./api.js";
+import { getDesktopBridge, type DesktopUpdateProgress, type DesktopUpdateState } from "./desktop.js";
 
 export interface UpdateCheckInfo {
   current_version: string;
@@ -13,10 +14,32 @@ export interface UpdateCheckInfo {
   error?: string;
 }
 
+export type UpdatePhase = "idle" | "checking" | "available" | "up-to-date" | "downloading" | "downloaded" | "error";
+
 export interface UpdateState {
   checking: boolean;
   info: UpdateCheckInfo | null;
+  desktop: DesktopUpdateState | null;
   dismissedVersion: string | null;
+  modalOpen: boolean;
+}
+
+export interface UpdateView {
+  phase: UpdatePhase;
+  currentVersion: string;
+  latestVersion?: string;
+  releaseName?: string;
+  releaseNotes?: string;
+  publishedAt?: string;
+  releaseUrl: string;
+  checkedAt?: string;
+  progress?: DesktopUpdateProgress;
+  error?: string;
+  errorSource?: "desktop" | "rpc";
+  canAutoUpdate: boolean;
+  isDesktop: boolean;
+  isDesktopDev: boolean;
+  dismissed: boolean;
 }
 
 export const TOMIA_REPO_URL = "https://github.com/Na-Feng/tomia";
@@ -29,8 +52,15 @@ function readDismissed(): string | null {
   try { return localStorage.getItem(DISMISS_KEY); } catch { return null; }
 }
 
-let state: UpdateState = { checking: false, info: null, dismissedVersion: readDismissed() };
+let state: UpdateState = {
+  checking: false,
+  info: null,
+  desktop: null,
+  dismissedVersion: readDismissed(),
+  modalOpen: false,
+};
 let autoChecked = false;
+let desktopBridgeBound = false;
 const listeners = new Set<() => void>();
 
 function setState(patch: Partial<UpdateState>): void {
@@ -51,11 +81,108 @@ export function useUpdateState(): UpdateState {
   return useSyncExternalStore(subscribeUpdateState, getUpdateState, getUpdateState);
 }
 
-export function visibleUpdateInfo(current: UpdateState): UpdateCheckInfo | null {
+export function initDesktopUpdateBridge(): () => void {
+  const bridge = getDesktopBridge();
+  if (!bridge || desktopBridgeBound) return () => undefined;
+  desktopBridgeBound = true;
+  const unsubState = bridge.onUpdateState?.((next) => {
+    if (isDesktopUpdateState(next)) setState({ desktop: next });
+  });
+  const unsubOpen = bridge.onOpenUpdateModal?.(() => {
+    setState({ modalOpen: true });
+    void checkForUpdates(true, { skipDesktop: true });
+  });
+  void bridge.getUpdateState?.().then((initial) => {
+    if (isDesktopUpdateState(initial)) setState({ desktop: initial });
+  }).catch(() => undefined);
+  return () => {
+    desktopBridgeBound = false;
+    unsubState?.();
+    unsubOpen?.();
+  };
+}
+
+export function openUpdateModal(triggerCheck = false): void {
+  setState({ modalOpen: true });
+  if (triggerCheck) void checkForUpdates(true);
+}
+
+export function closeUpdateModal(): void {
+  setState({ modalOpen: false });
+}
+
+export function visibleUpdateInfo(current: Pick<UpdateState, "checking" | "info" | "dismissedVersion">): UpdateCheckInfo | null {
   const info = current.info;
   if (!info?.update_available || !info.latest_version) return null;
   if (current.dismissedVersion === info.latest_version) return null;
   return info;
+}
+
+export function deriveUpdateView(
+  current: Pick<UpdateState, "checking" | "info" | "desktop" | "dismissedVersion">,
+  options: { fallbackVersion?: string; hasDesktopBridge?: boolean } = {},
+): UpdateView {
+  const desktop = current.desktop;
+  const info = current.info;
+  const isDesktop = Boolean(options.hasDesktopBridge) || desktop !== null;
+  const canAutoUpdate = desktop?.isPackaged === true;
+  const isDesktopDev = isDesktop && !canAutoUpdate;
+  const currentVersion = desktop?.currentVersion || info?.current_version || options.fallbackVersion || "0.0.1";
+  const latestVersion = desktop?.latestVersion || info?.latest_version;
+  const releaseName = info?.release_name || desktop?.releaseName;
+  const releaseNotes = info?.release_notes || desktop?.releaseNotes;
+  const publishedAt = info?.published_at || desktop?.releaseDate;
+  const releaseUrl = info?.release_url || desktop?.releasesUrl || TOMIA_RELEASES_URL;
+  const checkedAt = desktop?.checkedAt || info?.checked_at;
+  const dismissed = Boolean(latestVersion && current.dismissedVersion === latestVersion);
+
+  let phase: UpdatePhase = "idle";
+  let error: string | undefined;
+  let errorSource: "desktop" | "rpc" | undefined;
+
+  if (desktop?.phase === "downloaded") {
+    phase = "downloaded";
+  } else if (desktop?.phase === "downloading") {
+    phase = "downloading";
+  } else if (current.checking || desktop?.phase === "checking") {
+    phase = "checking";
+  } else if (desktop?.phase === "error") {
+    phase = "error";
+    error = desktop.error ?? "应用内更新失败";
+    errorSource = "desktop";
+  } else if (desktop?.phase === "available" || info?.update_available) {
+    phase = "available";
+  } else if (info?.error) {
+    phase = "error";
+    error = info.error;
+    errorSource = "rpc";
+  } else if (desktop?.phase === "up-to-date" || info !== null) {
+    phase = "up-to-date";
+  }
+
+  return {
+    phase,
+    currentVersion,
+    ...(latestVersion ? { latestVersion } : {}),
+    ...(releaseName ? { releaseName } : {}),
+    ...(releaseNotes ? { releaseNotes } : {}),
+    ...(publishedAt ? { publishedAt } : {}),
+    releaseUrl,
+    ...(checkedAt ? { checkedAt } : {}),
+    ...(desktop?.progress ? { progress: desktop.progress } : {}),
+    ...(error ? { error, errorSource } : {}),
+    canAutoUpdate,
+    isDesktop,
+    isDesktopDev,
+    dismissed,
+  };
+}
+
+export function shouldShowUpdateBanner(view: UpdateView): boolean {
+  if (view.phase === "downloading" || view.phase === "downloaded") return true;
+  if (view.phase === "available") return !view.dismissed;
+  if (view.phase === "error" && view.errorSource === "desktop" && Boolean(view.latestVersion)) return !view.dismissed;
+  return false;
 }
 
 export function dismissUpdateVersion(version: string): void {
@@ -65,16 +192,30 @@ export function dismissUpdateVersion(version: string): void {
   setState({ dismissedVersion: version });
 }
 
-export async function checkForUpdates(force = false): Promise<UpdateCheckInfo | null> {
+export function clearDismissedUpdate(): void {
+  if (typeof localStorage !== "undefined") {
+    try { localStorage.removeItem(DISMISS_KEY); } catch { /* ignore */ }
+  }
+  setState({ dismissedVersion: null });
+}
+
+export async function checkForUpdates(force = false, options: { skipDesktop?: boolean } = {}): Promise<UpdateCheckInfo | null> {
   if (state.checking) return state.info;
   setState({ checking: true });
+  const bridge = getDesktopBridge();
+  const desktopTask = !options.skipDesktop && bridge?.checkForUpdates
+    ? bridge.checkForUpdates().then((res) => {
+      if (isDesktopUpdateState(res)) setState({ desktop: res });
+    }).catch(() => undefined)
+    : Promise.resolve();
   try {
-    const info = await rpc<UpdateCheckInfo>("update.check", { force });
+    const [info] = await Promise.all([rpc<UpdateCheckInfo>("update.check", { force }), desktopTask]);
     setState({ checking: false, info });
     return info;
   } catch (error) {
+    await desktopTask;
     const fallback: UpdateCheckInfo = {
-      current_version: state.info?.current_version ?? "0.1.0",
+      current_version: state.desktop?.currentVersion ?? state.info?.current_version ?? "0.0.1",
       update_available: false,
       release_url: TOMIA_RELEASES_URL,
       checked_at: new Date().toISOString(),
@@ -92,4 +233,63 @@ export async function checkForUpdatesAuto(): Promise<void> {
     const info = await rpc<UpdateCheckInfo>("update.check", { force: false });
     if (!info.error) setState({ info });
   } catch { /* silent background check */ }
+}
+
+export async function startDesktopDownload(): Promise<DesktopUpdateState | null> {
+  const bridge = getDesktopBridge();
+  if (!bridge?.downloadUpdate) return null;
+  const res = await bridge.downloadUpdate();
+  if (isDesktopUpdateState(res)) {
+    setState({ desktop: res });
+    return res;
+  }
+  return null;
+}
+
+export async function installDesktopUpdate(): Promise<boolean> {
+  const bridge = getDesktopBridge();
+  if (!bridge?.installUpdate) return false;
+  return Boolean(await bridge.installUpdate());
+}
+
+export function formatUpdateBytes(bytes: number): string {
+  const safe = Number.isFinite(bytes) && bytes > 0 ? bytes : 0;
+  if (safe < 1024) return `${Math.round(safe)} B`;
+  if (safe < 1024 * 1024) return `${(safe / 1024).toFixed(safe >= 100 * 1024 ? 0 : 1)} KB`;
+  if (safe < 1024 * 1024 * 1024) return `${(safe / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(safe / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
+export function formatUpdateSpeed(bytesPerSecond: number): string {
+  if (!Number.isFinite(bytesPerSecond) || bytesPerSecond <= 0) return "";
+  return `${formatUpdateBytes(bytesPerSecond)}/s`;
+}
+
+export function formatUpdateDate(iso?: string): string {
+  if (!iso) return "";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+export function formatCheckedAgo(iso?: string, now = Date.now()): string {
+  if (!iso) return "";
+  const ts = Date.parse(iso);
+  if (!Number.isFinite(ts)) return "";
+  const diffSec = Math.max(0, Math.floor((now - ts) / 1000));
+  if (diffSec < 60) return "刚刚";
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin} 分钟前`;
+  const diffHour = Math.floor(diffMin / 60);
+  if (diffHour < 24) return `${diffHour} 小时前`;
+  return formatUpdateDate(iso);
+}
+
+function isDesktopUpdateState(value: unknown): value is DesktopUpdateState {
+  if (!value || typeof value !== "object") return false;
+  const rec = value as Record<string, unknown>;
+  return typeof rec.phase === "string" && typeof rec.isPackaged === "boolean" && typeof rec.currentVersion === "string";
 }

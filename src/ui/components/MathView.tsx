@@ -26,5 +26,5 @@ export function MathBlock({ tex }: { tex: string }) {
 
 export function InlineMath({ tex }: { tex: string }) {
   const html = katex.renderToString(tex, { displayMode: false, throwOnError: false, strict: "ignore" });
-  return <span className="px-0.5" dangerouslySetInnerHTML={{ __html: html }} />;
+  return <span className="px-1" dangerouslySetInnerHTML={{ __html: html }} />;
 }

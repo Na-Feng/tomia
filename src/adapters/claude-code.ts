@@ -1,6 +1,6 @@
 import { query, type CanUseTool, type ElicitationResult, type HookInput, type Options, type Query, type SDKMessage, type SDKUserMessage, type SpawnedProcess } from "@anthropic-ai/claude-agent-sdk";
 import type { EngineAdapter, EngineEvent, SessionHandle, SessionSpec, TurnInput, TurnReceipt, Usage } from "../types.js";
-import { isReadOnlyToolName } from "../approvals.js";
+import { isNonMutatingImageTool, isReadOnlyToolName } from "../approvals.js";
 import { isForbiddenWorkspacePath } from "../workspace.js";
 import { ProcessGroups } from "../isolation.js";
 import { isWithinDirectory } from "../platform.js";
@@ -240,6 +240,7 @@ export class ClaudeCodeAdapter implements EngineAdapter {
     }
     if (state.spec.access === "read_only") {
       if (hook.tool_name === "AskUserQuestion") return {};
+      if (isNonMutatingImageTool(hook.tool_name, input)) return {};
       if ((hook.tool_name === "Bash" || hook.tool_name === "PowerShell") && state.spec.role === "collab:deliverer") return {};
       return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: { behavior: "deny", message: "Read-only mode prohibits mutating tools" } } };
     }

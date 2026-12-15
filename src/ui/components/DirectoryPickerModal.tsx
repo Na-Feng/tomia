@@ -15,7 +15,7 @@ interface PickerProps {
 export function DirectoryPickerModal({ open, ...props }: PickerProps & { open: boolean }) {
   const label = isRemoteDesktop() ? "选择远端工作目录" : "选择本地工作目录";
   return (
-    <Dialog open={open} onClose={props.onClose} label={label} size="md" className="flex" overlayClassName="bg-black/45 backdrop-blur-xs">
+    <Dialog open={open} onClose={props.onClose} label={label} size="md" className="flex" overlayClassName="bg-black/40">
       <DirectoryPicker {...props} />
     </Dialog>
   );
@@ -87,8 +87,8 @@ function DirectoryPicker({
 
   return (
       <div
-        style={{ boxShadow: "var(--shadow-popover)", height: "min(540px, 82vh)" }}
-        className="flex w-full flex-col overflow-hidden rounded-2xl border border-[var(--border-strong)] bg-[var(--panel)]"
+        style={{ height: "min(540px, 82vh)" }}
+        className="flex w-full flex-col overflow-hidden rounded-xl border border-[var(--border-strong)] bg-[var(--panel)]"
       >
         <div className="flex h-12 shrink-0 items-center justify-between border-b border-[var(--border)] px-5">
           <div className="text-base font-semibold">{remoteDesktop ? "选择远端工作目录" : "选择本地工作目录"}</div>
@@ -103,7 +103,7 @@ function DirectoryPicker({
         </div>
 
         <div className="border-b border-[var(--border)] px-5 py-4 space-y-3 text-ui">
-          <form onSubmit={(e) => { e.preventDefault(); void navigate(pathInput); }} className="flex gap-1.5">
+          <form onSubmit={(e) => { e.preventDefault(); void navigate(pathInput); }} className="flex gap-2">
             <input
               value={pathInput}
               onChange={(e) => setPathInput(e.target.value)}
@@ -122,7 +122,7 @@ function DirectoryPicker({
                 type="button"
                 disabled={picking}
                 onClick={() => void handleNativePick()}
-                className="flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-[var(--border)] px-3 font-medium transition-colors hover:bg-[var(--hover)] disabled:opacity-45 cursor-pointer"
+                className="flex h-8 shrink-0 items-center gap-2 rounded-lg border border-[var(--border)] px-3 font-medium transition-colors hover:bg-[var(--hover)] disabled:opacity-45 cursor-pointer"
               >
                 {picking ? <IconSpinner size={14} className="animate-spin" /> : null}
                 <span>{picking ? "等待选择…" : "系统选择器…"}</span>
@@ -131,7 +131,7 @@ function DirectoryPicker({
           </form>
 
           {recentWorkspaces.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs text-[var(--muted)]">最近使用</span>
               {recentWorkspaces.slice(0, 5).map((ws) => (
                 <button
@@ -156,7 +156,7 @@ function DirectoryPicker({
             <button
               type="button"
               onClick={() => { const next = !showHidden; setShowHidden(next); void navigate(listing?.current, next); }}
-              className="flex h-6 items-center gap-1 rounded-md px-1.5 text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
+              className="flex h-6 items-center gap-1 rounded-md px-2 text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
             >
               {showHidden ? <IconShow size={12} /> : <IconHide size={12} />}
               <span>{showHidden ? "已显隐藏项" : "隐藏点目录"}</span>
@@ -165,12 +165,12 @@ function DirectoryPicker({
           {error && <div className="text-xs text-[var(--err)]">{error}</div>}
         </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto p-2 text-ui space-y-0.5">
+        <div className="min-h-0 flex-1 overflow-y-auto p-2 text-ui space-y-1">
           {listing?.parent && (
             <button
               type="button"
               onClick={() => void navigate(listing.parent ?? undefined)}
-              className="flex h-8 w-full items-center gap-2 rounded-lg px-2.5 text-left text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
+              className="flex h-8 w-full items-center gap-2 rounded-lg px-3 text-left text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
             >
               <IconParentDir size={14} />
               <span className="font-mono">.. 返回上级目录</span>
@@ -184,7 +184,7 @@ function DirectoryPicker({
             listing?.entries.map((entry) => (
               <div
                 key={entry.path}
-                className="group flex h-8 items-center justify-between rounded-lg px-2.5 transition-colors hover:bg-[var(--hover)]"
+                className="group flex h-8 items-center justify-between rounded-lg px-3 transition-colors hover:bg-[var(--hover)]"
               >
                 <button
                   type="button"
@@ -212,7 +212,7 @@ function DirectoryPicker({
             type="button"
             disabled={!inspect?.valid}
             onClick={() => void handleConfirmPath(pathInput)}
-            className="flex shrink-0 items-center gap-1.5 h-8 rounded-lg bg-[var(--accent)] px-3 font-medium text-[var(--on-solid)] transition-[transform,opacity,background-color] duration-120 hover:opacity-95 active:scale-[0.97] disabled:opacity-40 cursor-pointer"
+            className="flex shrink-0 items-center gap-2 h-8 rounded-lg bg-[var(--accent)] px-3 font-medium text-[var(--on-solid)] transition-[transform,opacity,background-color] duration-120 hover:opacity-95 active:scale-[0.97] disabled:opacity-40 cursor-pointer"
           >
             <IconCheck size={14} />
             <span>绑定当前目录</span>

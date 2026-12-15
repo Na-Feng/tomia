@@ -4,6 +4,21 @@ export type DesktopConnectionKind = "local" | "ssh" | "https";
 export type DesktopConnectionMeta = { id: string; name: string; kind: DesktopConnectionKind };
 export type DesktopNotifyPayload = { title: string; body: string; threadId?: string };
 export type DesktopConnectionStatus = { id: string; state: "idle" | "connecting" | "connected" | "reconnecting" | "error"; error?: string };
+export type DesktopUpdatePhase = "idle" | "checking" | "available" | "up-to-date" | "downloading" | "downloaded" | "unsupported" | "error";
+export type DesktopUpdateProgress = { percent: number; transferred: number; total: number; bytesPerSecond: number };
+export interface DesktopUpdateState {
+  phase: DesktopUpdatePhase;
+  isPackaged: boolean;
+  currentVersion: string;
+  latestVersion?: string;
+  releaseName?: string;
+  releaseNotes?: string;
+  releaseDate?: string;
+  releasesUrl: string;
+  progress?: DesktopUpdateProgress;
+  error?: string;
+  checkedAt?: string;
+}
 
 export interface TomiaDesktopBridge {
   platform: string;
@@ -12,7 +27,12 @@ export interface TomiaDesktopBridge {
   pickDirectory?: (defaultPath?: string) => Promise<string | null>;
   revealInFileManager?: (targetPath: string) => Promise<boolean>;
   openExternal: (url: string) => Promise<boolean>;
-  checkForUpdates?: () => Promise<boolean>;
+  getUpdateState?: () => Promise<DesktopUpdateState | null>;
+  checkForUpdates?: () => Promise<DesktopUpdateState | boolean>;
+  downloadUpdate?: () => Promise<DesktopUpdateState | null>;
+  installUpdate?: () => Promise<boolean>;
+  onUpdateState?: (handler: (state: DesktopUpdateState) => void) => () => void;
+  onOpenUpdateModal?: (handler: () => void) => () => void;
   setTheme?: (theme: "system" | "light" | "dark") => Promise<boolean>;
   notify: (payload: DesktopNotifyPayload) => Promise<boolean>;
   onFocusThread: (handler: (threadId: string) => void) => () => void;

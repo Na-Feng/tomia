@@ -1,11 +1,14 @@
 import { BrowserWindow, dialog, ipcMain, Notification, shell, type IpcMainInvokeEvent, type WebContents } from "electron";
-import type { DesktopNotifyPayload, DesktopThemeMode, WindowConnectionMeta } from "./types.js";
+import type { DesktopNotifyPayload, DesktopThemeMode, DesktopUpdateState, WindowConnectionMeta } from "./types.js";
 
 export interface DesktopIpcContext {
   connectionForSender(sender: WebContents): WindowConnectionMeta | undefined;
   openConnectionManager(): void;
   switchConnection(id: string, newWindow?: boolean): void | Promise<void>;
-  checkForUpdates?: () => void | Promise<void>;
+  getUpdateState?: () => DesktopUpdateState | undefined;
+  checkForUpdates?: () => DesktopUpdateState | void | Promise<DesktopUpdateState | void>;
+  downloadUpdate?: () => DesktopUpdateState | void | Promise<DesktopUpdateState | void>;
+  installUpdate?: () => boolean;
   setTheme?: (theme: DesktopThemeMode) => void;
 }
 
@@ -63,10 +66,19 @@ export function registerDesktopIpc(context: DesktopIpcContext): void {
     return true;
   });
 
+  ipcMain.handle("desktop:update-get-state", () => context.getUpdateState?.() ?? null);
+
   ipcMain.handle("desktop:check-for-updates", async () => {
-    await context.checkForUpdates?.();
-    return true;
+    const result = await context.checkForUpdates?.();
+    return result ?? true;
   });
+
+  ipcMain.handle("desktop:download-update", async () => {
+    const result = await context.downloadUpdate?.();
+    return result ?? null;
+  });
+
+  ipcMain.handle("desktop:install-update", () => context.installUpdate?.() ?? false);
 
   ipcMain.handle("desktop:set-theme", (_event, theme) => {
     if (theme !== "system" && theme !== "light" && theme !== "dark") throw new Error(`Invalid theme: ${String(theme)}`);

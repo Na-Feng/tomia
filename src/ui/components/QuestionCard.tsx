@@ -46,9 +46,9 @@ export function QuestionCard({ item }: { item: ThreadItemRecord }) {
 }
 
 function statusPill(approvalState: string) {
-  if (approvalState === "APPROVED") return <span className="rounded-full bg-[var(--ok-soft)] px-2 py-0.5 text-xs font-medium text-[var(--ok)]">已回答</span>;
-  if (approvalState === "DENIED") return <span className="rounded-full bg-[var(--panel-alt)] px-2 py-0.5 text-xs font-medium text-[var(--muted)]">已跳过</span>;
-  return <span className="rounded-full bg-[var(--err-soft)] px-2 py-0.5 text-xs font-medium text-[var(--err)]">已超时</span>;
+  if (approvalState === "APPROVED") return <span className="rounded-full bg-[var(--ok-soft)] px-2 py-1 text-xs font-medium text-[var(--ok)]">已回答</span>;
+  if (approvalState === "DENIED") return <span className="rounded-full bg-[var(--panel-alt)] px-2 py-1 text-xs font-medium text-[var(--muted)]">已跳过</span>;
+  return <span className="rounded-full bg-[var(--err-soft)] px-2 py-1 text-xs font-medium text-[var(--err)]">已超时</span>;
 }
 
 function AnsweredCard({ item, approvalId, approvalState, detail }: { item: ThreadItemRecord; approvalId: string; approvalState: string; detail: NormalizedQuestionDetail }) {
@@ -59,7 +59,7 @@ function AnsweredCard({ item, approvalId, approvalState, detail }: { item: Threa
   return (
     <div id={`approval-${approvalId}`} className="rounded-xl border border-[var(--border)] bg-[var(--panel)] p-3 text-ui space-y-2 surface-card">
       <div className="flex items-center justify-between gap-2">
-        <span className="flex min-w-0 items-center gap-1.5">
+        <span className="flex min-w-0 items-center gap-2">
           <TomiaMascot name={approvalState === "APPROVED" ? "happy" : "sleep"} size={22} />
           <span className="truncate font-medium text-[var(--text)]">{title}</span>
         </span>
@@ -79,9 +79,9 @@ function AnsweredCard({ item, approvalId, approvalState, detail }: { item: Threa
       ) : (
         <div className="space-y-2">
           {detail.questions.map((field) => (
-            <div key={field.id} className="space-y-0.5">
-              <div className="flex flex-wrap items-center gap-1.5">
-                {field.header && <span className="rounded-md bg-[var(--panel-alt)] px-1.5 py-0.5 text-xs text-[var(--muted)]">{field.header}</span>}
+            <div key={field.id} className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                {field.header && <span className="rounded-md bg-[var(--panel-alt)] px-2 py-1 text-xs text-[var(--muted)]">{field.header}</span>}
                 <span className="text-xs text-[var(--muted)]">{field.question}</span>
               </div>
               <div className="text-ui font-medium text-[var(--text)]">{formatAnsweredValue(field, parsed.answers[field.id])}</div>
@@ -203,13 +203,13 @@ function PendingCard({ approvalId, detail }: { approvalId: string; detail: Norma
 
   return (
     <div ref={cardShortcutRef} id={`approval-${approvalId}`} onKeyDown={onCardKeyDown} className="rounded-xl border border-[var(--border)] bg-[var(--panel)] surface-card overflow-hidden text-ui">
-      <div className="flex items-center justify-between gap-2 bg-[var(--panel-alt)]/60 px-4 py-2.5 border-b border-[var(--border)]">
-        <span className="flex min-w-0 items-center gap-1.5">
+      <div className="flex items-center justify-between gap-2 bg-[var(--panel-alt)]/60 px-4 py-3 border-b border-[var(--border)]">
+        <span className="flex min-w-0 items-center gap-2">
           <TomiaMascot name="waiting" size={28} />
           <span className="truncate font-medium text-[var(--text)]">{detail.title || "需要你的确认回答"}</span>
           {multi && <span className="font-mono text-2xs tabular-nums text-[var(--muted)]">{step + 1}/{detail.questions.length}</span>}
         </span>
-        <span className="rounded-full bg-[var(--panel)] px-2 py-0.5 text-xs font-medium text-[var(--warn)]">待回答</span>
+        <span className="rounded-full bg-[var(--panel)] px-2 py-1 text-xs font-medium text-[var(--warn)]">待回答</span>
       </div>
 
       <div className="p-4 space-y-3">
@@ -218,7 +218,7 @@ function PendingCard({ approvalId, detail }: { approvalId: string; detail: Norma
       {detail.mode === "url" ? (
         <>
           <div className="rounded-lg border border-[var(--border)] bg-[var(--panel)] p-3 flex items-center justify-between gap-2">
-            <span className="flex min-w-0 items-center gap-1.5">
+            <span className="flex min-w-0 items-center gap-2">
               <IconGlobe size={14} className="shrink-0 text-[var(--muted)]" />
               <span className="truncate font-mono text-xs text-[var(--text-secondary)]">{detail.url ?? "外部授权链接"}</span>
             </span>
@@ -250,7 +250,7 @@ function PendingCard({ approvalId, detail }: { approvalId: string; detail: Norma
       ) : field ? (
         <>
           {multi && (
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap gap-2">
               {detail.questions.map((q, idx) => {
                 const answered = isFieldAnswered(q, answers[q.id]);
                 const active = idx === step;
@@ -270,8 +270,8 @@ function PendingCard({ approvalId, detail }: { approvalId: string; detail: Norma
           )}
 
           <div className="space-y-2">
-            <div className="flex flex-wrap items-center gap-1.5">
-              {field.header && <span className="rounded-md bg-[var(--panel)] px-2 py-0.5 text-xs font-medium text-[var(--text-secondary)] border border-[var(--border)]">{field.header}</span>}
+            <div className="flex flex-wrap items-center gap-2">
+              {field.header && <span className="rounded-md bg-[var(--panel)] px-2 py-1 text-xs font-medium text-[var(--text-secondary)] border border-[var(--border)]">{field.header}</span>}
               {field.multiSelect && <span className="text-xs text-[var(--muted)]">可多选</span>}
               {field.required === false && <span className="text-xs text-[var(--muted)]">选填</span>}
             </div>
@@ -371,7 +371,7 @@ function FieldInput({
             key={String(v)}
             type="button"
             onClick={() => onPatch({ value: v })}
-            className={`flex h-8 flex-1 items-center justify-center gap-1.5 rounded-lg border px-3 font-medium cursor-pointer transition-colors ${value === v ? "border-[var(--border-strong)] surface-selected" : "border-[var(--border)] bg-[var(--panel)] text-[var(--text-secondary)] hover:bg-[var(--hover)]"}`}
+            className={`flex h-8 flex-1 items-center justify-center gap-2 rounded-lg border px-3 font-medium cursor-pointer transition-colors ${value === v ? "border-[var(--border-strong)] surface-selected" : "border-[var(--border)] bg-[var(--panel)] text-[var(--text-secondary)] hover:bg-[var(--hover)]"}`}
           >
             <span className="rounded-md border border-[var(--border)] px-1 font-mono text-2xs tabular-nums text-[var(--muted)]">{idx + 1}</span>
             <span>{v ? "是" : "否"}</span>
@@ -407,7 +407,7 @@ function FieldInput({
     };
     if (field.secret) {
       return (
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-2">
           <input
             type={revealed ? "text" : "password"}
             value={textValue}
@@ -460,18 +460,18 @@ function FieldInput({
             <button
               type="button"
               onClick={() => toggle(opt.label)}
-              className={`w-full rounded-lg border px-3 py-2.5 text-left transition-colors cursor-pointer ${active ? "border-[var(--border-strong)] surface-selected" : "border-[var(--border)] bg-[var(--panel)] hover:bg-[var(--hover)]"}`}
+              className={`w-full rounded-lg border px-3 py-3 text-left transition-colors cursor-pointer ${active ? "border-[var(--border-strong)] surface-selected" : "border-[var(--border)] bg-[var(--panel)] hover:bg-[var(--hover)]"}`}
             >
               <span className="flex items-start gap-2">
-                <span className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center border ${field.multiSelect ? "rounded-md" : "rounded-full"} ${active ? "border-[var(--brand)] bg-[var(--brand)] text-[var(--on-solid)]" : "border-[var(--border-strong)]"}`}>
+                <span className={`mt-1 flex h-4 w-4 shrink-0 items-center justify-center border ${field.multiSelect ? "rounded-md" : "rounded-full"} ${active ? "border-[var(--brand)] bg-[var(--brand)] text-[var(--on-solid)]" : "border-[var(--border-strong)]"}`}>
                   {active && <IconCheck size={12} />}
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="font-medium text-[var(--text)]">{opt.label}</span>
-                  {opt.description && <span className="mt-0.5 block text-xs text-[var(--muted)]">{opt.description}</span>}
+                  {opt.description && <span className="mt-1 block text-xs text-[var(--muted)]">{opt.description}</span>}
                 </span>
                 {optIdx < 9 && (
-                  <span className="mt-0.5 shrink-0 rounded-md border border-[var(--border)] bg-[var(--panel-alt)] px-1 font-mono text-2xs tabular-nums text-[var(--muted)]">{optIdx + 1}</span>
+                  <span className="mt-1 shrink-0 rounded-md border border-[var(--border)] bg-[var(--panel-alt)] px-1 font-mono text-2xs tabular-nums text-[var(--muted)]">{optIdx + 1}</span>
                 )}
                 {opt.preview && (
                   <span
@@ -479,7 +479,7 @@ function FieldInput({
                     tabIndex={0}
                     onClick={(e) => { e.stopPropagation(); onTogglePreview(previewKey); }}
                     onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.stopPropagation(); onTogglePreview(previewKey); } }}
-                    className="flex shrink-0 items-center gap-0.5 rounded-md px-1.5 py-0.5 text-xs font-medium text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
+                    className="flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
                   >
                     {previewOpen ? <IconSectionClosed size={12} /> : <IconSectionOpen size={12} />}
                     <span>{previewOpen ? "收起预览" : "预览"}</span>
@@ -498,10 +498,10 @@ function FieldInput({
           <button
             type="button"
             onClick={() => onToggleOther(field.multiSelect ? !otherOpen : true)}
-            className={`w-full rounded-lg border px-3 py-2.5 text-left transition-colors cursor-pointer ${otherOpen ? "border-[var(--border-strong)] surface-selected" : "border-[var(--border)] bg-[var(--panel)] hover:bg-[var(--hover)]"}`}
+            className={`w-full rounded-lg border px-3 py-3 text-left transition-colors cursor-pointer ${otherOpen ? "border-[var(--border-strong)] surface-selected" : "border-[var(--border)] bg-[var(--panel)] hover:bg-[var(--hover)]"}`}
           >
             <span className="flex items-start gap-2">
-              <span className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center border ${field.multiSelect ? "rounded-md" : "rounded-full"} ${otherOpen ? "border-[var(--brand)] bg-[var(--brand)] text-[var(--on-solid)]" : "border-[var(--border-strong)]"}`}>
+              <span className={`mt-1 flex h-4 w-4 shrink-0 items-center justify-center border ${field.multiSelect ? "rounded-md" : "rounded-full"} ${otherOpen ? "border-[var(--brand)] bg-[var(--brand)] text-[var(--on-solid)]" : "border-[var(--border-strong)]"}`}>
                 {otherOpen && <IconCheck size={12} />}
               </span>
               <span className="font-medium text-[var(--text)]">其他（自定义回答）</span>

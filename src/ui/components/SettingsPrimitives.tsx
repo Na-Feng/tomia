@@ -10,9 +10,9 @@ export interface SettingsGuardHandle {
 
 export function SettingsPageHeader({ title, description, action }: { title: string; description: string; action?: ReactNode }) {
   return (
-    <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
+    <div className="mb-8 flex flex-wrap items-start justify-between gap-4">
       <div>
-        <h1 className="text-lg font-semibold text-[var(--text)]">{title}</h1>
+        <h1 className="text-lg font-semibold tracking-tight text-[var(--text)]">{title}</h1>
         <p className="mt-1 text-ui text-[var(--muted)]">{description}</p>
       </div>
       {action}
@@ -22,24 +22,24 @@ export function SettingsPageHeader({ title, description, action }: { title: stri
 
 export function SettingsSection({ title, description, children }: { title?: string; description?: string; children: ReactNode }) {
   return (
-    <section className="space-y-2">
+    <section className="space-y-3">
       {(title || description) && (
         <div>
           {title && <h2 className="text-xs font-medium text-[var(--muted)]">{title}</h2>}
-          {description && <p className="mt-0.5 text-xs text-[var(--muted)]">{description}</p>}
+          {description && <p className="mt-1 text-xs text-[var(--muted)]">{description}</p>}
         </div>
       )}
-      <div className="rounded-xl border border-[var(--border)] bg-[var(--panel)] divide-y divide-[var(--border)] surface-card">{children}</div>
+      <div className="rounded-xl border border-[var(--border)] bg-[var(--panel)] divide-y divide-[var(--border)]">{children}</div>
     </section>
   );
 }
 
 export function SettingsRow({ label, description, children }: { label: string; description?: string; children: ReactNode }) {
   return (
-    <div className="flex min-h-12 flex-wrap items-center justify-between gap-4 px-4 py-3">
+    <div className="flex min-h-14 flex-wrap items-center justify-between gap-4 px-5 py-4">
       <div className="min-w-0 flex-1">
         <div className="text-ui font-medium text-[var(--text)]">{label}</div>
-        {description && <div className="mt-0.5 text-xs text-[var(--muted)]">{description}</div>}
+        {description && <div className="mt-1 text-xs text-[var(--muted)]">{description}</div>}
       </div>
       <div className="shrink-0">{children}</div>
     </div>
@@ -50,9 +50,9 @@ export const SETTINGS_INPUT = "h-9 w-full rounded-lg border border-[var(--border
 
 export function Field({ label, hint, required, className = "", children }: { label: string; hint?: ReactNode; required?: boolean; className?: string; children: ReactNode }) {
   return (
-    <label className={`block space-y-1.5 ${className}`}>
+    <label className={`block space-y-2 ${className}`}>
       <span className="flex items-baseline justify-between gap-2 text-xs font-medium text-[var(--text-secondary)]">
-        <span>{label}{required && <span className="ml-0.5 text-[var(--err)]">*</span>}</span>
+        <span>{label}{required && <span className="ml-1 text-[var(--err)]">*</span>}</span>
         {hint && <span className="truncate font-normal text-[var(--muted)]">{hint}</span>}
       </span>
       {children}
@@ -71,7 +71,7 @@ export function Switch({ checked, onChange, label, disabled }: { checked: boolea
       onClick={() => onChange(!checked)}
       className={`relative h-5 w-9 shrink-0 rounded-full transition-colors disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer ${checked ? "bg-[var(--accent)]" : "bg-[var(--panel-alt)] ring-1 ring-inset ring-[var(--border-strong)]"}`}
     >
-      <span className={`absolute top-0.5 left-0 h-4 w-4 rounded-full shadow-sm transition-transform ${checked ? "translate-x-4.5 bg-[var(--on-solid)]" : "translate-x-0.5 bg-[var(--muted)]"}`} />
+      <span className={`absolute top-0.5 left-0 h-4 w-4 rounded-full transition-transform ${checked ? "translate-x-4.5 bg-[var(--on-solid)]" : "translate-x-0.5 bg-[var(--muted)]"}`} />
     </button>
   );
 }
@@ -82,7 +82,7 @@ export function SegmentedControl<T extends string>({ value, options, onChange }:
   onChange: (value: T) => void;
 }) {
   return (
-    <div className="inline-flex rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] p-0.5">
+    <div className="inline-flex rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] p-1">
       {options.map((option) => {
         const OptionIcon = option.icon;
         const active = option.id === value;
@@ -92,7 +92,7 @@ export function SegmentedControl<T extends string>({ value, options, onChange }:
             type="button"
             aria-pressed={active}
             onClick={() => onChange(option.id)}
-            className={`inline-flex h-7 items-center justify-center gap-1.5 rounded-md px-3 text-xs font-medium transition-colors cursor-pointer ${active ? "bg-[var(--panel)] text-[var(--text)] surface-card" : "text-[var(--muted)] hover:text-[var(--text)]"}`}
+            className={`inline-flex h-7 items-center justify-center gap-2 rounded-md px-3 text-xs font-medium transition-colors cursor-pointer ${active ? "bg-[var(--panel)] text-[var(--text)] ring-1 ring-[var(--border)]" : "text-[var(--muted)] hover:text-[var(--text)]"}`}
           >
             {OptionIcon && <OptionIcon size={14} />}
             <span>{option.label}</span>
@@ -113,7 +113,7 @@ export function NumberStepper({ value, min, max, onChange, ariaLabel, unit }: {
 }) {
   const clamp = (next: number) => Math.max(min, Math.min(max, Number.isFinite(next) ? Math.trunc(next) : min));
   return (
-    <div className="inline-flex h-8 items-center rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] p-0.5">
+    <div className="inline-flex h-9 items-center rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] p-1">
       <button
         type="button"
         disabled={value <= min}
@@ -169,14 +169,14 @@ export function UnsavedChangesBar({ dirty, saving, label = "有未保存的更�
   }, [dirty, saving, saveDisabled, onSave]);
 
   return (
-    <div className="sticky bottom-4 z-20 mt-6">
+    <div className="sticky bottom-4 z-20 mt-8">
       {!dirty && (error || message) && (
-        <div className={`rounded-xl border px-4 py-2.5 text-ui ${error ? "border-[var(--err)] text-[var(--err)]" : "border-[var(--border)] text-[var(--ok)]"} bg-[var(--panel)]`}>
+        <div className={`rounded-xl border px-4 py-3 text-ui ${error ? "border-[var(--err)] text-[var(--err)]" : "border-[var(--border)] text-[var(--ok)]"} bg-[var(--panel)]`}>
           {error ?? message}
         </div>
       )}
       <Collapse open={dirty}>
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-strong)] px-4 py-2.5 surface-popover">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-strong)] px-4 py-3 surface-popover">
           <div className="flex min-w-0 items-center gap-2">
             <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--warn)]" />
             <span className="text-ui font-medium text-[var(--text)]">{label}</span>
@@ -184,7 +184,7 @@ export function UnsavedChangesBar({ dirty, saving, label = "有未保存的更�
           </div>
           <div className="flex items-center gap-2">
             <button type="button" disabled={saving} onClick={onDiscard} className="h-8 rounded-lg border border-[var(--border)] px-3 text-ui font-medium transition-colors hover:bg-[var(--hover)] disabled:opacity-45 cursor-pointer">放弃更改</button>
-            <button type="button" disabled={saving || saveDisabled} onClick={() => void onSave()} className="flex h-8 items-center gap-1.5 rounded-lg bg-[var(--brand)] px-3 text-ui font-medium text-[var(--on-solid)] transition-opacity hover:opacity-95 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer">
+            <button type="button" disabled={saving || saveDisabled} onClick={() => void onSave()} className="flex h-8 items-center gap-2 rounded-lg bg-[var(--brand)] px-3 text-ui font-medium text-[var(--on-solid)] transition-opacity hover:opacity-95 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer">
               {saving ? "保存中…" : "保存配置"}
               {!saving && <kbd className="font-sans text-2xs opacity-70">{MOD_KEY}S</kbd>}
             </button>
@@ -203,11 +203,11 @@ export function LeaveConfirmDialog({ open, saving, onCancel, onDiscard, onSaveAn
   onSaveAndLeave: () => Promise<void> | void;
 }) {
   return (
-    <Dialog open={open} onClose={onCancel} label="未保存的更改" size="sm" overlayClassName="bg-black/45 backdrop-blur-xs">
-      <div className="rounded-2xl border border-[var(--border-strong)] p-5 surface-popover">
+    <Dialog open={open} onClose={onCancel} label="未保存的更改" size="sm" overlayClassName="bg-black/40">
+      <div className="rounded-xl border border-[var(--border-strong)] p-6 surface-popover">
         <h2 className="text-base font-semibold text-[var(--text)]">有未保存的更改</h2>
         <p className="mt-2 text-ui text-[var(--muted)]">当前设置页的修改尚未保存，离开后这些更改将丢失。</p>
-        <div className="mt-5 flex flex-wrap justify-end gap-2">
+        <div className="mt-6 flex flex-wrap justify-end gap-2">
           <button type="button" onClick={onCancel} className="h-8 rounded-lg border border-[var(--border)] px-3 text-ui font-medium transition-colors hover:bg-[var(--hover)] cursor-pointer">继续编辑</button>
           <button type="button" disabled={saving} onClick={onDiscard} className="h-8 rounded-lg border border-[var(--err)] px-3 text-ui font-medium text-[var(--err)] transition-colors hover:bg-[var(--hover)] disabled:opacity-45 cursor-pointer">放弃并离开</button>
           <button type="button" disabled={saving} onClick={() => void onSaveAndLeave()} className="h-8 rounded-lg bg-[var(--brand)] px-3 text-ui font-medium text-[var(--on-solid)] transition-opacity hover:opacity-95 disabled:opacity-45 cursor-pointer">保存并离开</button>

@@ -66,8 +66,8 @@ export function ContextUsage({ usage, fallbackWindow, fusionUsage }: { usage: Th
       <span tabIndex={0} className="flex items-center gap-1 text-2xs tabular-nums" style={{ color }}>
         {ratio !== undefined && (
           <svg width="16" height="16" viewBox="0 0 16 16" className="-rotate-90">
-            <circle cx="8" cy="8" r="6" fill="none" stroke="var(--border-strong)" strokeWidth="2" />
-            <circle cx="8" cy="8" r="6" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeDasharray={circumference} strokeDashoffset={circumference * (1 - ratio)} />
+            <circle cx="8" cy="8" r="6" fill="none" stroke="var(--border-strong)" strokeWidth="1.5" />
+            <circle cx="8" cy="8" r="6" fill="none" stroke={color} strokeWidth="1.5" strokeLinecap="round" strokeDasharray={circumference} strokeDashoffset={circumference * (1 - ratio)} />
           </svg>
         )}
         <span>{ratio !== undefined ? `${Math.round(ratio * 100)}%` : formatTokens(usage.context_tokens)}</span>
@@ -92,7 +92,7 @@ export function QueuedBar({ messages, onCancel, onPromote, idle, onResume }: {
             <button
               type="button"
               onClick={onResume}
-              className="shrink-0 rounded-md px-1.5 py-0.5 font-medium text-[var(--accent)] transition-colors hover:bg-[var(--hover)] cursor-pointer"
+              className="shrink-0 rounded-md px-2 py-1 font-medium text-[var(--accent)] transition-colors hover:bg-[var(--hover)] cursor-pointer"
             >
               继续发送队列
             </button>
@@ -108,14 +108,14 @@ export function QueuedBar({ messages, onCancel, onPromote, idle, onResume }: {
             <button
               type="button"
               onClick={() => onPromote(message.id)}
-              className="shrink-0 rounded-md px-1.5 py-0.5 font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
+              className="shrink-0 rounded-md px-2 py-1 font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
             >
               立即插队
             </button>
             <button
               type="button"
               onClick={() => void onCancel(message.id)}
-              className="shrink-0 rounded-md px-1.5 py-0.5 font-medium text-[var(--err)] transition-colors hover:bg-[var(--err-soft)] cursor-pointer"
+              className="shrink-0 rounded-md px-2 py-1 font-medium text-[var(--err)] transition-colors hover:bg-[var(--err-soft)] cursor-pointer"
             >
               撤回
             </button>
@@ -148,13 +148,13 @@ export function ModePermissionControls({ thread, onError, onSelected }: { thread
 
   return (
     <div className="px-1 py-1">
-      <div className="px-1.5 pb-1 text-xs text-[var(--muted)]">执行权限</div>
-      <div className="space-y-0.5">
+      <div className="px-2 pb-1 text-xs text-[var(--muted)]">执行权限</div>
+      <div className="space-y-1">
         <button
           type="button"
           aria-pressed={permissionMode === "ask"}
           onClick={() => choose("ask")}
-          className={`flex h-8 w-full items-center gap-1.5 rounded-lg px-2 text-left text-xs font-medium transition-colors cursor-pointer ${permissionMode === "ask" ? "bg-[var(--panel-alt)] text-[var(--text)]" : "text-[var(--text-secondary)] hover:bg-[var(--hover)] hover:text-[var(--text)]"}`}
+          className={`flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-xs font-medium transition-colors cursor-pointer ${permissionMode === "ask" ? "bg-[var(--panel-alt)] text-[var(--text)]" : "text-[var(--text-secondary)] hover:bg-[var(--hover)] hover:text-[var(--text)]"}`}
         >
           <TomiaMascot name="waiting" size={18} />
           <span>询问</span>
@@ -165,7 +165,7 @@ export function ModePermissionControls({ thread, onError, onSelected }: { thread
           type="button"
           aria-pressed={permissionMode === "auto"}
           onClick={() => choose("auto")}
-          className={`flex h-8 w-full items-center gap-1.5 rounded-lg px-2 text-left text-xs font-medium transition-colors cursor-pointer ${permissionMode === "auto" ? "bg-[var(--panel-alt)] text-[var(--text)]" : "text-[var(--text-secondary)] hover:bg-[var(--hover)] hover:text-[var(--text)]"}`}
+          className={`flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-xs font-medium transition-colors cursor-pointer ${permissionMode === "auto" ? "bg-[var(--panel-alt)] text-[var(--text)]" : "text-[var(--text-secondary)] hover:bg-[var(--hover)] hover:text-[var(--text)]"}`}
         >
           <TomiaMascot name="shield" size={18} />
           <span>自动</span>
@@ -228,7 +228,7 @@ export function ComposerWorkspaceControls({ thread }: { thread: ThreadRecord | u
     if (thread.workspace_mode === "none") {
       return (
         <Tooltip content="自由对话会话，未绑定本地工作目录">
-          <span tabIndex={0} className="flex h-7 min-w-0 items-center gap-1.5 rounded-lg px-2 text-xs text-[var(--muted)]">
+          <span tabIndex={0} className="flex h-7 min-w-0 items-center gap-2 rounded-lg px-2 text-xs text-[var(--muted)]">
             <IconChat size={14} className="shrink-0" />
             <span className="truncate">自由对话 · 无目录</span>
           </span>
@@ -254,7 +254,7 @@ export function ComposerWorkspaceControls({ thread }: { thread: ThreadRecord | u
           <button
             type="button"
             onClick={copyPath}
-            className="flex h-7 min-w-0 items-center gap-1.5 rounded-lg px-2 text-xs text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
+            className="flex h-7 min-w-0 items-center gap-2 rounded-lg px-2 text-xs text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
           >
             {copied ? <IconCheck size={14} className="shrink-0 text-[var(--ok)]" /> : <IconFolder size={14} className="shrink-0 text-[var(--muted)]" />}
             <span className="max-w-36 truncate font-mono">{copied ? "已复制" : dirName}</span>
@@ -290,7 +290,7 @@ export function ComposerWorkspaceControls({ thread }: { thread: ThreadRecord | u
           type="button"
           aria-label="选择工作目录与执行方式"
           onClick={() => setMenuOpen((v) => !v)}
-          className="flex h-7 min-w-0 items-center gap-1.5 rounded-lg px-2 text-xs text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
+          className="flex h-7 min-w-0 items-center gap-2 rounded-lg px-2 text-xs text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
         >
           <IconChat size={14} className="shrink-0 text-[var(--muted)]" />
           <span className="truncate">自由对话</span>
@@ -303,7 +303,7 @@ export function ComposerWorkspaceControls({ thread }: { thread: ThreadRecord | u
               type="button"
               aria-label="更换工作目录"
               onClick={() => setPicking(true)}
-              className="flex h-7 min-w-0 items-center gap-1.5 rounded-lg px-2 text-xs text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
+              className="flex h-7 min-w-0 items-center gap-2 rounded-lg px-2 text-xs text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
             >
               <IconFolder size={14} className="shrink-0 text-[var(--muted)]" />
               <span className="max-w-36 truncate font-mono">{dirName}</span>

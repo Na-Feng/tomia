@@ -128,6 +128,52 @@ test("pi events expose streaming text deltas and stable tool call ids", async ()
   assert.equal(state.text, "流式");
 });
 
+test("pi terminal assistant states map aborts and provider errors to terminal turn events", async () => {
+  const aborted = { text: "", events: new AsyncQueue<EngineEvent>(), report: undefined, usage: { input: 0, output: 0, cacheRead: 0 } } as unknown as PiState;
+  applyPiEvent(aborted, { type: "agent_start" });
+  applyPiEvent(aborted, { type: "message_end", message: { role: "assistant", content: [], stopReason: "aborted", errorMessage: "This operation was aborted" } });
+  applyPiEvent(aborted, { type: "agent_end" });
+  const abortedEvents = await drainEvents(aborted.events);
+  assert.equal(abortedEvents.at(-1)?.type, "turn.completed");
+  assert.equal((abortedEvents.at(-1) as Extract<EngineEvent, { type: "turn.completed" }>).outcome, "interrupted");
+  assert.ok(abortedEvents.some((event) => event.type === "usage.reported"));
+
+  const failed = { text: "", events: new AsyncQueue<EngineEvent>(), report: undefined, usage: { input: 0, output: 0, cacheRead: 0 } } as unknown as PiState;
+  applyPiEvent(failed, { type: "agent_start" });
+  applyPiEvent(failed, { type: "message_end", message: { role: "assistant", content: [], stopReason: "error", errorMessage: "provider stream ended" } });
+  applyPiEvent(failed, { type: "agent_end" });
+  const failedEvents = await drainEvents(failed.events);
+  assert.deepEqual(failedEvents.at(-1), { type: "turn.failed", kind: "engine_error", message: "provider stream ended" });
+});
+
+test("pi sendTurn returns immediately without blocking on session.prompt and reports async prompt errors once", async () => {
+  const adapter = new PiAdapter();
+  const handle = await adapter.open({
+    sessionId: "pi-nonblocking", workerId: "w-pi", cwd: "/repo", env: {}, role: "interactive",
+    access: "write", sandbox: "L1", systemPrompt: "",
+  });
+  let rejectPrompt!: (err: Error) => void;
+  const promptPromise = new Promise<void>((_resolve, reject) => { rejectPrompt = reject; });
+  const states = (adapter as unknown as { states: Map<string, PiState> }).states;
+  const state = states.get(handle.sessionId)!;
+  state.session = {
+    isStreaming: false,
+    prompt: () => promptPromise,
+    dispose: () => undefined,
+  } as unknown as PiState["session"];
+
+  const receipt = await adapter.sendTurn(handle, { text: "generate image", messageId: "msg-1" });
+  assert.deepEqual(receipt, { accepted: true, delivery: "native" });
+
+  rejectPrompt(new Error("pi upstream failed"));
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  const events = await drainEvents(state.events);
+  assert.deepEqual(events, [
+    { type: "turn.started", turnId: "msg-1" },
+    { type: "turn.failed", kind: "engine_error", message: "pi upstream failed" },
+  ]);
+});
+
 test("question-shared generic normalization wraps legacy shapes and is idempotent", () => {
   const legacy = normalizeGenericQuestion({ question: "继续吗？" });
   assert.equal(legacy.source, "generic");

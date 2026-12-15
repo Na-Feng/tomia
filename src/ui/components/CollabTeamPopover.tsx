@@ -141,7 +141,7 @@ export function CollabTeamButton({ thread, disabled, onError }: { thread: Thread
         disabled={disabled}
         aria-label="配置协作角色编队"
         onClick={() => (open ? closePopover() : setOpen(true))}
-        className="flex h-8 max-w-[260px] items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
+        className="flex h-8 max-w-[260px] items-center gap-2 rounded-lg px-2 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
       >
         <span className="flex items-center -space-x-1">
           {ROLES.map((role) => (
@@ -155,8 +155,8 @@ export function CollabTeamButton({ thread, disabled, onError }: { thread: Thread
         <div className="mb-2 flex items-center justify-between gap-2">
           <div className="font-medium">4 角色编队（当前会话）</div>
           <div className="flex items-center gap-1 text-xs">
-            {hasOverrides && <button type="button" onClick={() => { updateDraft({ text: "", edited: false }); setRoleSelector(null); save({}); }} className="rounded-md px-1.5 py-0.5 text-[var(--warn)] transition-colors hover:bg-[var(--warn-soft)] cursor-pointer">恢复默认</button>}
-            <button type="button" onClick={() => { closePopover(); store.openSettings("collab"); }} className="rounded-md px-1.5 py-0.5 text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer">全局设置</button>
+            {hasOverrides && <button type="button" onClick={() => { updateDraft({ text: "", edited: false }); setRoleSelector(null); save({}); }} className="rounded-md px-2 py-1 text-[var(--warn)] transition-colors hover:bg-[var(--warn-soft)] cursor-pointer">恢复默认</button>}
+            <button type="button" onClick={() => { closePopover(); store.openSettings("collab"); }} className="rounded-md px-2 py-1 text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer">全局设置</button>
           </div>
         </div>
         <div className="space-y-1">
@@ -184,14 +184,14 @@ export function CollabTeamButton({ thread, disabled, onError }: { thread: Thread
                         backgroundColor: effortTone(profile.effort).soft,
                         boxShadow: `inset 0 0 0 1px ${effortTone(profile.effort).border}`,
                       }}
-                      className="inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-medium"
+                      className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs font-medium"
                     >
                       <span style={{ backgroundColor: effortTone(profile.effort).accent }} className="h-1.5 w-1.5 rounded-full" />
                       <span>{formatEffortLabel(profile.effort)}</span>
                     </span>
                   )}
-                  {profile.instructions?.trim() && <span className="shrink-0 rounded-full bg-[var(--panel)] px-1.5 py-0.5 font-mono text-2xs tabular-nums text-[var(--muted)] ring-1 ring-[var(--border)]">约束</span>}
-                  {overridden && <span className="rounded-full bg-[var(--warn-soft)] px-1.5 py-0.5 text-2xs font-mono tabular-nums text-[var(--warn)]">已覆盖</span>}
+                  {profile.instructions?.trim() && <span className="shrink-0 rounded-full bg-[var(--panel)] px-2 py-1 font-mono text-2xs tabular-nums text-[var(--muted)] ring-1 ring-[var(--border)]">约束</span>}
+                  {overridden && <span className="rounded-full bg-[var(--warn-soft)] px-2 py-1 text-2xs font-mono tabular-nums text-[var(--warn)]">已覆盖</span>}
                   {expanded ? <IconClose size={12} className="shrink-0 text-[var(--muted)]" /> : <IconChevronDown size={12} className="shrink-0 text-[var(--muted)]" />}
                 </button>
                 {expanded && (
@@ -214,7 +214,7 @@ export function CollabTeamButton({ thread, disabled, onError }: { thread: Thread
                       }}
                       onSelectComplete={() => collapseRole(role.id)}
                     />
-                    <div className="mt-2.5 border-t border-[var(--border)] pt-2.5">
+                    <div className="mt-3 border-t border-[var(--border)] pt-3">
                       <div className="flex items-center justify-between gap-2">
                         <label className="text-xs font-medium text-[var(--text)]">附加约束指令</label>
                         <span className="flex items-center gap-2">
@@ -241,7 +241,7 @@ export function CollabTeamButton({ thread, disabled, onError }: { thread: Thread
                         placeholder={role.placeholder}
                         onChange={(event) => updateDraft({ role: role.id, text: event.target.value, edited: true })}
                         onBlur={() => commitInstructions(role.id)}
-                        className="mt-1.5 w-full resize-y rounded-lg border border-[var(--border)] bg-[var(--panel)] px-2.5 py-2 text-xs text-[var(--text)] placeholder:text-[var(--muted)] focus:border-[var(--border-strong)] focus:outline-none"
+                        className="mt-2 w-full resize-y rounded-lg border border-[var(--border)] bg-[var(--panel)] px-3 py-2 text-xs text-[var(--text)] placeholder:text-[var(--muted)] focus:border-[var(--border-strong)] focus:outline-none"
                       />
                       <div className="mt-1 text-xs text-[var(--muted)]">仅本会话生效，追加至系统提示词</div>
                     </div>
@@ -251,7 +251,7 @@ export function CollabTeamButton({ thread, disabled, onError }: { thread: Thread
             );
           })}
         </div>
-        <div className="mt-3 flex items-center justify-between rounded-lg bg-[var(--panel-alt)] px-2 py-1.5 text-xs text-[var(--muted)]">
+        <div className="mt-3 flex items-center justify-between rounded-lg bg-[var(--panel-alt)] px-2 py-2 text-xs text-[var(--muted)]">
           <span>最大终审返工轮数</span>
           <span className="flex items-center gap-1">
             <button type="button" onClick={() => patchRounds((effective?.max_delivery_rounds ?? 5) - 1)} className="flex h-6 w-6 items-center justify-center rounded-md transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer">−</button>
@@ -260,7 +260,7 @@ export function CollabTeamButton({ thread, disabled, onError }: { thread: Thread
             {(overrides.max_delivery_rounds === undefined) && <IconCheck size={12} className="text-[var(--ok)]" />}
           </span>
         </div>
-        <div className="mt-1.5 flex items-center justify-between rounded-lg bg-[var(--panel-alt)] px-2 py-1.5 text-xs text-[var(--muted)]">
+        <div className="mt-2 flex items-center justify-between rounded-lg bg-[var(--panel-alt)] px-2 py-2 text-xs text-[var(--muted)]">
           <span>方案产出后先确认再执行</span>
           <button type="button" role="switch" aria-checked={(overrides.confirm_plan ?? state.collabConfig?.confirm_plan) === true} aria-label="方案产出后先确认再执行" onClick={() => {
             const nextValue = (overrides.confirm_plan ?? state.collabConfig?.confirm_plan) === true ? undefined : true;

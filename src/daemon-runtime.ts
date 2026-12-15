@@ -19,6 +19,7 @@ import { AssistantStore } from "./assistants.js";
 import { AssistantManager } from "./assistant-runtime.js";
 import { buildAssistantDirective, buildAssistantRoster } from "./assistant-prompts.js";
 import { FusionManager } from "./fusion.js";
+import { ImageToolService } from "./image-service.js";
 import { postWebhook } from "./notify.js";
 import { daemonBuildId } from "./build-id.js";
 import { PipelineService } from "./pipeline-service.js";
@@ -50,6 +51,7 @@ export class TomiaDaemon {
   readonly buildId: string;
   private readonly updater = new UpdateChecker();
   private readonly gateway: McpGateway;
+  private readonly imageService: ImageToolService;
   private readonly web: WebConsole;
   private readonly rpc: RpcServer;
   private readonly events: CommittedEventBus;
@@ -114,12 +116,42 @@ export class TomiaDaemon {
       delegateToAssistant: (threadId, input, hooks) => this.assistantRuns.delegate(threadId, input, hooks),
     });
     this.assistants = new AssistantStore(this.db, this.orchestrator.artifacts, this.log, this.providers);
+    this.imageService = new ImageToolService({
+      db: this.db,
+      artifacts: this.orchestrator.artifacts,
+      providers: this.providers,
+      log: this.log,
+      getPolicy: () => this.orchestrator.getConfig().policy,
+      getWorker: (workerId) => this.orchestrator.getWorker(workerId),
+      resolveMagpie: () => {
+        const snapshot = this.discoveryCache?.data;
+        if (snapshot && snapshot.magpie.status !== "online") return undefined;
+        const models = snapshot?.magpie.models ?? [];
+        if (!snapshot) return undefined;
+        return {
+          baseUrl: snapshot.magpie.base_url || resolveMagpieBaseUrl(resolveMagpieConfigDir(), this.providers.getEngineSettings().magpie_url_override),
+          models,
+        };
+      },
+      refreshMagpie: async () => {
+        const magpieDir = resolveMagpieConfigDir();
+        const baseUrl = resolveMagpieBaseUrl(magpieDir, this.providers.getEngineSettings().magpie_url_override);
+        const magpie = await probeMagpie(baseUrl, magpieDir);
+        if (magpie.status !== "online") return undefined;
+        return { baseUrl: magpie.base_url, models: magpie.models };
+      },
+      resolveRecentImages: (workerId) => this.threads.recentImagesForWorker(workerId),
+      onStarted: (workerId) => this.threads.setWorkerPhase(workerId, "generating_image"),
+      onFinished: (workerId) => this.threads.setWorkerPhase(workerId, "thinking"),
+      onGeneratedImages: (workerId, images) => this.threads.attachGeneratedImages(workerId, images),
+    });
     this.assistantRuns = new AssistantManager({
       paths: this.paths, db: this.db, log: this.log, config, adapters: this.adapters,
       artifacts: this.orchestrator.artifacts, approvals: this.orchestrator.approvals,
       assistants: this.assistants, providers: this.providers,
       getDiscovery: () => this.discoveryCache?.data,
       getInteractiveMcp: (workerId) => this.orchestrator.issueInteractiveMcp(workerId),
+      getImageTools: (workerId) => this.imageService.handlersFor(workerId),
       onWorkspaceChanged: (threadId) => this.web.emitWorkspaceChanged(threadId),
       onDispatchFinished: (threadId) => { void this.threads.resumeQueueIfIdle(threadId).catch(() => false); },
     });
@@ -136,6 +168,7 @@ export class TomiaDaemon {
       resolveWorkerThread: (workerId) => this.collab.threadIdForWorker(workerId) ?? this.fusion.threadIdForWorker(workerId),
       getDiscovery: () => this.discoveryCache?.data,
       getInteractiveMcp: (workerId) => this.orchestrator.issueInteractiveMcp(workerId),
+      getImageTools: (workerId) => this.imageService.handlersFor(workerId),
       resolveFusionConfig: (thread) => this.fusion.resolveConfigForThread(thread),
       onSidekickRun: (threadId, input) => this.fusion.delegate(threadId, input),
       onFusionInterrupt: (threadId) => this.fusion.interrupt(threadId),
@@ -157,10 +190,7 @@ export class TomiaDaemon {
       isCollabRunning: (threadId) => this.collab.isRunning(threadId) || this.fusion.isDelegating(threadId),
     });
     this.gateway = new McpGateway(this.orchestrator, this.log, {
-      resolveMagpie: () => ({
-        baseUrl: resolveMagpieBaseUrl(resolveMagpieConfigDir(), this.providers.getEngineSettings().magpie_url_override),
-        models: this.discoveryCache?.data?.magpie.models ?? [],
-      }),
+      imageService: this.imageService,
       isReady: () => this.runtimeLifecycle.isReady(),
       runSidekick: async (workerId, input, hooks) => {
         const thread = this.threads.findByWorkerId(workerId);

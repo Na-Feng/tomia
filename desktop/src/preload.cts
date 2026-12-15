@@ -33,7 +33,20 @@ contextBridge.exposeInMainWorld("tomiaDesktop", {
   connection,
   ...localApi,
   openExternal: (url: string) => ipcRenderer.invoke("desktop:open-external", url),
+  getUpdateState: () => ipcRenderer.invoke("desktop:update-get-state"),
   checkForUpdates: () => ipcRenderer.invoke("desktop:check-for-updates"),
+  downloadUpdate: () => ipcRenderer.invoke("desktop:download-update"),
+  installUpdate: () => ipcRenderer.invoke("desktop:install-update"),
+  onUpdateState: (handler: (state: unknown) => void) => {
+    const listener = (_event: object, state: unknown) => handler(state);
+    ipcRenderer.on("desktop:update-state", listener);
+    return () => ipcRenderer.removeListener("desktop:update-state", listener);
+  },
+  onOpenUpdateModal: (handler: () => void) => {
+    const listener = () => handler();
+    ipcRenderer.on("desktop:open-update-modal", listener);
+    return () => ipcRenderer.removeListener("desktop:open-update-modal", listener);
+  },
   setTheme: (theme: "system" | "light" | "dark") => ipcRenderer.invoke("desktop:set-theme", theme),
   notify: (payload: DesktopNotifyPayload) => ipcRenderer.invoke("desktop:notify", payload),
   onFocusThread: (handler: (threadId: string) => void) => {

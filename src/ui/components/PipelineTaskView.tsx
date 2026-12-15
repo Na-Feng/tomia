@@ -9,6 +9,7 @@ import { groupExecutionTraces } from "../timelineUtils";
 import { ExecutionTraceBox } from "./ToolTimeline";
 import { LiveTurnStatus } from "./LiveTurnStatus";
 import { MarkdownView } from "./MarkdownView";
+import { MascotEmpty } from "./TomiaMascot";
 
 const QuestionCard = lazy(() => import("./QuestionCard").then((m) => ({ default: m.QuestionCard })));
 
@@ -57,7 +58,7 @@ function NoticeRow({ item }: { item: ThreadItemRecord }) {
     return (
       <div className="flex items-center gap-2 py-1">
         <div className="h-px min-w-0 flex-1 bg-[var(--border)]" />
-        <span className="rounded-full bg-[var(--panel-alt)] px-2.5 py-1 text-xs font-medium text-[var(--text-secondary)]">
+        <span className="rounded-full bg-[var(--panel-alt)] px-3 py-1 text-xs font-medium text-[var(--text-secondary)]">
           {String(item.data.stage ?? "阶段")} · {String(item.data.role ?? "")} · {String(item.data.engine ?? "")}{item.data.model ? ` / ${String(item.data.model)}` : ""} · 第 {String(item.data.round ?? 1)} 轮
         </span>
         <div className="h-px min-w-0 flex-1 bg-[var(--border)]" />
@@ -69,7 +70,7 @@ function NoticeRow({ item }: { item: ThreadItemRecord }) {
     const failed = Array.isArray(item.data.failed_checks) ? item.data.failed_checks.map(String) : [];
     return (
       <div className={`rounded-xl border p-3 text-ui ${noticeCardClass(kind, passed)}`}>
-        <div className="flex items-center gap-1.5 font-medium">
+        <div className="flex items-center gap-2 font-medium">
           {passed ? <IconShieldCheck size={14} className="text-[var(--ok)]" /> : <IconFailed size={14} className="text-[var(--err)]" />}
           <span>{passed ? "门禁通过" : "门禁未通过"} · 测试数 {String(item.data.test_count ?? 0)}</span>
         </div>
@@ -81,7 +82,7 @@ function NoticeRow({ item }: { item: ThreadItemRecord }) {
     const approve = item.data.verdict === "approve";
     return (
       <div className={`rounded-xl border p-3 text-ui ${noticeCardClass(kind, approve)}`}>
-        <div className="flex items-center gap-1.5 font-medium">
+        <div className="flex items-center gap-2 font-medium">
           {approve ? <IconDone size={14} className="text-[var(--ok)]" /> : <IconWarning size={14} className="text-[var(--warn)]" />}
           <span>{approve ? "审查通过" : "审查要求修改"} · {String(item.data.findings_count ?? 0)} 项发现</span>
         </div>
@@ -114,10 +115,10 @@ function PendingApprovalCard({ item, deciding, onDecide }: { item: ThreadItemRec
   return (
     <div id={`approval-${approvalId}`} className="rounded-xl border border-[var(--warn)]/40 bg-[var(--warn-soft)] p-3 text-ui space-y-2">
       <div className="flex items-start gap-2">
-        <IconShieldLock size={16} className="mt-0.5 shrink-0 text-[var(--warn)]" />
+        <IconShieldLock size={16} className="mt-1 shrink-0 text-[var(--warn)]" />
         <div className="min-w-0 flex-1">
           <div className="font-medium text-[var(--text)]">{kind === "escalation" ? "任务升级需要你决策" : "权限审批"}</div>
-          <div className="mt-0.5 whitespace-pre-wrap break-all font-mono text-xs text-[var(--text-secondary)]">{detail}</div>
+          <div className="mt-1 whitespace-pre-wrap break-all font-mono text-xs text-[var(--text-secondary)]">{detail}</div>
         </div>
       </div>
       <div className="flex justify-end gap-2">
@@ -125,7 +126,7 @@ function PendingApprovalCard({ item, deciding, onDecide }: { item: ThreadItemRec
           <IconClose size={12} />
           <span>拒绝</span>
         </button>
-        <button type="button" disabled={deciding} onClick={() => onDecide(true)} className="flex h-7 items-center gap-1 rounded-lg bg-[var(--ok)] px-2.5 text-xs font-medium text-[var(--on-solid)] transition-[transform,opacity,background-color] duration-120 active:scale-[0.97] cursor-pointer disabled:opacity-45">
+        <button type="button" disabled={deciding} onClick={() => onDecide(true)} className="flex h-7 items-center gap-1 rounded-lg bg-[var(--ok)] px-3 text-xs font-medium text-[var(--on-solid)] transition-[transform,opacity,background-color] duration-120 active:scale-[0.97] cursor-pointer disabled:opacity-45">
           <IconCheck size={12} />
           <span>允许</span>
         </button>
@@ -302,13 +303,13 @@ export function PipelineTaskView() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-[var(--bg)]">
-      <div className="border-b border-[var(--border)] bg-[var(--panel)] px-4 py-3 space-y-2.5">
+      <div className="border-b border-[var(--border)] bg-[var(--panel)] px-4 py-3 space-y-3">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0 space-y-1">
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-mono text-base font-semibold">{briefId}</span>
-              <span className={`rounded-full px-2 py-0.5 font-mono text-2xs tabular-nums ${statusClass(task.status)}`}>{task.status}</span>
-              <span className="rounded-full bg-[var(--panel-alt)] px-2 py-0.5 font-mono text-2xs tabular-nums text-[var(--muted)]">{task.stage}</span>
+              <span className={`rounded-full px-2 py-1 font-mono text-2xs tabular-nums ${statusClass(task.status)}`}>{task.status}</span>
+              <span className="rounded-full bg-[var(--panel-alt)] px-2 py-1 font-mono text-2xs tabular-nums text-[var(--muted)]">{task.stage}</span>
             </div>
             <div className="min-w-0 truncate text-ui font-medium">{task.brief.title}</div>
             <div className="flex flex-wrap items-center gap-3 text-xs text-[var(--muted)]">
@@ -317,28 +318,28 @@ export function PipelineTaskView() {
               {bounces > 0 && <span>回环 {bounces}</span>}
             </div>
           </div>
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-2">
             {showRecovery && (
-              <button type="button" onClick={() => void taskAction("retry")} className="flex h-8 items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3 text-xs font-medium text-[var(--on-solid)] transition-[transform,opacity,background-color] duration-120 active:scale-[0.97] cursor-pointer">
+              <button type="button" onClick={() => void taskAction("retry")} className="flex h-8 items-center gap-2 rounded-lg bg-[var(--accent)] px-3 text-xs font-medium text-[var(--on-solid)] transition-[transform,opacity,background-color] duration-120 active:scale-[0.97] cursor-pointer">
                 <IconRetry size={14} />
                 <span>重试阶段</span>
               </button>
             )}
             {task.worktree && (
-              <button type="button" disabled={handoffBusy} onClick={() => void handoff()} className="flex h-8 items-center gap-1.5 rounded-lg border border-[var(--border)] px-2.5 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] cursor-pointer disabled:opacity-45">
+              <button type="button" disabled={handoffBusy} onClick={() => void handoff()} className="flex h-8 items-center gap-2 rounded-lg border border-[var(--border)] px-3 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] cursor-pointer disabled:opacity-45">
                 <IconModeCode size={14} />
                 <span>{handoffBusy ? "接管中..." : "在会话中接管"}</span>
               </button>
             )}
             {task.status !== "DONE" && task.status !== "BLOCKED" && (
-              <button type="button" onClick={() => void taskAction("skip")} className="flex h-8 items-center gap-1.5 rounded-lg border border-[var(--border)] px-2.5 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] cursor-pointer">
+              <button type="button" onClick={() => void taskAction("skip")} className="flex h-8 items-center gap-2 rounded-lg border border-[var(--border)] px-3 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] cursor-pointer">
                 <IconSkip size={14} />
                 <span>跳过任务</span>
               </button>
             )}
           </div>
         </div>
-        <div className="inline-flex rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] p-0.5">
+        <div className="inline-flex rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] p-1">
           {(["stream", "brief"] as const).map((key) => (
             <button key={key} type="button" onClick={() => setTab(key)} className={`h-7 rounded-md px-3 text-xs font-medium transition-colors cursor-pointer ${tab === key ? "bg-[var(--panel)] text-[var(--text)] surface-card" : "text-[var(--muted)] hover:text-[var(--text)]"}`}>
               {key === "stream" ? "实时执行流" : "任务书与阶段历史"}
@@ -359,7 +360,7 @@ export function PipelineTaskView() {
                 const rendered = renderItem(block.item);
                 return rendered ? <div key={`${block.item.seq}-${block.item.item_key ?? index}`} className="min-w-0 max-w-full">{rendered}</div> : null;
               })}
-              {displayItems.length === 0 && <div className="rounded-xl border border-[var(--border)] bg-[var(--panel)] p-6 text-center text-ui text-[var(--muted)]">暂无执行轨迹</div>}
+              {displayItems.length === 0 && <MascotEmpty name="scene-trace" size={64} title="暂无执行轨迹" description="任务开始后，执行动作会实时显示在这里。" className="rounded-xl border border-[var(--border)] bg-[var(--panel)] p-6" />}
               {task.status === "RUNNING" && (
                 <div className="space-y-1">
                   {liveThinking?.text && <ExecutionTraceBox items={[]} cwd={task.worktree || undefined} threadId={streamKey} liveThinking={liveThinking} live />}
@@ -383,8 +384,8 @@ export function PipelineTaskView() {
                 </div>
                 <div>
                   <div className="font-semibold">允许修改范围</div>
-                  <div className="mt-1 flex flex-wrap gap-1.5 font-mono text-xs">
-                    {task.brief.scope.paths.map((path) => <span key={path} className="rounded-md bg-[var(--panel-alt)] px-2 py-0.5">{path}</span>)}
+                  <div className="mt-1 flex flex-wrap gap-2 font-mono text-xs">
+                    {task.brief.scope.paths.map((path) => <span key={path} className="rounded-md bg-[var(--panel-alt)] px-2 py-1">{path}</span>)}
                   </div>
                 </div>
                 {task.brief.non_goals.length > 0 && (
@@ -418,14 +419,14 @@ export function PipelineTaskView() {
       {(showControl || showRecovery) && (
         <div className="border-t border-[var(--border)] bg-[var(--panel)] px-4 py-3">
           <div className="mx-auto flex w-full max-w-3xl flex-col gap-2">
-            {controlMsg && <div className="rounded-lg bg-[var(--ok-soft)] px-2.5 py-1.5 text-xs text-[var(--ok)]">{controlMsg}</div>}
-            {controlErr && <div className="rounded-lg bg-[var(--err-soft)] px-2.5 py-1.5 text-xs text-[var(--err)]">{controlErr}</div>}
+            {controlMsg && <div className="rounded-lg bg-[var(--ok-soft)] px-3 py-2 text-xs text-[var(--ok)]">{controlMsg}</div>}
+            {controlErr && <div className="rounded-lg bg-[var(--err-soft)] px-3 py-2 text-xs text-[var(--err)]">{controlErr}</div>}
             {uncertain.length > 0 && (
-              <div className="rounded-lg bg-[var(--warn-soft)] p-2 space-y-1.5">
+              <div className="rounded-lg bg-[var(--warn-soft)] p-2 space-y-2">
                 {uncertain.map((message) => (
                   <div key={message.id} className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--warn)]">
                     <span className="min-w-0 flex-1 truncate">投递不确定：{message.body}</span>
-                    <span className="flex gap-1.5">
+                    <span className="flex gap-2">
                       <button type="button" onClick={() => void resolveUncertain(message.id, "retry")} className="h-6 rounded-md bg-[var(--panel)] px-2 font-medium transition-colors hover:bg-[var(--hover)] cursor-pointer">重试投递</button>
                       <button type="button" onClick={() => void resolveUncertain(message.id, "drop")} className="h-6 rounded-md bg-[var(--panel)] px-2 font-medium text-[var(--err)] transition-colors hover:bg-[var(--hover)] cursor-pointer">丢弃</button>
                     </span>
@@ -444,20 +445,20 @@ export function PipelineTaskView() {
                 />
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="font-mono text-2xs tabular-nums text-[var(--muted)]">{activeWorker.id} · {activeWorker.status}</div>
-                  <div className="flex flex-wrap gap-1.5">
-                    <button type="button" disabled={sending || !inputText.trim()} onClick={() => void sendWorker("steer")} className="flex h-8 items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3 text-xs font-medium text-[var(--on-solid)] transition-[transform,opacity,background-color] duration-120 active:scale-[0.97] cursor-pointer disabled:opacity-45">
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" disabled={sending || !inputText.trim()} onClick={() => void sendWorker("steer")} className="flex h-8 items-center gap-2 rounded-lg bg-[var(--accent)] px-3 text-xs font-medium text-[var(--on-solid)] transition-[transform,opacity,background-color] duration-120 active:scale-[0.97] cursor-pointer disabled:opacity-45">
                       <IconSteer size={14} />
                       <span>插话</span>
                     </button>
-                    <button type="button" disabled={sending || !inputText.trim()} onClick={() => void sendWorker("queue")} className="flex h-8 items-center gap-1.5 rounded-lg border border-[var(--border)] px-2.5 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] cursor-pointer disabled:opacity-45">
+                    <button type="button" disabled={sending || !inputText.trim()} onClick={() => void sendWorker("queue")} className="flex h-8 items-center gap-2 rounded-lg border border-[var(--border)] px-3 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] cursor-pointer disabled:opacity-45">
                       <IconQueue size={14} />
                       <span>排队</span>
                     </button>
-                    <button type="button" onClick={() => void interruptWorker()} className="flex h-8 items-center gap-1.5 rounded-lg border border-[var(--err)]/30 px-2.5 text-xs font-medium text-[var(--err)] transition-colors hover:bg-[var(--err-soft)] cursor-pointer">
+                    <button type="button" onClick={() => void interruptWorker()} className="flex h-8 items-center gap-2 rounded-lg border border-[var(--err)]/30 px-3 text-xs font-medium text-[var(--err)] transition-colors hover:bg-[var(--err-soft)] cursor-pointer">
                       <IconStop size={14} />
                       <span>中断</span>
                     </button>
-                    <button type="button" onClick={() => void loadQueue()} className="flex h-8 items-center gap-1.5 rounded-lg border border-[var(--border)] px-2.5 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] cursor-pointer">
+                    <button type="button" onClick={() => void loadQueue()} className="flex h-8 items-center gap-2 rounded-lg border border-[var(--border)] px-3 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] cursor-pointer">
                       <IconQueue size={14} />
                       <span>队列</span>
                     </button>
@@ -476,9 +477,9 @@ export function PipelineTaskView() {
               </>
             )}
             {showRecovery && (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[var(--err-soft)] p-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[var(--err-soft)] p-3">
                 <span className="text-xs text-[var(--err)]">任务需要人工恢复。可直接重试、跳过，或接管隔离 Worktree 修复后返回重试。</span>
-                <span className="flex gap-1.5">
+                <span className="flex gap-2">
                   <button type="button" onClick={() => void taskAction("retry")} className="flex h-7 items-center gap-1 rounded-md bg-[var(--accent)] px-2 text-xs font-medium text-[var(--on-solid)] transition-[transform,opacity,background-color] duration-120 active:scale-[0.97] cursor-pointer"><IconRetry size={14} />重试阶段</button>
                   <button type="button" onClick={() => void taskAction("skip")} className="flex h-7 items-center gap-1 rounded-md border border-[var(--border)] px-2 text-xs font-medium transition-colors hover:bg-[var(--hover)] cursor-pointer"><IconSkip size={14} />跳过任务</button>
                   {task.worktree && <button type="button" disabled={handoffBusy} onClick={() => void handoff()} className="flex h-7 items-center gap-1 rounded-md border border-[var(--border)] px-2 text-xs font-medium transition-colors hover:bg-[var(--hover)] cursor-pointer disabled:opacity-45"><IconModeCode size={14} />在会话中接管 Worktree</button>}

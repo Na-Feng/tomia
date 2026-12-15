@@ -7,6 +7,7 @@ import { rpc } from "../api";
 import { store, useWorkbenchSelector, shallowEqual } from "../store";
 import { compactThread, exportThreadDownload, forkThread, handoffThread, restoreAndOpenThread, searchThreads } from "../threadActions";
 import { pushToast } from "../toast";
+import { openUpdateModal } from "../update";
 import { summarizeThreadAttention } from "../turnInsights";
 import { Dialog, MOD_KEY } from "./Overlay";
 import type { SettingsTab } from "../router";
@@ -35,6 +36,10 @@ function useQuickActions(activeThread: ThreadRecord | undefined, waitingCount: n
       {
         id: "theme", label: theme === "dark" ? "切换亮色主题" : "切换暗色主题", keywords: "theme 主题 亮色 暗色 dark light", icon: <IconCheck size={14} />,
         run: () => store.setTheme(theme === "dark" ? "light" : "dark"),
+      },
+      {
+        id: "check-updates", label: "检查更新与版本", keywords: "update upgrade release version 更新 升级 版本", icon: <IconRefresh size={14} />,
+        run: () => openUpdateModal(true),
       },
       settings("general", "设置：通用"),
       settings("providers", "设置：供应商与模型"),
@@ -169,11 +174,11 @@ export function CommandPalette({ open, onClose, onOpenSearch }: { open: boolean;
   }, [activeIndex]);
 
   let rowIndex = -1;
-  const rowClass = (active: boolean) => `flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-ui transition-colors cursor-pointer ${active ? "surface-selected font-medium" : "text-[var(--text-secondary)] hover:bg-[var(--hover)] hover:text-[var(--text)]"}`;
+  const rowClass = (active: boolean) => `flex h-9 w-full items-center gap-3 rounded-lg px-3 text-left text-ui transition-colors cursor-pointer ${active ? "surface-selected font-medium" : "text-[var(--text-secondary)] hover:bg-[var(--hover)] hover:text-[var(--text)]"}`;
 
   return (
     <Dialog open={open} onClose={onClose} label="全局命令与搜索" size="md" className="self-start mt-12">
-      <div className="overflow-hidden rounded-2xl border border-[var(--border-strong)] surface-popover" onKeyDown={onKeyDown}>
+      <div className="overflow-hidden rounded-xl border border-[var(--border-strong)] surface-popover" onKeyDown={onKeyDown}>
         <div className="flex h-12 items-center gap-2 border-b border-[var(--border)] px-4">
           <IconSearch size={16} className="shrink-0 text-[var(--muted)]" />
           <input
@@ -183,12 +188,12 @@ export function CommandPalette({ open, onClose, onOpenSearch }: { open: boolean;
             placeholder="搜索会话、工作区文件或输入命令…"
             className="min-w-0 flex-1 bg-transparent text-ui text-[var(--text)] placeholder:text-[var(--muted)] focus:outline-none"
           />
-          <span className="shrink-0 rounded-md border border-[var(--border)] px-1.5 py-0.5 text-2xs font-mono tabular-nums text-[var(--muted)]">{MOD_KEY}K</span>
+          <span className="shrink-0 rounded-md border border-[var(--border)] px-2 py-1 text-2xs font-mono tabular-nums text-[var(--muted)]">{MOD_KEY}K</span>
         </div>
         <div ref={listRef} className="max-h-96 overflow-y-auto px-2 py-2">
           {filteredActions.length > 0 && (
             <>
-              <div className="px-2.5 pb-1 text-xs text-[var(--muted)]">命令</div>
+              <div className="px-3 pb-1 text-xs text-[var(--muted)]">命令</div>
               {filteredActions.map((action) => {
                 rowIndex += 1;
                 const index = rowIndex;
@@ -196,7 +201,7 @@ export function CommandPalette({ open, onClose, onOpenSearch }: { open: boolean;
                   <button key={action.id} type="button" data-index={index} onMouseEnter={() => setActiveIndex(index)} onClick={() => runAction(action)} className={rowClass(index === activeIndex)}>
                     <span className={`shrink-0 ${index === activeIndex ? "text-[var(--text)]" : "text-[var(--muted)]"}`}>{action.icon}</span>
                     <span className="min-w-0 flex-1 truncate">{action.label}</span>
-                    {action.hint && <span className="shrink-0 rounded-md border border-[var(--border)] px-1.5 py-0.5 font-mono text-2xs tabular-nums text-[var(--muted)]">{action.hint}</span>}
+                    {action.hint && <span className="shrink-0 rounded-md border border-[var(--border)] px-2 py-1 font-mono text-2xs tabular-nums text-[var(--muted)]">{action.hint}</span>}
                   </button>
                 );
               })}
@@ -204,7 +209,7 @@ export function CommandPalette({ open, onClose, onOpenSearch }: { open: boolean;
           )}
           {fileHits.length > 0 && (
             <>
-              <div className="px-2.5 pb-1 pt-2 text-xs text-[var(--muted)]">工作区文件</div>
+              <div className="px-3 pb-1 pt-2 text-xs text-[var(--muted)]">工作区文件</div>
               {fileHits.map((file) => {
                 rowIndex += 1;
                 const index = rowIndex;
@@ -220,7 +225,7 @@ export function CommandPalette({ open, onClose, onOpenSearch }: { open: boolean;
           )}
           {hits.length > 0 && (
             <>
-              <div className="px-2.5 pb-1 pt-2 text-xs text-[var(--muted)]">会话</div>
+              <div className="px-3 pb-1 pt-2 text-xs text-[var(--muted)]">会话</div>
               {hits.map((hit) => {
                 rowIndex += 1;
                 const index = rowIndex;
@@ -233,7 +238,7 @@ export function CommandPalette({ open, onClose, onOpenSearch }: { open: boolean;
                       {hit.snippet ? <span className="block truncate text-xs text-[var(--muted)]">{hit.snippet}</span> : null}
                     </span>
                     {archived ? (
-                      <span className="flex shrink-0 items-center gap-1 rounded-full bg-[var(--panel-alt)] px-1.5 py-0.5 text-2xs tabular-nums text-[var(--muted)]">已归档 · 恢复并打开</span>
+                      <span className="flex shrink-0 items-center gap-1 rounded-full bg-[var(--panel-alt)] px-2 py-1 text-2xs tabular-nums text-[var(--muted)]">已归档 · 恢复并打开</span>
                     ) : (
                       <span className="shrink-0 text-2xs font-mono tabular-nums text-[var(--muted)]">{hit.engine}</span>
                     )}
@@ -242,8 +247,8 @@ export function CommandPalette({ open, onClose, onOpenSearch }: { open: boolean;
               })}
             </>
           )}
-          {totalCount === 0 && <div className="px-2.5 py-4 text-center text-xs text-[var(--muted)]">没有匹配的命令或会话</div>}
-          {error && <div className="px-2.5 pt-1 text-xs text-[var(--err)]">{error}</div>}
+          {totalCount === 0 && <div className="px-3 py-4 text-center text-xs text-[var(--muted)]">没有匹配的命令或会话</div>}
+          {error && <div className="px-3 pt-1 text-xs text-[var(--err)]">{error}</div>}
         </div>
       </div>
     </Dialog>

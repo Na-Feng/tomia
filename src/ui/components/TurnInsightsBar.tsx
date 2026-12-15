@@ -120,11 +120,11 @@ export function LiveTodoDock({ items }: { items: ThreadItemRecord[] }) {
           {snapshot.todos.map((todo, idx) => (
             <div key={`${idx}-${todo.content}`} className="flex items-start gap-2 text-xs">
               {todo.status === "completed" ? (
-                <IconDone size={12} className="mt-0.5 shrink-0 text-[var(--ok)]" />
+                <IconDone size={12} className="mt-1 shrink-0 text-[var(--ok)]" />
               ) : todo.status === "in_progress" ? (
-                <IconSpinner size={12} className="mt-0.5 shrink-0 animate-spin text-[var(--link)]" />
+                <IconSpinner size={12} className="mt-1 shrink-0 animate-spin text-[var(--link)]" />
               ) : (
-                <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--border-strong)]" />
+                <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--border-strong)]" />
               )}
               <span className={todo.status === "completed" ? "line-through text-[var(--muted)]" : todo.status === "in_progress" ? "font-medium text-[var(--text)]" : "text-[var(--text-secondary)]"}>
                 {todo.content}
@@ -150,9 +150,9 @@ export function TurnChangesStrip({
   const totalAdd = files.reduce((sum, f) => sum + f.additions, 0);
   const totalDel = files.reduce((sum, f) => sum + f.deletions, 0);
   return (
-    <div className="min-w-0 max-w-full rounded-xl border border-[var(--border)] bg-[var(--panel)]/85 px-3 py-2 space-y-1.5 surface-card">
+    <div className="min-w-0 max-w-full rounded-xl border border-[var(--border)] bg-[var(--panel)]/85 px-3 py-2 space-y-2 surface-card">
       <div className="flex items-center justify-between gap-2 text-xs">
-        <span className="flex min-w-0 items-center gap-1.5 text-[var(--text-secondary)]">
+        <span className="flex min-w-0 items-center gap-2 text-[var(--text-secondary)]">
           <IconEdit size={12} className="shrink-0 text-[var(--muted)]" />
           <span className="font-medium text-[var(--text)]">本轮改动 {files.length} 个文件</span>
           {(totalAdd > 0 || totalDel > 0) && (
@@ -165,19 +165,19 @@ export function TurnChangesStrip({
         <button
           type="button"
           onClick={onOpenDiff}
-          className="flex h-6 shrink-0 items-center gap-1 rounded-md px-1.5 text-xs font-medium text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
+          className="flex h-6 shrink-0 items-center gap-1 rounded-md px-2 text-xs font-medium text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
         >
           <IconDiff size={12} />
           <span>查看变更面板</span>
         </button>
       </div>
-      <div className="flex flex-wrap gap-1.5">
+      <div className="flex flex-wrap gap-2">
         {files.map((file) => (
           <Tooltip key={file.path} content={`点击查看 ${file.path} 的 Diff 或文件内容`}>
             <button
               type="button"
               onClick={() => onOpenFile(file.path)}
-              className="inline-flex h-6 max-w-64 items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--panel-alt)]/75 px-2 font-mono text-xs text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
+              className="inline-flex h-6 max-w-64 items-center gap-2 rounded-md border border-[var(--border)] bg-[var(--panel-alt)]/75 px-2 font-mono text-xs text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
             >
               <IconFile size={12} className="shrink-0 text-[var(--muted)]" />
               <span className="truncate">{file.path}</span>
@@ -228,12 +228,12 @@ export function PlanExecuteBar({ thread }: { thread: ThreadRecord }) {
         <IconModeCode size={14} className="shrink-0 text-[var(--link)]" />
         <span className="truncate">方案分析完成，可一键切回编码模式实施</span>
       </div>
-      <div className="flex shrink-0 items-center gap-1.5">
+      <div className="flex shrink-0 items-center gap-2">
         <button
           type="button"
           disabled={busy}
           onClick={() => void switchAndTweak()}
-          className="h-7 rounded-lg border border-[var(--border-strong)] bg-[var(--panel)] px-2.5 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] disabled:opacity-50 cursor-pointer"
+          className="h-7 rounded-lg border border-[var(--border-strong)] bg-[var(--panel)] px-3 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] disabled:opacity-50 cursor-pointer"
         >
           切换编码并补充
         </button>
@@ -241,7 +241,7 @@ export function PlanExecuteBar({ thread }: { thread: ThreadRecord }) {
           type="button"
           disabled={busy}
           onClick={() => void executeNow()}
-          className="flex h-7 items-center gap-1 rounded-lg bg-[var(--brand)] px-2.5 text-xs font-medium text-[var(--on-solid)] transition-[transform,opacity,background-color] duration-120 hover:opacity-95 active:scale-[0.97] disabled:opacity-50 cursor-pointer"
+          className="flex h-7 items-center gap-1 rounded-lg bg-[var(--brand)] px-3 text-xs font-medium text-[var(--on-solid)] transition-[transform,opacity,background-color] duration-120 hover:opacity-95 active:scale-[0.97] disabled:opacity-50 cursor-pointer"
         >
           <IconSend size={12} />
           <span>{busy ? "启动中…" : "切换编码并执行"}</span>

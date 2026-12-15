@@ -14,13 +14,12 @@ import { EffortSlider } from "./EffortSlider";
 import { ComposerAttachmentsStrip, MentionPopover, PastedSnippetDialog, PromptSuggestionOverlay, type ComposerDraftImage } from "./MentionPopover";
 import { useComposerMentions } from "./useComposerMentions";
 import { resolveComposerPlaceholder } from "../composerStatusUtils";
-import type { ModelSelection } from "./ModelSelector";
+import { ModelSelector, type ModelSelection } from "./ModelSelector";
 import type { ContextAttachment, DiscoveredSkill } from "../../types";
 import { buildSlashEntries, type SlashEntry } from "../slashUtils";
 import { compactThread, exportThreadDownload, forkThread, handoffThread, listSkills, openArtifactInInspector } from "../threadActions";
 import { MOD_KEY, Menu, Popover, Tooltip, hasOpenLayer } from "./Overlay";
 import { ComposerWorkspaceControls, ContextUsage, PermissionModeButton, QueuedBar, formatEffortLabel, isTurnActive } from "./ComposerStatus";
-const ModelSelector = lazy(() => import("./ModelSelector").then((m) => ({ default: m.ModelSelector })));
 const CollabTeamButton = lazy(() => import("./CollabTeamPopover").then((m) => ({ default: m.CollabTeamButton })));
 const FusionPairButton = lazy(() => import("./FusionPairPopover").then((m) => ({ default: m.FusionPairButton })));
 const SlashMenu = lazy(() => import("./SlashMenu").then((m) => ({ default: m.SlashMenu })));
@@ -78,6 +77,7 @@ export function Composer({
   const [historyStash, setHistoryStash] = useState("");
   const promptHistoryRef = useRef<string[]>(loadPromptHistory());
   const [sending, setSending] = useState(false);
+  const sendingRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const [switching, setSwitching] = useState(false);
@@ -220,6 +220,7 @@ export function Composer({
     : state.draftModel;
 
   const isRunning = isTurnActive(thread);
+  const showLiveBeam = thread?.status === "RUNNING" || sending;
   const isStandalone = thread ? thread.workspace_mode === "none" : state.draftMode === "none";
   const interactionMode: ThreadInteractionMode = thread ? (thread.interaction_mode ?? "code") : state.draftInteractionMode;
   const draftEmpty = !text.trim() && images.length === 0 && attachedFiles.length === 0 && contextAttachments.length === 0 && pastedSnippets.length === 0;
@@ -382,34 +383,46 @@ export function Composer({
     }
   }
 
+  function toggleAssistantSelection(id: string) {
+    setSelectedAssistants((prev) => prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]);
+    setAssistantMenu(false);
+    textareaRef.current?.focus({ preventScroll: true });
+  }
+
   async function handleSend(delivery?: "queue" | "steer" | "interrupt") {
+    if (sendingRef.current) return;
     if (!isRunning && slashQuery === null && await tryExecuteTypedSlash()) return;
     if (isRunning && interactionMode === "collab") { setError("协作流水线严格串行运行中，请先停止当前协作"); return; }
     if (images.some((img) => img.uploading)) { setError("图片上传中，请稍候"); return; }
     if (fileUploading > 0) { setError("文件上传中，请稍候"); return; }
     const readyImages = images.map((img) => img.attachment).filter((a): a is ImageAttachment => Boolean(a));
     if (!text.trim() && readyImages.length === 0 && attachedFiles.length === 0 && contextAttachments.length === 0 && pastedSnippets.length === 0 && selectedAssistants.length === 0) return;
-    const finalText = composeUserMessageWithPastes(text, attachedFiles, pastedSnippets);
+
+    const snap = { key: activeDraftKey, text, attachedFiles, contextAttachments, pastedSnippets, images, assistants: selectedAssistants };
+    const finalText = composeUserMessageWithPastes(snap.text, snap.attachedFiles, snap.pastedSnippets);
+    sendingRef.current = true;
     setSending(true);
     setError(null);
+    if (snap.text.trim()) promptHistoryRef.current = recordPromptHistory(snap.text);
+    setHistoryCursor(-1); setHistoryStash(""); setText(""); setAttachedFiles([]); setContextAttachments([]); setPastedSnippets([]); setImages([]); setSelectedAssistants([]);
+    closeMentions();
+    clearThreadDraft(snap.key);
+    window.setTimeout(() => resizeTextarea(textareaRef.current), 0);
     try {
-      await store.sendFromComposer(finalText, readyImages, delivery, contextAttachments, selectedAssistants.length ? selectedAssistants : undefined);
-      if (text.trim()) promptHistoryRef.current = recordPromptHistory(text);
-      setHistoryCursor(-1);
-      setHistoryStash("");
-      setText("");
-      setAttachedFiles([]);
-      setContextAttachments([]);
-      setPastedSnippets([]);
-      clearThreadDraft(activeDraftKey);
-      for (const img of images) URL.revokeObjectURL(img.previewUrl);
-      setImages([]);
-      setSelectedAssistants([]);
-      closeMentions();
-      window.setTimeout(() => resizeTextarea(textareaRef.current), 0);
+      await store.sendFromComposer(finalText, readyImages, delivery, snap.contextAttachments, snap.assistants.length ? snap.assistants : undefined);
+      for (const img of snap.images) URL.revokeObjectURL(img.previewUrl);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+      const cur = draftRef.current;
+      if (cur.key === snap.key && !cur.text && !cur.attachedFiles.length && !cur.contextAttachments.length && !cur.pastedSnippets.length) {
+        setText(snap.text); setAttachedFiles(snap.attachedFiles); setContextAttachments(snap.contextAttachments); setPastedSnippets(snap.pastedSnippets); setImages(snap.images); setSelectedAssistants(snap.assistants);
+        saveThreadDraft(snap.key, { text: snap.text, attachedFiles: snap.attachedFiles, contextAttachments: snap.contextAttachments, pastedSnippets: snap.pastedSnippets });
+        window.setTimeout(() => resizeTextarea(textareaRef.current), 0);
+      } else {
+        for (const img of snap.images) URL.revokeObjectURL(img.previewUrl);
+      }
     } finally {
+      sendingRef.current = false;
       setSending(false);
     }
   }
@@ -496,7 +509,7 @@ export function Composer({
   const slashEntries = slashQuery !== null ? buildSlashEntries(slashQuery, slashSkills, Boolean(thread)) : [];
 
   return (
-    <div className={variant === "centered" ? "w-full" : "composer-dock-shell bg-[var(--bg)] px-4 md:px-8 pb-4 pt-1"}>
+    <div className={variant === "centered" ? "w-full" : "composer-dock-shell bg-[var(--bg)] px-6 md:px-12 pb-6 pt-2"}>
       <div className="mx-auto max-w-3xl">
         <AssistantStatusStrip threadId={thread?.id} />
         <QueuedBar
@@ -515,7 +528,7 @@ export function Composer({
         />
         <div
           ref={cardContainerRef}
-          className={`relative rounded-2xl border bg-[var(--sidebar)] surface-composer ${isRunning ? "surface-composer-live" : ""} transition-colors ${dragging ? "border-[var(--border-strong)] border-dashed" : "border-[var(--border)]"}`}
+          className={`relative rounded-xl border bg-[var(--sidebar)] surface-composer transition-colors ${dragging ? "border-[var(--border-strong)] border-dashed" : "border-[var(--border)]"}`}
           onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
           onDragLeave={() => setDragging(false)}
           onDrop={(e) => {
@@ -524,16 +537,14 @@ export function Composer({
             if (e.dataTransfer.files.length) void addFiles(e.dataTransfer.files);
           }}
         >
-          <Popover open={switching} onClose={() => setSwitching(false)} anchorRef={modelButtonRef} side="top" align="end" className="w-112 max-w-[calc(100vw-32px)] p-3">
+          <Popover open={switching} onClose={() => setSwitching(false)} anchorRef={modelButtonRef} side="top" align="end" className="w-112 max-w-[calc(100vw-32px)] p-3 flex flex-col overflow-hidden">
             {switching ? (
-              <Suspense fallback={null}>
-                <ModelSelector
-                  value={activeSpec}
-                  discovery={state.discovery}
-                  onChange={(next) => { void handleModelChange(next); }}
-                  onSelectComplete={() => setSwitching(false)}
-                />
-              </Suspense>
+              <ModelSelector
+                value={activeSpec}
+                discovery={state.discovery}
+                onChange={(next) => { void handleModelChange(next); }}
+                onSelectComplete={() => setSwitching(false)}
+              />
             ) : null}
           </Popover>
 
@@ -551,8 +562,8 @@ export function Composer({
             />
           </Popover>
 
-          <Popover side="top" className="w-56 p-1.5" open={modeMenu} onClose={() => setModeMenu(false)} anchorRef={modeButtonRef}>
-            <div className="space-y-0.5">
+          <Popover side="top" className="w-56 p-2" open={modeMenu} onClose={() => setModeMenu(false)} anchorRef={modeButtonRef}>
+            <div className="space-y-1">
               {modeOptions.map((option) => {
                 const OptionIcon = option.icon;
                 const disabledReason = option.disabled ? (isStandalone ? "自由对话（无目录）不支持该模式" : "Worktree 会话不支持协作模式") : "";
@@ -561,7 +572,7 @@ export function Composer({
                     type="button"
                     disabled={option.disabled}
                     onClick={() => { setModeMenu(false); selectMode(option.key); }}
-                    className="flex h-8 w-full items-center gap-2 rounded-lg px-2.5 text-left text-ui text-[var(--text)] transition-colors hover:bg-[var(--hover)] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                    className="flex h-8 w-full items-center gap-2 rounded-lg px-3 text-left text-ui text-[var(--text)] transition-colors hover:bg-[var(--hover)] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
                   >
                     <OptionIcon size={14} className="shrink-0 text-[var(--muted)]" />
                     <span className="min-w-0 flex-1 truncate">{option.label}</span>
@@ -604,15 +615,17 @@ export function Composer({
           />
 
           <div
-            className={`-mx-px -mt-px rounded-2xl border bg-[var(--panel)] px-4 pt-3 pb-2.5 surface-composer-card transition-colors ${dragging ? "border-[var(--border-strong)] border-dashed bg-[var(--hover)]" : "border-[var(--border-strong)] focus-within:border-[var(--text)]/35"}`}
+            data-composer-live={showLiveBeam ? "true" : undefined}
+            className={`relative overflow-hidden -mx-px -mt-px rounded-xl border bg-[var(--panel)] px-4 pt-4 pb-3 surface-composer-card transition-colors ${dragging ? "border-[var(--border-strong)] border-dashed bg-[var(--hover)]" : "border-[var(--border-strong)] focus-within:border-[var(--text)]/35"}`}
           >
+            {showLiveBeam && <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-0.5 bg-[var(--border)] live-beam-track" />}
             {selectedAssistants.length > 0 && (
-              <div className="mb-2 flex flex-wrap items-center gap-1.5">
+              <div className="mb-2 flex flex-wrap items-center gap-2">
                 {selectedAssistants.map((id) => {
                   const assistant = state.assistants.find((item) => item.id === id);
                   if (!assistant) return null;
                   return (
-                    <span key={id} className="flex h-7 items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--panel-alt)] pl-1 pr-1.5 text-xs">
+                    <span key={id} className="flex h-7 items-center gap-2 rounded-lg border border-[var(--border-strong)] bg-[var(--panel-alt)] pl-1 pr-2 text-xs">
                       <AssistantAvatar avatar={assistant.avatar} name={assistant.name} size={18} />
                       <span className="max-w-32 truncate font-medium text-[var(--text)]">{assistant.name}</span>
                       <button type="button" aria-label={`移除${assistant.name}`} onClick={() => setSelectedAssistants((prev) => prev.filter((item) => item !== id))} className="text-[var(--muted)] transition-colors hover:text-[var(--err)] cursor-pointer">×</button>
@@ -793,8 +806,8 @@ export function Composer({
                               type="button"
                               disabled={Boolean(assistant.invalid)}
                               title={assistant.invalid ?? assistant.description}
-                              onClick={() => setSelectedAssistants((prev) => prev.includes(assistant.id) ? prev.filter((item) => item !== assistant.id) : [...prev, assistant.id])}
-                              className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left transition-colors disabled:opacity-40 cursor-pointer ${picked ? "bg-[var(--panel-alt)]" : "hover:bg-[var(--hover)]"}`}
+                              onClick={() => toggleAssistantSelection(assistant.id)}
+                              className={`flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left transition-colors disabled:opacity-40 cursor-pointer ${picked ? "bg-[var(--panel-alt)]" : "hover:bg-[var(--hover)]"}`}
                             >
                               <AssistantAvatar avatar={assistant.avatar} name={assistant.name} size={22} />
                               <span className="min-w-0 flex-1">
@@ -811,7 +824,7 @@ export function Composer({
                 )}
               </div>
 
-              <div className="flex min-w-0 items-center gap-1.5">
+              <div className="flex min-w-0 items-center gap-2">
                 {interactionMode === "collab" ? (
                   <Suspense fallback={null}>
                     <CollabTeamButton thread={thread} disabled={isRunning} onError={setError} />
@@ -829,7 +842,7 @@ export function Composer({
                         aria-disabled={isRunning}
                         aria-label="选择引擎、供应商、模型与推理强度"
                         onClick={() => { if (!isRunning) setSwitching((v) => !v); }}
-                        className="flex h-8 max-w-[240px] min-w-0 items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] aria-disabled:opacity-45 aria-disabled:cursor-not-allowed cursor-pointer"
+                        className="flex h-8 max-w-[240px] min-w-0 items-center gap-2 rounded-lg px-2 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] aria-disabled:opacity-45 aria-disabled:cursor-not-allowed cursor-pointer"
                       >
                         {ActiveBrandIcon ? <ActiveBrandIcon size={14} className="shrink-0 text-[var(--muted)]" /> : <IconDesktop size={14} className="shrink-0 text-[var(--muted)]" />}
                         <span className="truncate">{displayModelLabel}</span>
@@ -934,7 +947,7 @@ export function Composer({
                       type="button"
                       aria-label="停止当前回合"
                       onClick={stopRunningTurn}
-                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--brand)] text-[var(--on-solid)] ring-2 ring-[var(--brand-glow)] transition-[transform,opacity,background-color] duration-120 hover:opacity-85 active:scale-[0.95] cursor-pointer"
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--brand)] text-[var(--on-solid)] transition-[transform,opacity,background-color] duration-120 hover:opacity-85 active:scale-[0.95] cursor-pointer"
                     >
                       <IconStop size={12} weight="fill" />
                     </button>
@@ -944,7 +957,7 @@ export function Composer({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 px-2 py-1.5">
+          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 px-3 py-2">
             <div className="flex min-w-0 flex-wrap items-center gap-1">
               <ComposerWorkspaceControls thread={thread} />
               <Tooltip content={isRunning ? "回合进行中无法切换模式" : interactionMode === "collab" ? "协作模式 · 四角色全自动" : interactionMode === "fusion" ? "双擎模式 · 主控 Lead + 副手 Sidekick" : interactionMode === "plan" ? "规划模式 · 只读分析" : "编码模式 · 读写执行"} shortcut="⇧Tab">
@@ -954,7 +967,7 @@ export function Composer({
                   aria-disabled={isRunning}
                   aria-label="切换编码 / 规划 / 双擎 / 协作模式"
                   onClick={() => { if (!isRunning) setModeMenu((v) => !v); }}
-                  className={`flex h-7 items-center gap-1.5 rounded-lg px-2 text-xs font-medium transition-colors cursor-pointer aria-disabled:opacity-45 aria-disabled:cursor-not-allowed ${interactionMode === "plan" || interactionMode === "collab" || interactionMode === "fusion" ? "bg-[var(--panel)] text-[var(--text)] ring-1 ring-[var(--border-strong)]" : "text-[var(--text-secondary)] hover:bg-[var(--hover)] hover:text-[var(--text)]"}`}
+                  className={`flex h-7 items-center gap-2 rounded-lg px-2 text-xs font-medium transition-colors cursor-pointer aria-disabled:opacity-45 aria-disabled:cursor-not-allowed ${interactionMode === "plan" || interactionMode === "collab" || interactionMode === "fusion" ? "bg-[var(--panel)] text-[var(--text)] ring-1 ring-[var(--border-strong)]" : "text-[var(--text-secondary)] hover:bg-[var(--hover)] hover:text-[var(--text)]"}`}
                 >
                   <ModeIcon size={14} className="shrink-0" />
                   <span>{composerModeLabel}</span>

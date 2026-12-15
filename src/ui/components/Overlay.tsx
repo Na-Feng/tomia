@@ -4,6 +4,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { IconCheck, IconSectionClosed, IconSectionOpen } from "../icons";
+import { resolvePopoverPlacement } from "../popoverPlacement";
 
 type Side = "top" | "bottom";
 type Align = "start" | "end" | "center";
@@ -73,7 +74,7 @@ function usePlacement(
   active: boolean, anchorRef: RefObject<HTMLElement | null>, panelRef: RefObject<HTMLElement | null>,
   side: Side, align: Align, offset: number, matchWidth = false,
 ): { style: CSSProperties; side: Side } {
-  const [place, setPlace] = useState<{ top: number; left: number; width?: number; side: Side } | null>(null);
+  const [place, setPlace] = useState<{ top: number; left: number; width?: number; side: Side; maxHeight: number } | null>(null);
   useLayoutEffect(() => {
     if (!active) { setPlace(null); return; }
     const update = () => {
@@ -81,16 +82,15 @@ function usePlacement(
       const panel = panelRef.current;
       if (!anchor || !panel) return;
       const a = anchor.getBoundingClientRect();
-      const width = matchWidth ? a.width : panel.offsetWidth;
-      const height = panel.offsetHeight;
-      const above = a.top - offset - height;
-      const below = a.bottom + offset;
-      let finalSide = side;
-      if (side === "top" && above < 8 && below + height <= window.innerHeight - 8) finalSide = "bottom";
-      if (side === "bottom" && below + height > window.innerHeight - 8 && above >= 8) finalSide = "top";
-      const rawLeft = align === "start" ? a.left : align === "end" ? a.right - width : a.left + a.width / 2 - width / 2;
-      const left = Math.max(8, Math.min(rawLeft, window.innerWidth - width - 8));
-      setPlace({ top: finalSide === "top" ? above : below, left, ...(matchWidth ? { width } : {}), side: finalSide });
+      setPlace(resolvePopoverPlacement({
+        anchor: { left: a.left, right: a.right, top: a.top, bottom: a.bottom, width: a.width },
+        panel: { width: panel.offsetWidth, height: panel.offsetHeight },
+        viewport: { width: window.innerWidth, height: window.innerHeight },
+        side,
+        align,
+        offset,
+        matchWidth,
+      }));
     };
     update();
     const observer = new ResizeObserver(update);
@@ -111,6 +111,7 @@ function usePlacement(
       top: place?.top ?? -9999,
       left: place?.left ?? -9999,
       ...(place?.width ? { width: place.width } : {}),
+      ...(place ? { maxHeight: place.maxHeight } : {}),
       transformOrigin: `${finalSide === "top" ? "bottom" : "top"} ${align === "start" ? "left" : align === "end" ? "right" : "center"}`,
       ["--pop-y" as string]: finalSide === "top" ? "4px" : "-4px",
     },
@@ -157,7 +158,7 @@ export function Popover({
     <div
       ref={panelRef}
       onClick={(e) => e.stopPropagation()}
-      style={{ ...placement.style, boxShadow: "var(--shadow-popover)" }}
+      style={placement.style}
       className={`z-50 surface-popover rounded-xl border border-[var(--border-strong)] ${closing ? "pointer-events-none animate-pop-out" : "animate-pop-in"} ${className}`}
     >
       {children}
@@ -232,7 +233,7 @@ export function Menu({
             disabled={item.disabled}
             onPointerEnter={() => setActive(idx)}
             onClick={() => select(item)}
-            className={`flex h-8 w-full items-center gap-2 rounded-lg px-2.5 text-left text-ui transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${idx === active ? "surface-selected" : ""} ${item.danger ? "text-[var(--err)]" : "text-[var(--text)]"}`}
+            className={`flex h-8 w-full items-center gap-2 rounded-lg px-3 text-left text-ui transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${idx === active ? "surface-selected" : ""} ${item.danger ? "text-[var(--err)]" : "text-[var(--text)]"}`}
           >
             {item.icon && <span className="flex shrink-0 items-center text-[var(--muted)]">{item.icon}</span>}
             <span className="min-w-0 flex-1 truncate">{item.label}</span>
@@ -246,7 +247,7 @@ export function Menu({
 }
 
 export function Dialog({
-  open, onClose, children, label, placement = "center", size, className = "", overlayClassName = "bg-black/55 backdrop-blur-xs",
+  open, onClose, children, label, placement = "center", size, className = "", overlayClassName = "bg-black/40",
 }: {
   open: boolean;
   onClose: () => void;
@@ -386,8 +387,8 @@ export function Tooltip({ content, shortcut, side = "top", children }: { content
         <div
           ref={tipRef}
           role="tooltip"
-          style={{ ...placement.style, boxShadow: "var(--shadow-popover)" }}
-          className={`pointer-events-none z-[60] flex h-6 items-center gap-1.5 whitespace-nowrap rounded-md bg-[var(--accent)] px-2 text-xs text-[var(--on-solid)] ${closing ? "animate-pop-out" : "animate-pop-in"}`}
+          style={placement.style}
+          className={`pointer-events-none z-[60] flex h-6 items-center gap-2 whitespace-nowrap rounded-md bg-[var(--accent)] px-2 text-xs text-[var(--on-solid)] ${closing ? "animate-pop-out" : "animate-pop-in"}`}
         >
           <span>{content}</span>
           {shortcut && <kbd className="rounded-md bg-[var(--on-solid)]/15 px-1 font-mono text-2xs">{shortcut}</kbd>}

@@ -61,8 +61,7 @@ function FloatingScrollButton({
         if (pendingApprovalId && pendingTurnSeq !== undefined) onJump(`approval-${pendingApprovalId}`, pendingTurnSeq);
         else onScrollToBottom();
       }}
-      className={`absolute bottom-4 left-1/2 z-20 flex h-8 -translate-x-1/2 items-center gap-1.5 rounded-full border px-3 text-xs font-medium animate-pop-in surface-popover transition-colors cursor-pointer ${pendingApprovalId ? "border-[var(--warn)]/45 text-[var(--warn)] hover:bg-[var(--warn-soft)]" : "border-[var(--border-strong)] text-[var(--text-secondary)] hover:bg-[var(--hover)] hover:text-[var(--text)]"}`}
-      style={{ boxShadow: "var(--shadow-popover)" }}
+      className={`absolute bottom-4 left-1/2 z-20 flex h-8 -translate-x-1/2 items-center gap-2 rounded-full border px-3 text-xs font-medium animate-pop-in surface-popover transition-colors cursor-pointer ${pendingApprovalId ? "border-[var(--warn)]/45 text-[var(--warn)] hover:bg-[var(--warn-soft)]" : "border-[var(--border-strong)] text-[var(--text-secondary)] hover:bg-[var(--hover)] hover:text-[var(--text)]"}`}
     >
       {pendingApprovalId ? <span className="relative flex items-center"><IconWarning size={14} /><span className="absolute -right-0.5 -top-0.5 h-1.5 w-1.5 rounded-full bg-[var(--warn)] animate-pulse" /></span> : <IconArrowDown size={14} />}
       <span>{pendingApprovalId ? (pendingApprovalKind === "question" ? "待回答问题 · 点击定位" : "待确认操作 · 点击定位") : isTurnActive(thread) ? `正在输出${liveRate > 0 ? ` · ${liveRate.toFixed(1)} tok/s` : ""}` : "回到底部"}</span>
@@ -461,9 +460,9 @@ export function ConversationPane({
         }}
         onTouchEnd={() => { touchYRef.current = undefined; }}
         style={{ overflowAnchor: "auto" }}
-        className="flex-1 overflow-y-auto px-4 md:px-8 pt-6 pb-8"
+        className="flex-1 overflow-y-auto px-6 md:px-12 pt-8 pb-12"
       >
-        <div ref={contentRef} className="mx-auto flex w-full min-w-0 max-w-3xl flex-col gap-6">
+        <div ref={contentRef} className="mx-auto flex w-full min-w-0 max-w-3xl flex-col gap-8">
           {groupExecutionTraces(leading).map((block, idx) => renderBlock(block, idx, false, false, undefined))}
           {turns.map((turn, turnIndex) => {
             const collapsed = collapsedTurns.has(turn.seq);
@@ -471,7 +470,7 @@ export function ConversationPane({
             const isLastTurn = turnIndex === turns.length - 1;
             const blocks = groupExecutionTraces(turn.bodyItems);
             return (
-              <section key={turn.anchorId} id={turn.anchorId} data-turn-seq={turn.seq} className={`min-w-0 max-w-full scroll-mt-12 flex flex-col gap-4 not-first:mt-4 not-first:pt-4 not-first:border-t not-first:border-[var(--border)]/60 ${fresh}`}>
+              <section key={turn.anchorId} id={turn.anchorId} data-turn-seq={turn.seq} className={`min-w-0 max-w-full scroll-mt-12 flex flex-col gap-5 not-first:mt-6 not-first:pt-6 not-first:border-t not-first:border-[var(--border)]/60 ${fresh}`}>
                 <TranscriptRow
                   item={turn.userItem}
                   threadId={thread.id}
@@ -488,7 +487,7 @@ export function ConversationPane({
                     <button
                       type="button"
                       onClick={() => toggleTurnCollapse(turn.seq)}
-                      className="shrink-0 rounded-md px-1.5 font-medium transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
+                      className="shrink-0 rounded-md px-2 font-medium transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
                     >
                       展开本轮
                     </button>
@@ -546,8 +545,7 @@ export function ConversationPane({
           type="button"
           onMouseDown={(e) => e.preventDefault()}
           onClick={quoteSelectionToComposer}
-          className={`absolute ${scrolledUp ? "bottom-14" : "bottom-4"} left-1/2 z-20 flex h-8 -translate-x-1/2 items-center gap-1.5 rounded-full border border-[var(--border-strong)] bg-[var(--panel)] px-3 text-xs font-medium text-[var(--text)] animate-pop-in surface-popover transition-colors hover:bg-[var(--hover)] cursor-pointer`}
-          style={{ boxShadow: "var(--shadow-popover)" }}
+          className={`absolute ${scrolledUp ? "bottom-14" : "bottom-4"} left-1/2 z-20 flex h-8 -translate-x-1/2 items-center gap-2 rounded-full border border-[var(--border-strong)] bg-[var(--panel)] px-3 text-xs font-medium text-[var(--text)] animate-pop-in surface-popover transition-colors hover:bg-[var(--hover)] cursor-pointer`}
         >
           <IconMention size={12} className="shrink-0 text-[var(--link)]" />
           <span>引用所选内容追问</span>
@@ -565,7 +563,7 @@ export function ConversationPane({
         />
       )}
 
-      <Dialog open={Boolean(lightbox)} onClose={() => setLightbox(null)} label="图片预览" overlayClassName="bg-black/80 backdrop-blur-xs" className="flex max-h-full max-w-full items-center justify-center">
+      <Dialog open={Boolean(lightbox)} onClose={() => setLightbox(null)} label="图片预览" overlayClassName="bg-black/75" className="flex max-h-full max-w-full items-center justify-center">
         {lightbox ? <a href={lightbox} download="image.png" className="absolute -right-2 top-8 z-10 flex h-8 items-center rounded-full bg-[var(--panel)] px-2 text-xs text-[var(--text)] ring-1 ring-[var(--border-strong)] transition-colors hover:bg-[var(--panel-alt)]">下载</a> : null}
         <button
           type="button"
@@ -604,7 +602,7 @@ function AssistantMetricsBar({ item, fullText, onRegenerate, thread }: { item: T
   }
 
   return (
-    <div className="mt-3 flex h-8 items-center justify-between gap-2 border-t border-[var(--border)]/50 pt-1.5">
+    <div className="mt-3 flex h-8 items-center justify-between gap-2 border-t border-[var(--border)]/50 pt-2">
       <Tooltip content={tooltip}>
         <span tabIndex={0} className="min-w-0 truncate text-2xs font-mono tabular-nums text-[var(--muted)]">{summary}</span>
       </Tooltip>
@@ -614,7 +612,7 @@ function AssistantMetricsBar({ item, fullText, onRegenerate, thread }: { item: T
             <button
               type="button"
               onClick={() => void forkThread({ thread_id: thread.id, up_to_seq: item.seq }).then(() => pushToast("已分叉新会话", "ok")).catch((err: unknown) => pushToast(err instanceof Error ? err.message : "分叉失败", "err"))}
-              className="flex h-6 items-center gap-1 rounded-md px-1.5 text-xs text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
+              className="flex h-6 items-center gap-1 rounded-md px-2 text-xs text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
             >
               <IconBranch size={12} />
               <span>分叉</span>
@@ -626,7 +624,7 @@ function AssistantMetricsBar({ item, fullText, onRegenerate, thread }: { item: T
             <button
               type="button"
               onClick={() => void onRegenerate().catch((err: unknown) => pushToast(err instanceof Error ? err.message : "重新生成失败", "err"))}
-              className="flex h-6 items-center gap-1 rounded-md px-1.5 text-xs text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
+              className="flex h-6 items-center gap-1 rounded-md px-2 text-xs text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
             >
               <IconRefresh size={12} />
               <span>重新生成</span>
@@ -637,7 +635,7 @@ function AssistantMetricsBar({ item, fullText, onRegenerate, thread }: { item: T
           <button
             type="button"
             onClick={copyText}
-            className="flex h-6 items-center gap-1 rounded-md px-1.5 text-xs text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
+            className="flex h-6 items-center gap-1 rounded-md px-2 text-xs text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
           >
             {copied ? <IconCheck size={12} className="text-[var(--ok)]" /> : <IconCopy size={12} />}
             <span>{copied ? "已复制" : "复制全文"}</span>
@@ -701,15 +699,15 @@ function TranscriptRow({
 
     return (
       <div className="group flex flex-col items-end gap-1">
-        <div className="max-w-[82%] rounded-2xl rounded-tr-md border border-[var(--border)] bg-[var(--panel-alt)] px-4 py-3 space-y-2.5 surface-card">
+        <div className="max-w-[82%] rounded-xl rounded-tr-md border border-[var(--border)] bg-[var(--panel-alt)] px-5 py-4 space-y-3">
           {files.length > 0 && (
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap gap-2">
               {files.map((file) => (
                 <button
                   key={file}
                   type="button"
                   onClick={() => void store.openFilePreview(file)}
-                  className="inline-flex items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--panel)] px-2 py-0.5 font-mono text-xs text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
+                  className="inline-flex items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--panel)] px-2 py-1 font-mono text-xs text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
                 >
                   <IconFile size={12} className="shrink-0 text-[var(--muted)]" />
                   <span className="max-w-56 truncate">{file}</span>
@@ -718,13 +716,13 @@ function TranscriptRow({
             </div>
           )}
           {attachments.length > 0 && (
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap gap-2">
               {attachments.map((attachment) => (
                 <button
                   key={attachment.uri}
                   type="button"
                   onClick={() => void openArtifactInInspector(attachment.uri, attachment.name)}
-                  className="inline-flex items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--panel)] px-2 py-0.5 font-mono text-xs text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
+                  className="inline-flex items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--panel)] px-2 py-1 font-mono text-xs text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
                 >
                   {attachment.kind === "git" ? <IconBranch size={12} className="shrink-0 text-[var(--muted)]" /> : attachment.kind === "url" ? <IconGlobe size={12} className="shrink-0 text-[var(--muted)]" /> : <IconFile size={12} className="shrink-0 text-[var(--muted)]" />}
                   <span className="max-w-56 truncate">{attachment.name}</span>
@@ -750,8 +748,8 @@ function TranscriptRow({
             </div>
           )}
           {pastedSnippets.length > 0 && (
-            <div className="space-y-1.5">
-              <div className="flex flex-wrap gap-1.5">
+            <div className="space-y-2">
+              <div className="flex flex-wrap gap-2">
                 {pastedSnippets.map((snippet) => {
                   const open = Boolean(expandedSnippetIds[snippet.id]);
                   return (
@@ -759,7 +757,7 @@ function TranscriptRow({
                       key={snippet.id}
                       type="button"
                       onClick={() => setExpandedSnippetIds((prev) => ({ ...prev, [snippet.id]: !prev[snippet.id] }))}
-                      className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--panel)] px-2 py-0.5 text-xs text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
+                      className="inline-flex items-center gap-2 rounded-md border border-[var(--border)] bg-[var(--panel)] px-2 py-1 text-xs text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
                     >
                       <IconFile size={12} className="shrink-0 text-[var(--muted)]" />
                       <span className="font-medium text-[var(--text)]">{snippet.label}</span>
@@ -770,15 +768,14 @@ function TranscriptRow({
                 })}
               </div>
               {pastedSnippets.filter((snippet) => expandedSnippetIds[snippet.id]).map((snippet) => (
-                <pre key={`${snippet.id}-body`} className="max-h-60 overflow-auto rounded-lg border border-[var(--border)] bg-[var(--code-bg)] p-2.5 font-mono text-2xs leading-5 text-[var(--text-secondary)] whitespace-pre-wrap break-words">{snippet.text}</pre>
+                <pre key={`${snippet.id}-body`} className="max-h-60 overflow-auto rounded-lg border border-[var(--border)] bg-[var(--code-bg)] p-3 font-mono text-2xs leading-5 text-[var(--text-secondary)] whitespace-pre-wrap break-words">{snippet.text}</pre>
               ))}
             </div>
           )}
           {userText && (
             <>
-              <div className={long && !expandedUser ? "max-h-56 overflow-hidden relative" : ""}>
+              <div className={long && !expandedUser ? "max-h-56 overflow-hidden relative border-b border-[var(--border)] pb-2" : ""}>
                 <div className="whitespace-pre-wrap break-words text-sm leading-6">{userText}</div>
-                {long && !expandedUser && <div className="pointer-events-none absolute inset-x-0 bottom-0 h-8" style={{ background: "linear-gradient(to top, var(--panel-alt), transparent)" }} />}
               </div>
               {long && (
                 <button
@@ -796,7 +793,7 @@ function TranscriptRow({
           <button
             type="button"
             onClick={copyUserMessage}
-            className="flex h-6 items-center gap-1 rounded-md px-1.5 text-xs text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
+            className="flex h-6 items-center gap-1 rounded-md px-2 text-xs text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
           >
             {copiedUser ? <IconCheck size={12} /> : <IconCopy size={12} />}
             <span>{copiedUser ? "已复制" : "复制"}</span>
@@ -805,7 +802,7 @@ function TranscriptRow({
             <button
               type="button"
               onClick={() => onEditUserMessage?.(body, files)}
-              className="flex h-6 items-center gap-1 rounded-md px-1.5 text-xs text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
+              className="flex h-6 items-center gap-1 rounded-md px-2 text-xs text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
             >
               <IconEdit size={12} />
               <span>编辑重发</span>

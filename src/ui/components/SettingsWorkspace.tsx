@@ -1,18 +1,19 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import {
-  IconShieldLock, IconArrowLeft, IconCollab, IconFusion, IconPlug, IconRefresh, IconWorkflow, IconSearch, IconSettings, IconShortcut, IconSpinner,
+  IconShieldLock, IconArrowLeft, IconCollab, IconFusion, IconPlug, IconWorkflow, IconSearch, IconSettings, IconShortcut, IconSpinner,
   IconMoon, IconSun, IconDesktop, IconTools, IconMention, iconForBrand, type Icon,
 } from "../icons";
 import { engineBrandSlug } from "../../brands";
 import type { EngineSettingsRecord } from "../../types";
 import { store, useWorkbench, type SettingsTab } from "../store";
-import { getDesktopBridge, openExternalUrl } from "../desktop";
-import { checkForUpdates, TOMIA_RELEASES_URL, TOMIA_REPO_URL, useUpdateState } from "../update";
+import { getDesktopBridge } from "../desktop";
+import { UpdateSettingsCard } from "./UpdateBanner";
 import { hasOpenLayer, MOD_KEY, Tooltip } from "./Overlay";
 import { ProvidersSettingsTab } from "./ProvidersSettingsTab";
 import { CollabSettingsTab } from "./CollabSettingsTab";
 import { FusionSettingsTab } from "./FusionSettingsTab";
 import { AssistantsSettingsTab } from "./AssistantsSettingsTab";
+import { MascotEmpty } from "./TomiaMascot";
 
 const PipelineSettingsTab = lazy(() => import("./PipelineSettingsTab").then((m) => ({ default: m.PipelineSettingsTab })));
 const PolicySettingsTab = lazy(() => import("./PolicySettingsTab").then((m) => ({ default: m.PolicySettingsTab })));
@@ -120,9 +121,9 @@ export function SettingsWorkspace() {
   return (
     <div className="flex h-full w-full flex-col md:flex-row overflow-hidden bg-[var(--bg)]">
       <aside className="hidden md:flex h-full w-60 shrink-0 flex-col border-r border-[var(--border)] bg-[var(--sidebar)] select-none">
-        <div className={`flex h-12 shrink-0 items-center justify-between gap-2 border-b border-[var(--border)] desktop-drag-region ${getDesktopBridge()?.platform === "darwin" ? "desktop-inset-macos pr-2.5" : "px-2.5"}`}>
+        <div className={`flex h-12 shrink-0 items-center justify-between gap-2 border-b border-[var(--border)] desktop-drag-region ${getDesktopBridge()?.platform === "darwin" ? "desktop-inset-macos pr-3" : "px-3"}`}>
           <Tooltip content="返回工作台" shortcut="Esc" side="bottom">
-            <button type="button" onClick={() => attemptNavigate({ type: "close" })} className="flex h-8 items-center gap-1.5 rounded-lg px-2 text-ui font-medium text-[var(--text)] transition-colors hover:bg-[var(--hover)] cursor-pointer">
+            <button type="button" onClick={() => attemptNavigate({ type: "close" })} className="flex h-8 items-center gap-2 rounded-lg px-2 text-ui font-medium text-[var(--text)] transition-colors hover:bg-[var(--hover)] cursor-pointer">
               <IconArrowLeft size={16} />
               <span>返回工作台</span>
             </button>
@@ -130,18 +131,18 @@ export function SettingsWorkspace() {
           <BackgroundBadge />
         </div>
 
-        <div className="px-2.5 pt-3 pb-1">
-          <label className="flex h-8 items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] px-2.5 text-[var(--muted)] focus-within:border-[var(--border-strong)]">
-            <IconSearch size={14} />
+        <div className="px-3 pt-3 pb-1">
+          <label className="flex h-8 items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] px-3 text-[var(--muted)] focus-within:border-[var(--border-strong)]">
+            <IconSearch size={16} />
             <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="搜索设置项..." className="min-w-0 flex-1 bg-transparent text-ui text-[var(--text)] placeholder:text-[var(--muted)] focus:outline-none" />
           </label>
         </div>
 
-        <div role="tablist" aria-orientation="vertical" className="min-h-0 flex-1 overflow-y-auto px-2.5 pb-3 pt-2">
+        <div role="tablist" aria-orientation="vertical" className="min-h-0 flex-1 overflow-y-auto px-3 pb-4 pt-3">
           {groups.map((group) => group.items.length > 0 && (
-            <div key={group.label} className="mb-4">
+            <div key={group.label} className="mb-5">
               <div className="px-2 pb-1 text-xs font-medium text-[var(--muted)]">{group.label}</div>
-              <div className="space-y-0.5">
+              <div className="space-y-1">
                 {group.items.map((item) => {
                   const ItemIcon = item.icon;
                   const active = tab === item.id;
@@ -152,9 +153,9 @@ export function SettingsWorkspace() {
                       role="tab"
                       aria-selected={active}
                       onClick={() => attemptNavigate({ type: "tab", tab: item.id })}
-                      className={`flex h-8 w-full items-center gap-2 rounded-lg px-2.5 text-ui transition-colors cursor-pointer ${active ? "surface-selected font-medium" : "text-[var(--text-secondary)] hover:bg-[var(--hover)] hover:text-[var(--text)]"}`}
+                      className={`flex h-8 w-full items-center gap-2 rounded-lg px-3 text-ui transition-colors cursor-pointer ${active ? "surface-selected font-medium" : "text-[var(--text-secondary)] hover:bg-[var(--hover)] hover:text-[var(--text)]"}`}
                     >
-                      <ItemIcon size={14} className="shrink-0" />
+                      <ItemIcon size={16} className="shrink-0" />
                       <span className="min-w-0 flex-1 truncate text-left">{item.label}</span>
                       {active && state.settingsDirty && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--warn)]" />}
                     </button>
@@ -163,11 +164,11 @@ export function SettingsWorkspace() {
               </div>
             </div>
           ))}
-          {matchCount === 0 && <div className="px-2 py-6 text-center text-xs text-[var(--muted)]">未找到匹配的设置项</div>}
+          {matchCount === 0 && <MascotEmpty name="scene-search" size={48} title="未找到匹配的设置项" description="换个关键词试试" className="px-2 py-6 text-xs" />}
         </div>
 
-        <div className="flex h-11 shrink-0 items-center justify-between border-t border-[var(--border)] px-3 text-xs text-[var(--muted)]">
-          <span className="flex items-center gap-1.5">
+        <div className="flex h-12 shrink-0 items-center justify-between border-t border-[var(--border)] px-3 text-xs text-[var(--muted)]">
+          <span className="flex items-center gap-2">
             <span className={`h-1.5 w-1.5 rounded-full ${state.connection === "live" ? "bg-[var(--ok)]" : "bg-[var(--warn)] animate-pulse"}`} />
             本机守护进程
           </span>
@@ -177,7 +178,7 @@ export function SettingsWorkspace() {
 
       <div className="md:hidden shrink-0 border-b border-[var(--border)] bg-[var(--sidebar)]">
         <div className={`flex h-12 items-center justify-between desktop-drag-region ${getDesktopBridge()?.platform === "darwin" ? "desktop-inset-macos pr-3" : "px-3"}`}>
-          <button type="button" onClick={() => attemptNavigate({ type: "close" })} className="flex h-8 items-center gap-1.5 rounded-lg px-2 text-ui font-medium text-[var(--text)] transition-colors hover:bg-[var(--hover)] cursor-pointer">
+          <button type="button" onClick={() => attemptNavigate({ type: "close" })} className="flex h-8 items-center gap-2 rounded-lg px-2 text-ui font-medium text-[var(--text)] transition-colors hover:bg-[var(--hover)] cursor-pointer">
             <IconArrowLeft size={16} />
             <span>返回工作台</span>
           </button>
@@ -189,7 +190,7 @@ export function SettingsWorkspace() {
             return (
               <button key={item.id} type="button" role="tab" aria-selected={active} onClick={() => attemptNavigate({ type: "tab", tab: item.id })} className={`flex h-8 shrink-0 items-center rounded-lg px-3 text-ui transition-colors cursor-pointer ${active ? "surface-selected font-medium" : "text-[var(--text-secondary)] hover:bg-[var(--hover)]"}`}>
                 {item.label}
-                {active && state.settingsDirty && <span className="ml-1.5 h-1.5 w-1.5 rounded-full bg-[var(--warn)]" />}
+                {active && state.settingsDirty && <span className="ml-2 h-1.5 w-1.5 rounded-full bg-[var(--warn)]" />}
               </button>
             );
           })}
@@ -201,7 +202,7 @@ export function SettingsWorkspace() {
           <ProvidersSettingsTab registerGuard={registerGuard} initialProviderId={route.providerId} />
         </main>
       ) : (
-        <main className="min-w-0 flex-1 overflow-y-auto bg-[var(--bg)] px-6 py-8">
+        <main className="min-w-0 flex-1 overflow-y-auto bg-[var(--bg)] px-8 py-10">
           <div className={`mx-auto w-full ${wideSettingsTab(tab)}`}>
             {tab === "general" && <GeneralTab />}
             {tab === "fusion" && <FusionSettingsTab registerGuard={registerGuard} />}
@@ -231,10 +232,10 @@ function BackgroundBadge() {
   const waiting = state.threads.some((thread) => thread.status === "WAITING_APPROVAL" || thread.status === "WAITING_INPUT");
   const running = state.threads.some((thread) => thread.status === "RUNNING");
   if (waiting) {
-    return <span className="flex items-center gap-1.5 text-xs text-[var(--muted)]"><span className="h-1.5 w-1.5 rounded-full bg-[var(--warn)] animate-pulse" />待确认</span>;
+    return <span className="flex items-center gap-2 text-xs text-[var(--muted)]"><span className="h-1.5 w-1.5 rounded-full bg-[var(--warn)] animate-pulse" />待确认</span>;
   }
   if (running) {
-    return <span className="flex items-center gap-1.5 text-xs text-[var(--muted)]"><IconSpinner size={12} className="animate-spin" />运行中</span>;
+    return <span className="flex items-center gap-2 text-xs text-[var(--muted)]"><IconSpinner size={12} className="animate-spin" />运行中</span>;
   }
   return null;
 }
@@ -242,18 +243,6 @@ function BackgroundBadge() {
 function GeneralTab() {
   const state = useWorkbench();
   const prefs = state.prefs;
-  const update = useUpdateState();
-  const desktop = getDesktopBridge();
-  const currentVersion = desktop?.appVersion ?? state.appVersion ?? update.info?.current_version ?? "0.1.0";
-  const updateStatusText = update.checking
-    ? "正在检查 GitHub Releases…"
-    : update.info?.error
-      ? `检查失败：${update.info.error}`
-      : update.info?.update_available && update.info.latest_version
-        ? `发现新版本 v${update.info.latest_version}`
-        : update.info
-          ? update.info.latest_version ? `已是最新版本（v${update.info.latest_version}）` : "当前暂无已发布的远程版本"
-          : "启动时自动检查 GitHub Releases";
   return (
     <div>
       <SettingsPageHeader title="通用" description="管理界面外观、发送快捷键与新会话默认行为。" />
@@ -295,54 +284,7 @@ function GeneralTab() {
         </SettingsSection>
 
         <SettingsSection title="版本与更新">
-          <SettingsRow label="当前版本" description={desktop ? "Tomia 桌面客户端" : "Tomia Web 工作台"}>
-            <span className="flex items-center gap-2 font-mono text-xs text-[var(--text-secondary)]">
-              <span>v{currentVersion}</span>
-              {state.daemonBuildId && state.daemonBuildId !== "dev" && (
-                <span className="rounded-md bg-[var(--panel-alt)] px-1.5 py-0.5 font-mono text-2xs text-[var(--muted)]">{state.daemonBuildId}</span>
-              )}
-            </span>
-          </SettingsRow>
-          <SettingsRow label="在线更新" description={updateStatusText}>
-            <div className="flex items-center gap-2">
-              {update.info?.update_available && (
-                <button
-                  type="button"
-                  onClick={() => openExternalUrl(update.info?.release_url ?? TOMIA_RELEASES_URL)}
-                  className="rounded-lg bg-[var(--brand)] px-2.5 py-1.5 text-xs font-medium text-[var(--on-solid)] transition-colors hover:opacity-90 cursor-pointer"
-                >
-                  前往下载
-                </button>
-              )}
-              {desktop?.checkForUpdates && (
-                <button
-                  type="button"
-                  onClick={() => void desktop.checkForUpdates?.()}
-                  className="rounded-lg border border-[var(--border)] bg-[var(--panel)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
-                >
-                  应用内更新
-                </button>
-              )}
-              <button
-                type="button"
-                disabled={update.checking}
-                onClick={() => void checkForUpdates(true)}
-                className="flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--panel)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] disabled:opacity-50 cursor-pointer"
-              >
-                <IconRefresh size={14} className={update.checking ? "animate-spin" : ""} />
-                <span>{update.checking ? "检查中…" : "检查更新"}</span>
-              </button>
-            </div>
-          </SettingsRow>
-          <SettingsRow label="开源仓库" description="查看发布日志、文档与问题反馈">
-            <button
-              type="button"
-              onClick={() => openExternalUrl(TOMIA_REPO_URL)}
-              className="rounded-lg border border-[var(--border)] bg-[var(--panel)] px-2.5 py-1.5 font-mono text-xs text-[var(--link)] transition-colors hover:bg-[var(--hover)] cursor-pointer"
-            >
-              Na-Feng/tomia
-            </button>
-          </SettingsRow>
+          <UpdateSettingsCard fallbackVersion={state.appVersion ?? undefined} daemonBuildId={state.daemonBuildId ?? undefined} />
         </SettingsSection>
       </div>
     </div>
@@ -399,7 +341,7 @@ function ShortcutsTab() {
           <SettingsSection key={group.title} title={group.title}>
             {group.rows.map(([key, label]) => (
               <SettingsRow key={key} label={label}>
-                <kbd className="rounded-md border border-[var(--border)] bg-[var(--panel-alt)] px-2 py-0.5 font-mono text-xs text-[var(--text-secondary)] surface-card">{key}</kbd>
+                <kbd className="rounded-md border border-[var(--border)] bg-[var(--panel-alt)] px-2 py-1 font-mono text-xs text-[var(--text-secondary)] surface-card">{key}</kbd>
               </SettingsRow>
             ))}
           </SettingsSection>
@@ -507,9 +449,9 @@ function EnginesTab({ registerGuard }: { registerGuard?: (handle: SettingsGuardH
               const EngineIcon = slug ? iconForBrand(slug) : undefined;
               const protocol = engine.engine === "antigravity" ? "Antigravity ACP" : engine.engine === "claude-code" ? "Anthropic Messages" : engine.engine === "codex" ? "OpenAI Responses / Chat" : engine.engine === "pi" ? "三种协议均可" : "ACP 进程协议";
               return (
-                <div key={engine.engine} className="rounded-xl border border-[var(--border)] bg-[var(--panel-alt)]/65 px-3 py-2.5">
+                <div key={engine.engine} className="rounded-xl border border-[var(--border)] bg-[var(--panel-alt)]/65 px-3 py-3">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="flex min-w-0 items-center gap-1.5 text-ui font-medium text-[var(--text)]">
+                    <span className="flex min-w-0 items-center gap-2 text-ui font-medium text-[var(--text)]">
                       {EngineIcon && <EngineIcon size={14} className="shrink-0 text-[var(--muted)]" />}
                       <span className="truncate">{engine.engine === "antigravity" ? "Antigravity" : engine.engine}</span>
                     </span>
@@ -530,24 +472,24 @@ function EnginesTab({ registerGuard }: { registerGuard?: (handle: SettingsGuardH
 
         <SettingsSection title="引擎高级配置">
           <SettingsRow label="Claude 二进制路径" description="留空时使用系统 PATH 探测">
-            <input value={form.claude_binary ?? ""} onChange={(event) => patchForm({ claude_binary: event.target.value })} placeholder="claude" className="h-8 w-56 rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] px-2.5 font-mono text-xs focus:border-[var(--border-strong)] focus:outline-none" />
+            <input value={form.claude_binary ?? ""} onChange={(event) => patchForm({ claude_binary: event.target.value })} placeholder="claude" className="h-8 w-56 rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] px-3 font-mono text-xs focus:border-[var(--border-strong)] focus:outline-none" />
           </SettingsRow>
           <SettingsRow label="Codex 二进制路径" description="留空时使用系统 PATH 探测">
-            <input value={form.codex_binary ?? ""} onChange={(event) => patchForm({ codex_binary: event.target.value })} placeholder="codex" className="h-8 w-56 rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] px-2.5 font-mono text-xs focus:border-[var(--border-strong)] focus:outline-none" />
+            <input value={form.codex_binary ?? ""} onChange={(event) => patchForm({ codex_binary: event.target.value })} placeholder="codex" className="h-8 w-56 rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] px-3 font-mono text-xs focus:border-[var(--border-strong)] focus:outline-none" />
           </SettingsRow>
           <SettingsRow label="Antigravity 二进制路径" description="留空时自动探测 PATH 与 ~/.local/bin/agy">
-            <input value={form.agy_binary ?? ""} onChange={(event) => patchForm({ agy_binary: event.target.value })} placeholder="agy" className="h-8 w-56 rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] px-2.5 font-mono text-xs focus:border-[var(--border-strong)] focus:outline-none" />
+            <input value={form.agy_binary ?? ""} onChange={(event) => patchForm({ agy_binary: event.target.value })} placeholder="agy" className="h-8 w-56 rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] px-3 font-mono text-xs focus:border-[var(--border-strong)] focus:outline-none" />
           </SettingsRow>
           <SettingsRow label="ACP 启动命令" description="自定义 Agent Client Protocol 进程命令">
-            <input value={form.acp_command ?? ""} onChange={(event) => patchForm({ acp_command: event.target.value })} placeholder="agent-acp" className="h-8 w-56 rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] px-2.5 font-mono text-xs focus:border-[var(--border-strong)] focus:outline-none" />
+            <input value={form.acp_command ?? ""} onChange={(event) => patchForm({ acp_command: event.target.value })} placeholder="agent-acp" className="h-8 w-56 rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] px-3 font-mono text-xs focus:border-[var(--border-strong)] focus:outline-none" />
           </SettingsRow>
           <SettingsRow label="ACP 参数" description="以空格分隔的进程启动参数">
-            <input value={(form.acp_args ?? []).join(" ")} onChange={(event) => patchForm({ acp_args: event.target.value.split(/\s+/).filter(Boolean) })} placeholder="--stdio" className="h-8 w-56 rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] px-2.5 font-mono text-xs focus:border-[var(--border-strong)] focus:outline-none" />
+            <input value={(form.acp_args ?? []).join(" ")} onChange={(event) => patchForm({ acp_args: event.target.value.split(/\s+/).filter(Boolean) })} placeholder="--stdio" className="h-8 w-56 rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] px-3 font-mono text-xs focus:border-[var(--border-strong)] focus:outline-none" />
           </SettingsRow>
           <div className="px-4 py-3">
             <div className="text-ui font-medium text-[var(--text)]">ACP 环境变量</div>
-            <div className="mt-0.5 text-xs text-[var(--muted)]">每行一个 KEY=VALUE，保存后随 ACP 进程注入</div>
-            <textarea value={envText} onChange={(event) => { setError(undefined); setMessage(undefined); setEnvText(event.target.value); }} rows={4} className="mt-3 w-full rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] px-2.5 py-2 font-mono text-xs focus:border-[var(--border-strong)] focus:outline-none" />
+            <div className="mt-1 text-xs text-[var(--muted)]">每行一个 KEY=VALUE，保存后随 ACP 进程注入</div>
+            <textarea value={envText} onChange={(event) => { setError(undefined); setMessage(undefined); setEnvText(event.target.value); }} rows={4} className="mt-3 w-full rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] px-3 py-2 font-mono text-xs focus:border-[var(--border-strong)] focus:outline-none" />
           </div>
         </SettingsSection>
 

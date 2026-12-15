@@ -171,12 +171,12 @@ function Head({ mood, uid, furFill, earFill }: { mood: MascotMood; uid: string; 
   );
 }
 
-function Accessories({ mood, accessory, furFill, uid }: { mood: MascotMood; accessory: MascotAccessory; furFill: string; uid: string }) {
+function Accessories({ mood, accessory, furFill }: { mood: MascotMood; accessory: MascotAccessory; furFill: string }) {
   return (
     <>
       {accessory === "laptop" && (
         <g>
-          <rect x={30.5} y={70.5} width={39} height={20.5} rx={4} fill={`url(#lap-${uid})`} stroke={S.outline} strokeWidth={2.3} />
+          <rect x={30.5} y={70.5} width={39} height={20.5} rx={4} fill={S.outline} stroke={S.outline} strokeWidth={2.3} />
           <rect x={26.5} y={89.5} width={47} height={4} rx={2} fill={S.furShade} stroke={S.outline} strokeWidth={2.1} />
           <path d="M50 76.2q.85 3.4 4.2 4.2q-3.35.85-4.2 4.2q-.85-3.35-4.2-4.2q3.35-.8 4.2-4.2z" fill={S.aqua} />
           <ellipse cx={30.5} cy={76.5} rx={4.6} ry={3.5} fill={furFill} stroke={S.outline} strokeWidth={2.2} />
@@ -267,8 +267,8 @@ export function TomiaMascot({
   const mood = role ? ROLE[role].mood : name ?? "idle";
   const accessory = role ? ROLE[role].accessory : ACCESSORY[mood];
   const motionClass = motion === "float" ? "animate-mascot-float" : motion === "pulse" ? "animate-pulse" : motion === "bounce" ? "animate-mascot-bounce" : motion === "breathe" ? "animate-mascot-breathe" : "";
-  const furFill = `url(#fur-${uid})`;
-  const earFill = `url(#ear-${uid})`;
+  const furFill = S.fur;
+  const earFill = S.aqua;
   return (
     <svg
       width={size}
@@ -281,53 +281,20 @@ export function TomiaMascot({
       className={`select-none shrink-0 overflow-visible ${motionClass} ${className}`.trim()}
       style={{ width: size, height: size }}
     >
-      <defs>
-        <radialGradient id={`glow-${uid}`} cx="50%" cy="48%" r="48%">
-          <stop offset="0%" stopColor={S.aqua} stopOpacity={0.22} />
-          <stop offset="62%" stopColor={S.aqua} stopOpacity={0.07} />
-          <stop offset="100%" stopColor={S.aqua} stopOpacity={0} />
-        </radialGradient>
-        <linearGradient id={`fur-${uid}`} x1="50%" y1="0%" x2="50%" y2="100%">
-          <stop offset="0%" stopColor={S.fur} />
-          <stop offset="100%" stopColor={S.furShade} />
-        </linearGradient>
-        <linearGradient id={`ear-${uid}`} x1="50%" y1="0%" x2="50%" y2="100%">
-          <stop offset="0%" stopColor={S.aqua} />
-          <stop offset="100%" stopColor={S.aquaDeep} />
-        </linearGradient>
-        <linearGradient id={`lap-${uid}`} x1="50%" y1="0%" x2="50%" y2="100%">
-          <stop offset="0%" stopColor={S.line} />
-          <stop offset="100%" stopColor={S.ink} />
-        </linearGradient>
-      </defs>
-      <circle cx={50} cy={52} r={46} fill={`url(#glow-${uid})`} />
       <Body mood={mood} accessory={accessory} furFill={furFill} tailFill={earFill} />
       <Head mood={mood} uid={uid} furFill={furFill} earFill={earFill} />
-      <Accessories mood={mood} accessory={accessory} furFill={furFill} uid={uid} />
+      <Accessories mood={mood} accessory={accessory} furFill={furFill} />
     </svg>
   );
 }
 
 export function TomiaBrandMark({ size = 20, className = "" }: { size?: number; className?: string }) {
-  const uid = useId().replace(/:/g, "");
   return (
     <svg width={size} height={size} viewBox="0 0 100 100" aria-hidden focusable={false} className={`select-none shrink-0 ${className}`.trim()} style={{ width: size, height: size }}>
-      <defs>
-        <linearGradient id={`bm-bg-${uid}`} x1="15%" y1="0%" x2="85%" y2="100%">
-          <stop offset="0%" stopColor={S.aquaDeep} />
-          <stop offset="55%" stopColor={S.outline} />
-          <stop offset="100%" stopColor={S.ink} />
-        </linearGradient>
-        <linearGradient id={`bm-fur-${uid}`} x1="50%" y1="12%" x2="50%" y2="94%">
-          <stop offset="0%" stopColor={S.specular} />
-          <stop offset="100%" stopColor={S.furShade} />
-        </linearGradient>
-      </defs>
-      <rect x={2} y={2} width={96} height={96} rx={26} fill={`url(#bm-bg-${uid})`} />
-      <rect x={3.5} y={3.5} width={93} height={93} rx={24.5} fill="none" stroke={S.specular} strokeOpacity={0.16} strokeWidth={2.5} />
+      <rect x={2} y={2} width={96} height={96} rx={24} fill={S.ink} />
       <path
         d="M34.5 29q15.5-3.4 31 0c6.6-6.6 12-12.5 16.4-12.5 3.4 0 5.6 2.6 5.2 6.6-.4 5.4-1.5 12-2.2 17.6 5.8 7.5 5.6 20-2.5 29C74.8 78.3 62.8 81.8 50 81.8s-24.8-3.5-32.4-12.1c-8.1-9-8.3-21.5-2.5-29-.7-5.6-1.8-12.2-2.2-17.6-.4-4 1.8-6.6 5.2-6.6 4.4 0 9.8 5.9 16.4 12.5z"
-        fill={`url(#bm-fur-${uid})`}
+        fill={S.fur}
       />
       <path d="M22.5 34.5 22 23.2l10.5 7.8zM77.5 34.5 78 23.2l-10.5 7.8z" fill={S.aqua} />
       <ellipse cx={24} cy={62.5} rx={5.8} ry={3.2} fill={S.blush} opacity={0.62} />
@@ -343,13 +310,13 @@ export function TomiaBrandMark({ size = 20, className = "" }: { size?: number; c
 
 export function TomiaHeroBanner({ className = "" }: { className?: string }) {
   return (
-    <div className={`mx-auto flex w-full max-w-[300px] flex-col items-center gap-1.5 ${className}`.trim()}>
+    <div className={`mx-auto flex w-full max-w-[300px] flex-col items-center gap-2 ${className}`.trim()}>
       <div className="relative h-[120px] w-[192px] animate-mascot-float" aria-hidden="true">
         <img src={illustration("hero-idle")} width={192} height={120} alt="" className="hero-idle transition-opacity" />
         <img src={illustration("hero-typing")} width={192} height={120} alt="" className="hero-typing absolute inset-0 opacity-0 transition-opacity" />
       </div>
       <div className="flex items-center gap-2 text-ui font-semibold tracking-wide">
-        <TomiaBrandMark size={18} />
+        <TomiaBrandMark size={20} />
         <span>Tomia</span>
       </div>
       <div className="text-xs text-[var(--muted)]">想聊什么，直接说就好</div>

@@ -70,7 +70,7 @@ function summarizeReleaseNotes(raw: unknown): string | undefined {
   if (typeof raw !== "string") return undefined;
   const cleaned = raw.replace(/\r\n/g, "\n").trim();
   if (!cleaned) return undefined;
-  return cleaned.length > 600 ? `${cleaned.slice(0, 597).trimEnd()}...` : cleaned;
+  return cleaned.length > 4000 ? `${cleaned.slice(0, 3997).trimEnd()}...` : cleaned;
 }
 
 function safeHttpsUrl(raw: unknown, fallback: string): string {

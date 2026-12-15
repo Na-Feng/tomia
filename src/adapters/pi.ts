@@ -8,6 +8,7 @@ import {
 import type { EngineAdapter, EngineEvent, FusionDelegationInput, SessionHandle, SessionSpec, TurnInput, TurnReceipt, TurnReport, Usage } from "../types.js";
 import { AsyncQueue } from "./util.js";
 import { buildPiAskUserResult, normalizePiAskUser } from "./question-shared.js";
+import { createPiBashTool } from "./pi-shell.js";
 
 export interface PiState {
   spec: SessionSpec;
@@ -17,6 +18,10 @@ export interface PiState {
   report?: TurnReport;
   usage: { input: number; output: number; cacheRead: number; cacheWrite: number };
   approvals: Map<string, (decision: unknown) => void>;
+  lastAssistantStopReason?: string;
+  lastAssistantError?: string;
+  closing?: boolean;
+  turnSettled?: boolean;
 }
 
 type RecordValue = Record<string, unknown>;
@@ -49,13 +54,19 @@ export class PiAdapter implements EngineAdapter {
     if (!session) throw new Error("Pi session did not start");
     state.text = "";
     state.report = undefined;
+    state.turnSettled = false;
     state.events.push({ type: "turn.started", turnId: input.messageId });
     const images = buildPiImages(input);
     if (session.isStreaming) {
       const content = images.length ? [{ type: "text" as const, text: input.text }, ...images] : input.text;
       await session.sendUserMessage(content, { deliverAs: "followUp", expandPromptTemplates: false });
     } else {
-      await session.prompt(input.text, { expandPromptTemplates: false, ...(images.length ? { images } : {}) });
+      void session.prompt(input.text, { expandPromptTemplates: false, ...(images.length ? { images } : {}) })
+        .catch((error) => {
+          if (state.closing || state.turnSettled) return;
+          state.turnSettled = true;
+          state.events.push({ type: "turn.failed", kind: "engine_error", message: error instanceof Error ? error.message : String(error) });
+        });
     }
     return { accepted: true, delivery: "native" };
   }
@@ -81,6 +92,7 @@ export class PiAdapter implements EngineAdapter {
 
   async suspend(handle: SessionHandle): Promise<void> {
     const state = this.require(handle);
+    state.closing = true;
     state.session?.dispose();
     state.session = undefined;
     state.events.close();
@@ -101,7 +113,10 @@ export class PiAdapter implements EngineAdapter {
     }
     if (patch.access !== undefined && patch.access !== state.spec.access) {
       state.spec.access = patch.access;
-      state.session?.setActiveToolsByName(patch.access === "read_only" ? ["read", "grep", "find", "ls", "artifact_get", "ask_user"] : ["read", "bash", "edit", "write", "grep", "find", "ls", "artifact_get", "ask_user"]);
+      const imageToolNames = state.spec.imageTools ? ["list_image_models", "generate_image"] : [];
+      state.session?.setActiveToolsByName(patch.access === "read_only"
+        ? ["read", "grep", "find", "ls", "artifact_get", "ask_user", ...imageToolNames]
+        : ["read", "bash", "edit", "write", "grep", "find", "ls", "artifact_get", "ask_user", ...imageToolNames]);
     }
     return true;
   }
@@ -117,6 +132,7 @@ export class PiAdapter implements EngineAdapter {
   async close(handle: SessionHandle): Promise<void> {
     const state = this.states.get(handle.sessionId);
     if (!state) return;
+    state.closing = true;
     state.session?.dispose();
     state.events.close();
     this.states.delete(handle.sessionId);
@@ -148,7 +164,7 @@ export class PiAdapter implements EngineAdapter {
     const manager = state.spec.engineSessionRef
       ? SessionManager.open(state.spec.engineSessionRef, sessionDir, state.spec.cwd)
       : SessionManager.create(state.spec.cwd, sessionDir);
-    const tools = this.tools(state);
+    const tools = [createPiBashTool(state.spec.cwd, state.spec.env), ...this.tools(state)];
     const result = await createAgentSession({
       cwd: state.spec.cwd, agentDir, modelRuntime, model, settingsManager: settings, resourceLoader: loader, sessionManager: manager,
       ...(state.spec.access === "read_only" ? { tools: ["read", "grep", "find", "ls"] } : {}),
@@ -163,7 +179,7 @@ export class PiAdapter implements EngineAdapter {
 
   private tools(state: PiState): ReturnType<typeof defineTool>[] {
     const readArtifact = this.readArtifact;
-    const names = new Set(selectPiToolNames(state.spec.role, Boolean(state.spec.onSidekickRun)));
+    const names = new Set(selectPiToolNames(state.spec.role, Boolean(state.spec.onSidekickRun), Boolean(state.spec.imageTools)));
     const tools: ReturnType<typeof defineTool>[] = [];
     if (names.has("report")) tools.push(defineTool({
       name: "report", label: "Report", description: "Report the turn outcome to Tomia.",
@@ -200,6 +216,39 @@ export class PiAdapter implements EngineAdapter {
         }),
         async execute(_id, params) {
           const result = await onSidekickRun(params as FusionDelegationInput);
+          return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }], details: {} };
+        },
+      }));
+    }
+    if (state.spec.imageTools && names.has("list_image_models")) {
+      const imageTools = state.spec.imageTools;
+      tools.push(defineTool({
+        name: "list_image_models", label: "List image models",
+        description: "List available image generation and editing models across configured custom providers and Magpie, including the active default model.",
+        parameters: Type.Object({}),
+        async execute() {
+          const catalog = await imageTools.listModels();
+          return { content: [{ type: "text", text: JSON.stringify(catalog, null, 2) }], details: {} };
+        },
+      }));
+    }
+    if (state.spec.imageTools && names.has("generate_image")) {
+      const imageTools = state.spec.imageTools;
+      tools.push(defineTool({
+        name: "generate_image", label: "Generate image",
+        description: "Generate a new image or edit/restyle existing images using configured image models (custom providers or Magpie). Use whenever the user asks to draw, design, create, or edit an image (poster, illustration, avatar, icon, wallpaper, photo edit, background change). For editing an attached or previously generated image, set mode='edit' and/or pass input_images (artifact:// URIs, workspace image paths, or 'latest').",
+        parameters: Type.Object({
+          prompt: Type.String(),
+          model: Type.Optional(Type.String()),
+          provider_id: Type.Optional(Type.String()),
+          size: Type.Optional(Type.String()),
+          aspect_ratio: Type.Optional(Type.String()),
+          mode: Type.Optional(Type.Union([Type.Literal("generate"), Type.Literal("edit")])),
+          input_images: Type.Optional(Type.Array(Type.String())),
+          save_path: Type.Optional(Type.String()),
+        }),
+        async execute(_id, params, signal) {
+          const result = await imageTools.generate(params as Parameters<typeof imageTools.generate>[0], signal);
           return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }], details: {} };
         },
       }));
@@ -259,6 +308,8 @@ export function buildPiAskUserTool(state: PiState): ReturnType<typeof defineTool
 export function applyPiEvent(state: PiState, event: { type: string } & RecordValue): void {
   if (event.type === "agent_start") {
     state.text = "";
+    state.lastAssistantStopReason = undefined;
+    state.lastAssistantError = undefined;
   } else if (event.type === "message_update") {
     const assistantEvent = event.assistantMessageEvent as RecordValue | undefined;
     const delta = assistantEvent?.type === "text_delta" && typeof assistantEvent.delta === "string" ? assistantEvent.delta : "";
@@ -271,6 +322,8 @@ export function applyPiEvent(state: PiState, event: { type: string } & RecordVal
   } else if (event.type === "message_end") {
     const message = event.message as RecordValue;
     if (message.role === "assistant") {
+      state.lastAssistantStopReason = typeof message.stopReason === "string" ? message.stopReason : undefined;
+      state.lastAssistantError = typeof message.errorMessage === "string" ? message.errorMessage : undefined;
       if (Array.isArray(message.content)) {
         for (const block of message.content) {
           if (!block || typeof block !== "object") continue;
@@ -296,13 +349,20 @@ export function applyPiEvent(state: PiState, event: { type: string } & RecordVal
   } else if (event.type === "compaction_end" && !event.aborted) {
     state.events.push({ type: "context.compacted" });
   } else if (event.type === "agent_end") {
+    state.turnSettled = true;
     const stats = state.session?.getSessionStats();
     const totals = { input: stats?.tokens.input ?? 0, output: stats?.tokens.output ?? 0, cacheRead: stats?.tokens.cacheRead ?? 0, cacheWrite: stats?.tokens.cacheWrite ?? 0 };
     state.events.push({ type: "usage.reported", usage: mapPiUsage(totals, state.usage, state.session?.getContextUsage()) });
     state.usage = totals;
+    if (state.lastAssistantStopReason === "error") {
+      state.events.push({ type: "turn.failed", kind: "engine_error", message: state.lastAssistantError || "Pi model request failed" });
+      return;
+    }
     if (state.report) state.events.push({ type: "message.completed", text: JSON.stringify(state.report), structured: state.report });
-    state.events.push({ type: "turn.completed", outcome: state.report?.status === "blocked" ? "blocked" : state.report?.status === "needs_input" ? "needs_input" : "done" });
+    const outcome = state.lastAssistantStopReason === "aborted" ? "interrupted" : state.report?.status === "blocked" ? "blocked" : state.report?.status === "needs_input" ? "needs_input" : "done";
+    state.events.push({ type: "turn.completed", outcome });
   } else if (event.type === "auto_retry_end" && event.success === false) {
+    state.turnSettled = true;
     state.events.push({ type: "turn.failed", kind: "engine_error", message: String(event.finalError ?? "") });
   }
 }
@@ -360,9 +420,10 @@ export function mapPiUsage(totals: PiTotals, prev: PiTotals, context: ContextUsa
   };
 }
 
-export function selectPiToolNames(role: string, hasSidekickRun: boolean): string[] {
-  if (role === "interactive") return ["artifact_get", "ask_user"];
-  if (role === "fusion:lead") return hasSidekickRun ? ["artifact_get", "ask_user", "sidekick_run"] : ["artifact_get", "ask_user"];
+export function selectPiToolNames(role: string, hasSidekickRun: boolean, hasImageTools = false): string[] {
+  const imageTools = hasImageTools ? ["list_image_models", "generate_image"] : [];
+  if (role === "interactive" || role === "assistant") return ["artifact_get", "ask_user", ...imageTools];
+  if (role === "fusion:lead") return hasSidekickRun ? ["artifact_get", "ask_user", "sidekick_run", ...imageTools] : ["artifact_get", "ask_user", ...imageTools];
   if (role === "fusion:sidekick" || role.startsWith("collab:")) return ["artifact_get"];
-  return ["report", "artifact_get", "ask_user"];
+  return ["report", "artifact_get", "ask_user", ...imageTools];
 }

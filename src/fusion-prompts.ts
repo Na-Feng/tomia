@@ -2,6 +2,8 @@ import type { FusionDelegationInput, FusionSidekickTier } from "./types.js";
 
 export const RICH_MARKDOWN_OUTPUT_GUIDANCE = "Output formatting: This client renders rich Markdown (Mermaid diagrams, KaTeX math, Shiki syntax highlighting). Prefer fenced ```mermaid blocks for architecture, flow, sequence, state, or ER diagrams instead of ASCII art; use LaTeX $...$ / $$...$$ for math formulas; always label fenced code blocks with an explicit language identifier (e.g. ts, php, bash, sql, json, diff).";
 
+export const IMAGE_GENERATION_GUIDANCE = "Image generation & editing: When the user asks to create, draw, design, illustrate, or edit/restyle an image (e.g. poster, avatar, icon, wallpaper, illustration, background swap, style transfer), call the `generate_image` tool directly instead of using shell/curl commands or refusing. Call `list_image_models` first only if the user asks which image models are available or requests a specific model/provider. When editing an attached or previously generated image, set `mode: \"edit\"` and pass `input_images` (using `\"latest\"`, `artifact://image/...`, or a workspace image path). Embed the returned Markdown image link in your response and never fabricate image URLs.";
+
 export function buildFusionLeadSystemPrompt(cwd: string, tier: FusionSidekickTier, instructions?: string, assistantRoster?: string): string {
   const tierGuidance = tier === "strong"
     ? [
@@ -26,7 +28,7 @@ export function buildFusionLeadSystemPrompt(cwd: string, tier: FusionSidekickTie
     "- Always review the returned `diff_summary`, `changed_files`, and `inline_diff` (or inspect `diff_artifact_uri` via `artifact_get`) before answering the user. Batch all review feedback into one consolidated follow-up delegation rather than tiny fragmented handoffs.",
     tierGuidance,
     "- Communicate with the user in the first person as one unified assistant; do not expose internal delegation plumbing unless the user asks.",
-    "- If the user asks to generate images, call the `generate_image` tool and embed the returned Markdown image link.",
+    IMAGE_GENERATION_GUIDANCE,
     RICH_MARKDOWN_OUTPUT_GUIDANCE,
     assistantRoster ?? "",
   ].filter(Boolean).join("\n\n");

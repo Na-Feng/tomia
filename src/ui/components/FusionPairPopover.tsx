@@ -102,7 +102,7 @@ export function FusionPairButton({ thread, disabled, onError }: { thread: Thread
           aria-disabled={disabled}
           aria-label="配置双擎主控与副手模型"
           onClick={() => { if (!disabled) setOpen((v) => !v); }}
-          className="flex h-8 max-w-[260px] items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] aria-disabled:opacity-45 aria-disabled:cursor-not-allowed cursor-pointer"
+          className="flex h-8 max-w-[260px] items-center gap-2 rounded-lg px-2 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] aria-disabled:opacity-45 aria-disabled:cursor-not-allowed cursor-pointer"
         >
           {LeadIcon && <LeadIcon size={14} className="shrink-0 text-[var(--text-secondary)]" />}
           <span className="max-w-28 truncate">{leadDisplay?.modelLabel ?? "主控"}</span>
@@ -114,7 +114,7 @@ export function FusionPairButton({ thread, disabled, onError }: { thread: Thread
         </button>
       </Tooltip>
 
-      <Popover open={open} onClose={() => { setOpen(false); setActiveSlot(null); }} anchorRef={anchorRef} side="top" align="end" className="w-[460px] max-w-[calc(100vw-32px)] p-3">
+      <Popover open={open} onClose={() => { setOpen(false); setActiveSlot(null); }} anchorRef={anchorRef} side="top" align="end" className="w-[460px] max-w-[calc(100vw-32px)] overflow-y-auto p-3">
         <div className="mb-2 flex items-center justify-between gap-2">
           <div>
             <div className="text-ui font-semibold text-[var(--text)]">双擎配对（Lead + Sidekick）</div>
@@ -135,7 +135,7 @@ export function FusionPairButton({ thread, disabled, onError }: { thread: Thread
         {!effective ? (
           <div className="py-4 text-center text-xs text-[var(--muted)]">正在加载双擎配置…</div>
         ) : (
-          <div className="space-y-1.5">
+          <div className="space-y-2">
             {slots.map((slot) => {
               const profile = effective[slot.id];
               const display = resolveModelDisplay(profile, state.discovery);
@@ -163,7 +163,7 @@ export function FusionPairButton({ thread, disabled, onError }: { thread: Thread
                     <IconChevronDown size={14} className={`shrink-0 text-[var(--muted)] transition-transform ${expanded ? "rotate-180" : ""}`} />
                   </button>
                   {expanded && (
-                    <div className="space-y-2 border-t border-[var(--border)] bg-[var(--panel)] p-2.5">
+                    <div className="space-y-2 border-t border-[var(--border)] bg-[var(--panel)] p-3">
                       <ModelSelector
                         value={profile}
                         discovery={state.discovery}
@@ -181,7 +181,7 @@ export function FusionPairButton({ thread, disabled, onError }: { thread: Thread
                           value={profile.instructions ?? ""}
                           placeholder={slot.placeholder}
                           onChange={(e) => patchSlot(slot.id, { ...profile, instructions: e.target.value })}
-                          className="w-full resize-none rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] px-2.5 py-1.5 text-xs text-[var(--text)] placeholder:text-[var(--muted)] focus:border-[var(--border-strong)] focus:outline-none"
+                          className="w-full resize-none rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] px-3 py-2 text-xs text-[var(--text)] placeholder:text-[var(--muted)] focus:border-[var(--border-strong)] focus:outline-none"
                         />
                       </div>
                     </div>
@@ -197,7 +197,7 @@ export function FusionPairButton({ thread, disabled, onError }: { thread: Thread
                   {effective.sidekick_tier === "strong" ? "强力副手：允许分担探索并对方案提出异议" : "标准副手：由主控先摸底并下发详尽简报"}
                 </div>
               </div>
-              <div className="inline-flex shrink-0 rounded-lg border border-[var(--border)] bg-[var(--panel)] p-0.5 text-xs">
+              <div className="inline-flex shrink-0 rounded-lg border border-[var(--border)] bg-[var(--panel)] p-1 text-xs">
                 {([{ id: "standard" as const, label: "标准" }, { id: "strong" as const, label: "强力" }]).map((opt) => (
                   <button
                     key={opt.id}

@@ -1,5 +1,5 @@
 import { lazy, startTransition, Suspense, useCallback, useEffect, useState } from "react";
-import { IconArrowLeft, IconClose, IconPanelClose, IconInfo, IconOutline, IconSearch, IconSidebarLeft } from "./icons";
+import { IconArrowLeft, IconPanelClose, IconOutline, IconSearch, IconSidebarLeft } from "./icons";
 import { MascotLoading, TomiaHeroBanner } from "./components/TomiaMascot";
 import { illustration } from "./mascotAssets";
 import { shallowEqual, store, useMediaQuery, useWorkbenchSelector } from "./store";
@@ -11,8 +11,9 @@ import { Sidebar } from "./components/Sidebar";
 import { Composer, type ComposerExternalDraft } from "./components/Composer";
 import { ToastViewport } from "./components/ToastViewport";
 import { Dialog, ErrorBoundary, MOD_KEY, Tooltip, hasOpenLayer } from "./components/Overlay";
-import { getDesktopBridge, openExternalUrl } from "./desktop";
-import { dismissUpdateVersion, useUpdateState, visibleUpdateInfo } from "./update";
+import { getDesktopBridge } from "./desktop";
+import { initDesktopUpdateBridge, useUpdateState } from "./update";
+import { UpdateBanner } from "./components/UpdateBanner";
 
 const ConversationPane = lazy(() => import("./components/ConversationPane").then((m) => ({ default: m.ConversationPane })));
 const SettingsWorkspace = lazy(() => import("./components/SettingsWorkspace").then((m) => ({ default: m.SettingsWorkspace })));
@@ -21,6 +22,7 @@ const PipelineRunView = lazy(() => import("./components/PipelineRunView").then((
 const PipelineTaskView = lazy(() => import("./components/PipelineTaskView").then((m) => ({ default: m.PipelineTaskView })));
 const PipelineLaunchView = lazy(() => import("./components/PipelineLaunchView").then((m) => ({ default: m.PipelineLaunchView })));
 const CommandPalette = lazy(() => import("./components/CommandPalette").then((m) => ({ default: m.CommandPalette })));
+const UpdateModal = lazy(() => import("./components/UpdateModal").then((m) => ({ default: m.UpdateModal })));
 
 let settingsChunkRequested = false;
 function preloadSettings(): void {
@@ -37,8 +39,8 @@ export function DraftWelcomeStage({
   onConsumedDraft: () => void;
 }) {
   return (
-    <div className="welcome-stage-bg flex min-h-0 flex-1 overflow-y-auto px-4 py-8">
-      <div className="m-auto flex w-full max-w-3xl flex-col gap-6">
+    <div className="welcome-stage-bg flex min-h-0 flex-1 overflow-y-auto px-6 py-12">
+      <div className="m-auto flex w-full max-w-3xl flex-col gap-8">
         <TomiaHeroBanner />
         <div className="space-y-2 text-center">
           <h1 className="text-xl font-semibold tracking-tight">开始一个新的开发会话</h1>
@@ -68,6 +70,7 @@ export function App() {
     taskRunId: s.taskDetail?.task.run_id ?? s.tasks.find((t) => t.id === s.activeTaskId)?.run_id ?? s.activeRunId ?? "运行",
     changes: s.changes,
     assistantActive: s.activeKind === "thread" && s.activeThreadId ? groupAssistantRuns(s.itemsByThread[s.activeThreadId] ?? []).filter((run) => isActiveAssistantStatus(run.status)).length : 0,
+    appVersion: s.appVersion,
     error: s.error,
   }), shallowEqual);
   const inSettings = state.routeView === "settings";
@@ -87,10 +90,11 @@ export function App() {
   const desktopPlatform = desktopBridge?.platform;
   const macDesktop = desktopPlatform === "darwin";
   const overlayDesktop = desktopPlatform === "win32" || desktopPlatform === "linux";
-  const pendingUpdate = visibleUpdateInfo(useUpdateState());
+  const updateState = useUpdateState();
 
   useEffect(() => {
     void store.init();
+    const unbindUpdate = initDesktopUpdateBridge();
     function onKeyDown(e: KeyboardEvent) {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "b") {
         e.preventDefault();
@@ -147,6 +151,7 @@ export function App() {
       ? window.requestIdleCallback(() => preloadSettings())
       : window.setTimeout(preloadSettings, 500);
     return () => {
+      unbindUpdate();
       window.removeEventListener("keydown", onKeyDown);
       if (typeof window.cancelIdleCallback === "function") window.cancelIdleCallback(idleId);
       else window.clearTimeout(idleId);
@@ -174,7 +179,7 @@ export function App() {
             setAuthError(null);
             void store.authenticate(tokenInput).catch((err) => setAuthError(err instanceof Error ? err.message : "令牌无效"));
           }}
-          className="w-full max-w-sm rounded-2xl border border-[var(--border-strong)] p-6 space-y-4 surface-popover"
+          className="w-full max-w-sm rounded-xl border border-[var(--border-strong)] p-6 space-y-4 surface-popover"
         >
           <div className="flex items-center gap-3">
             <img src={illustration(authError ? "scene-warning" : "state-wave")} width={52} height={52} alt="" className="animate-mascot-float" />
@@ -184,7 +189,7 @@ export function App() {
             </div>
           </div>
           <p className="text-ui text-[var(--muted)]">
-            在终端运行 <code className="rounded-md bg-[var(--panel-alt)] px-1.5 py-0.5 text-xs font-mono">tomia daemon status</code> 获取访问令牌。
+            在终端运行 <code className="rounded-md bg-[var(--panel-alt)] px-2 py-1 text-xs font-mono">tomia daemon status</code> 获取访问令牌。
           </p>
           <input
             type="password"
@@ -234,19 +239,19 @@ export function App() {
         <Sidebar onOpenSettings={() => store.openSettings()} onPreloadSettings={preloadSettings} onOpenPalette={() => setPaletteOpen(true)} />
       </div>
 
-      <Dialog open={mobileMenuOpen} onClose={() => setMobileMenu(false)} label="侧栏" placement="left" className="h-full" overlayClassName="bg-black/45 backdrop-blur-xs">
+      <Dialog open={mobileMenuOpen} onClose={() => setMobileMenu(false)} label="侧栏" placement="left" className="h-full" overlayClassName="bg-black/40">
         <Sidebar onCloseMobile={() => setMobileMenu(false)} onOpenSettings={() => { setMobileMenu(false); store.openSettings(); }} onPreloadSettings={preloadSettings} onOpenPalette={() => { setMobileMenu(false); setPaletteOpen(true); }} />
       </Dialog>
 
       <main className={inspectorMax ? "hidden" : "flex min-w-0 flex-1 flex-col"} inert={inspectorMax}>
-        <header className={`flex h-12 shrink-0 items-center justify-between gap-2 border-b border-[var(--border)] surface-glass desktop-drag-region ${macDesktop && !showSidebar ? "desktop-inset-macos" : "pl-3"} ${overlayDesktop ? "desktop-inset-overlay" : "pr-3"}`}>
+        <header className={`flex h-12 shrink-0 items-center justify-between gap-2 border-b border-[var(--border)] surface-glass desktop-drag-region ${macDesktop && !showSidebar ? "desktop-inset-macos" : "pl-4"} ${overlayDesktop ? "desktop-inset-overlay" : "pr-4"}`}>
           <div className="flex min-w-0 items-center gap-2">
             <Tooltip content="侧栏" shortcut={`${MOD_KEY}B`} side="bottom">
               <button
                 type="button"
                 aria-label="切换侧栏"
                 onClick={toggleSidebar}
-                className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
               >
                 <IconSidebarLeft size={16} />
               </button>
@@ -258,14 +263,14 @@ export function App() {
                   <button
                     type="button"
                     onClick={() => store.returnToThreadFromTask()}
-                    className="flex h-7 shrink-0 items-center gap-1 rounded-lg px-2 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
+                    className="flex h-8 shrink-0 items-center gap-1 rounded-lg px-2 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
                   >
-                    <IconArrowLeft size={14} />
+                    <IconArrowLeft size={16} />
                     <span>返回会话</span>
                   </button>
                   <span className="shrink-0 text-ui text-[var(--muted)]">流水线运行</span>
                   <span className="min-w-0 truncate font-mono text-ui font-medium">{state.activeRunId}</span>
-                  {state.runStatus && <span className="shrink-0 rounded-full bg-[var(--panel-alt)] px-2 py-0.5 font-mono text-2xs tabular-nums text-[var(--muted)]">{state.runStatus}</span>}
+                  {state.runStatus && <span className="shrink-0 rounded-full bg-[var(--panel-alt)] px-2 py-1 font-mono text-2xs tabular-nums text-[var(--muted)]">{state.runStatus}</span>}
                 </>
               )}
               {state.activeKind === "task" && (
@@ -273,12 +278,12 @@ export function App() {
                   <button
                     type="button"
                     onClick={() => void store.returnToRunFromTask()}
-                    className="flex h-7 shrink-0 items-center gap-1 rounded-lg px-2 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
+                    className="flex h-8 shrink-0 items-center gap-1 rounded-lg px-2 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
                   >
-                    <IconArrowLeft size={14} />
+                    <IconArrowLeft size={16} />
                     <span>返回运行总览</span>
                   </button>
-                  <span className="shrink-0 rounded-full bg-[var(--panel-alt)] px-2 py-0.5 font-mono text-2xs tabular-nums text-[var(--muted)]">
+                  <span className="shrink-0 rounded-full bg-[var(--panel-alt)] px-2 py-1 font-mono text-2xs tabular-nums text-[var(--muted)]">
                     流水线 · {state.taskRunId}
                   </span>
                   <span className="min-w-0 truncate text-ui font-medium">{state.taskBriefId ? `${state.taskBriefId}: ` : ""}{state.taskTitle}</span>
@@ -289,9 +294,9 @@ export function App() {
                   <button
                     type="button"
                     onClick={() => store.returnToThreadFromTask()}
-                    className="flex h-7 shrink-0 items-center gap-1 rounded-lg px-2 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
+                    className="flex h-8 shrink-0 items-center gap-1 rounded-lg px-2 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
                   >
-                    <IconArrowLeft size={14} />
+                    <IconArrowLeft size={16} />
                     <span>返回会话</span>
                   </button>
                   <span className="truncate text-ui font-medium">新建流水线</span>
@@ -309,7 +314,7 @@ export function App() {
               <button
                 type="button"
                 onClick={() => void store.selectTask(activeThread.pipeline_task_id!, activeThread.pipeline_run_id)}
-                className="flex h-7 items-center rounded-lg border border-[var(--border)] px-2 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
+                className="flex h-8 items-center rounded-lg border border-[var(--border)] px-3 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
               >
                 返回流水线任务
               </button>
@@ -322,7 +327,7 @@ export function App() {
                     type="button"
                     aria-label="搜索对话内容"
                     onClick={() => setSearchOpen(!searchOpen)}
-                    className={`flex h-7 w-7 items-center justify-center rounded-lg transition-colors cursor-pointer ${searchOpen ? "bg-[var(--panel)] text-[var(--text)] ring-1 ring-[var(--border-strong)]" : "text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--text)]"}`}
+                    className={`flex h-8 w-8 items-center justify-center rounded-lg transition-colors cursor-pointer ${searchOpen ? "bg-[var(--panel-alt)] text-[var(--text)] ring-1 ring-[var(--border-strong)]" : "text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--text)]"}`}
                   >
                     <IconSearch size={16} />
                   </button>
@@ -332,7 +337,7 @@ export function App() {
                     type="button"
                     aria-label="对话目录"
                     onClick={() => setOutlineOpen(!outlineOpen)}
-                    className={`flex h-7 w-7 items-center justify-center rounded-lg transition-colors cursor-pointer ${outlineOpen ? "bg-[var(--panel)] text-[var(--text)] ring-1 ring-[var(--border-strong)]" : "text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--text)]"}`}
+                    className={`flex h-8 w-8 items-center justify-center rounded-lg transition-colors cursor-pointer ${outlineOpen ? "bg-[var(--panel-alt)] text-[var(--text)] ring-1 ring-[var(--border-strong)]" : "text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--text)]"}`}
                   >
                     <IconOutline size={16} />
                   </button>
@@ -344,7 +349,7 @@ export function App() {
                 type="button"
                 aria-label="切换代码变更面板"
                 onClick={() => store.toggleInspector()}
-                className={`flex h-7 items-center gap-1.5 rounded-lg px-1.5 text-xs font-medium transition-colors cursor-pointer ${inspectorOpen ? "bg-[var(--panel)] text-[var(--text)] ring-1 ring-[var(--border-strong)]" : state.changes.length > 0 ? "bg-[var(--panel)] border border-[var(--border)] text-[var(--text-secondary)] hover:bg-[var(--hover)] hover:text-[var(--text)]" : "text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--text)]"}`}
+                className={`flex h-8 items-center gap-2 rounded-lg px-2 text-xs font-medium transition-colors cursor-pointer ${inspectorOpen ? "bg-[var(--panel-alt)] text-[var(--text)] ring-1 ring-[var(--border-strong)]" : state.changes.length > 0 ? "bg-[var(--panel)] border border-[var(--border)] text-[var(--text-secondary)] hover:bg-[var(--hover)] hover:text-[var(--text)]" : "text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--text)]"}`}
               >
                 <IconPanelClose size={16} />
                 {state.assistantActive > 0 && <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--accent)] px-1 font-mono text-2xs text-[var(--on-solid)]">{state.assistantActive}</span>}
@@ -360,43 +365,7 @@ export function App() {
           </div>
         </header>
 
-        {pendingUpdate && (
-          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--panel-alt)] px-4 py-1.5 text-xs">
-            <div className="flex min-w-0 items-center gap-2 text-[var(--text-secondary)]">
-              <IconInfo size={14} className="shrink-0 text-[var(--brand)]" />
-              <span className="truncate">
-                发现新版本 <span className="font-mono font-medium text-[var(--text)]">v{pendingUpdate.latest_version}</span>
-                <span className="ml-1.5 text-[var(--muted)]">当前 v{desktopBridge?.appVersion ?? pendingUpdate.current_version}</span>
-              </span>
-            </div>
-            <div className="flex shrink-0 items-center gap-1.5">
-              {desktopBridge?.checkForUpdates && (
-                <button
-                  type="button"
-                  onClick={() => void desktopBridge.checkForUpdates?.()}
-                  className="rounded-md bg-[var(--brand)] px-2 py-1 text-xs font-medium text-[var(--on-solid)] transition-colors hover:opacity-90 cursor-pointer"
-                >
-                  检查并更新
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => openExternalUrl(pendingUpdate.release_url)}
-                className="rounded-md border border-[var(--border)] bg-[var(--panel)] px-2 py-1 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
-              >
-                前往下载
-              </button>
-              <button
-                type="button"
-                aria-label="忽略此版本更新提示"
-                onClick={() => dismissUpdateVersion(pendingUpdate.latest_version!)}
-                className="flex h-6 w-6 items-center justify-center rounded-md text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
-              >
-                <IconClose size={14} />
-              </button>
-            </div>
-          </div>
-        )}
+        <UpdateBanner fallbackVersion={state.appVersion ?? undefined} />
 
         {state.activeKind === "thread" && !activeThread ? (
           <DraftWelcomeStage externalDraft={composerDraft} onConsumedDraft={consumeComposerDraft} />
@@ -442,7 +411,7 @@ export function App() {
           <WorkspaceDiffPane open={inspectorOpen} maximized={inspectorMax} />
         </Suspense>
       </div>
-      <Dialog open={inspectorOpen && !isLg} onClose={() => store.setInspectorOpen(false)} label="代码变更" placement="right" className="h-full max-w-[92vw]" overlayClassName="bg-black/45 backdrop-blur-xs">
+      <Dialog open={inspectorOpen && !isLg} onClose={() => store.setInspectorOpen(false)} label="代码变更" placement="right" className="h-full max-w-[92vw]" overlayClassName="bg-black/40">
         <Suspense fallback={null}>
           <WorkspaceDiffPane open variant="drawer" />
         </Suspense>
@@ -457,6 +426,11 @@ export function App() {
     {paletteOpen && (
       <Suspense fallback={null}>
         <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} onOpenSearch={() => setSearchOpen(true)} />
+      </Suspense>
+    )}
+    {updateState.modalOpen && (
+      <Suspense fallback={null}>
+        <UpdateModal fallbackVersion={state.appVersion ?? undefined} />
       </Suspense>
     )}
     <ToastViewport />

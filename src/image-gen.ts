@@ -79,6 +79,9 @@ export async function executeDirectImageTurn(options: {
   prompt: string;
   inputImages?: ResolvedImageAttachment[];
   baseUrl: string;
+  apiKey?: string;
+  headers?: Record<string, string>;
+  sourceLabel?: string;
   discovered?: DiscoveredModel;
   artifacts: ArtifactStore;
   signal: AbortSignal;
@@ -90,6 +93,9 @@ export async function executeDirectImageTurn(options: {
       baseUrl: options.baseUrl,
       model: thread.model ?? "",
       prompt: options.prompt,
+      ...(options.apiKey !== undefined ? { apiKey: options.apiKey } : {}),
+      ...(options.headers ? { headers: options.headers } : {}),
+      ...(options.sourceLabel ? { sourceLabel: options.sourceLabel } : {}),
       ...(options.inputImages?.length ? { inputImages: options.inputImages } : {}),
       ...(options.discovered?.native_endpoints ? { nativeEndpoints: options.discovered.native_endpoints } : {}),
       artifacts: options.artifacts,
@@ -159,13 +165,19 @@ export interface GenerateMagpieImageOptions {
   baseUrl: string;
   model: string;
   prompt: string;
+  apiKey?: string;
+  headers?: Record<string, string>;
+  sourceLabel?: string;
   inputImages?: ResolvedImageAttachment[];
   size?: string;
+  aspectRatio?: string;
   nativeEndpoints?: string[];
   artifacts: ArtifactStore;
   producer?: string;
   signal?: AbortSignal;
 }
+
+export type GenerateImageOptions = GenerateMagpieImageOptions;
 
 export interface GenerateMagpieImageResult {
   text: string;
@@ -173,13 +185,50 @@ export interface GenerateMagpieImageResult {
   usage?: Usage;
 }
 
+const ASPECT_RATIO_SIZES: Record<string, string> = {
+  "1:1": "1024x1024",
+  "16:9": "1536x1024",
+  "9:16": "1024x1536",
+  "3:2": "1536x1024",
+  "2:3": "1024x1536",
+  "4:3": "1344x1024",
+  "3:4": "1024x1344",
+};
+
+export function resolveImageSize(size?: string, aspectRatio?: string): string | undefined {
+  const explicit = size?.trim();
+  if (explicit) return explicit;
+  const ratio = aspectRatio?.trim();
+  return ratio ? ASPECT_RATIO_SIZES[ratio] : undefined;
+}
+
+function buildImageApiUrl(baseUrl: string, path: string): string {
+  const trimmed = baseUrl.replace(/\/+$/, "");
+  const root = /\/v\d+(?:alpha|beta)?$/i.test(trimmed) ? trimmed : `${trimmed}/v1`;
+  return `${root}${path}`;
+}
+
+function buildRequestHeaders(options: GenerateMagpieImageOptions, isJson: boolean): Record<string, string> {
+  const headers: Record<string, string> = { ...(options.headers ?? {}) };
+  if (isJson) headers["content-type"] = "application/json";
+  if (options.apiKey !== undefined) {
+    if (options.apiKey.trim()) headers.authorization = `Bearer ${options.apiKey.trim()}`;
+  } else if (!options.sourceLabel) {
+    headers.authorization = "Bearer magpie-tomia";
+  }
+  return headers;
+}
+
 export function resolveImageEndpointOrder(input: { baseUrl: string; model: string; nativeEndpoints?: string[]; hasInputImages?: boolean }): Array<"images" | "chat"> {
   const key = `${input.baseUrl.replace(/\/+$/, "")}::${input.model}::${input.hasInputImages ? "edit" : "gen"}`;
   const cached = imageEndpointPreference.get(key);
   if (cached) return [cached, cached === "images" ? "chat" : "images"];
-  if (input.hasInputImages === true) return ["chat", "images"];
   const endpoints = input.nativeEndpoints ?? [];
   if (endpoints.some((ep) => ep.includes("/images/")) && !endpoints.some((ep) => ep.includes("/chat/completions"))) return ["images", "chat"];
+  if (input.hasInputImages === true) {
+    if (PURE_IMAGES_API_MODEL_RE.test(input.model) && !CHAT_IMAGE_MODEL_RE.test(input.model)) return ["images", "chat"];
+    return ["chat", "images"];
+  }
   if (CHAT_IMAGE_MODEL_RE.test(input.model)) return ["chat", "images"];
   if (PURE_IMAGES_API_MODEL_RE.test(input.model)) return ["images", "chat"];
   return ["chat", "images"];
@@ -222,18 +271,23 @@ async function callChatImageEndpoint(
   producer: string,
   signal: AbortSignal,
 ): Promise<GenerateMagpieImageResult> {
+  const label = options.sourceLabel ?? "Magpie";
+  const sizeHint = options.aspectRatio?.trim() || options.size?.trim();
+  const promptText = sizeHint && !options.prompt.includes(sizeHint)
+    ? `${options.prompt}\n(Preferred size/aspect ratio: ${sizeHint})`
+    : options.prompt;
   const userContent = options.inputImages?.length
     ? [
       ...options.inputImages.map((img) => ({
         type: "image_url",
         image_url: { url: `data:${img.mime_type};base64,${readFileSync(img.local_path).toString("base64")}` },
       })),
-      { type: "text", text: options.prompt },
+      { type: "text", text: promptText },
     ]
-    : options.prompt;
-  const res = await fetch(`${baseUrl}/v1/chat/completions`, {
+    : promptText;
+  const res = await fetch(buildImageApiUrl(baseUrl, "/chat/completions"), {
     method: "POST",
-    headers: { "content-type": "application/json", authorization: "Bearer magpie-tomia" },
+    headers: buildRequestHeaders(options, true),
     body: JSON.stringify({ model: options.model, messages: [{ role: "user", content: userContent }], stream: false }),
     signal,
   });
@@ -242,7 +296,7 @@ async function callChatImageEndpoint(
     if ([400, 404, 405, 422, 501].includes(res.status)) {
       throw new EndpointFallbackError(`chat/completions HTTP ${res.status}: ${body.slice(0, 300)}`);
     }
-    throw new Error(`Magpie 生图请求失败 (HTTP ${res.status}): ${body.slice(0, 300)}`);
+    throw new Error(`${label} 生图请求失败 (HTTP ${res.status}): ${body.slice(0, 300)}`);
   }
   const json = await res.json() as Record<string, unknown>;
   return parseChatImageResponse(json, baseUrl, options.artifacts, producer, signal);
@@ -254,37 +308,60 @@ async function callImagesEndpoint(
   producer: string,
   signal: AbortSignal,
 ): Promise<GenerateMagpieImageResult> {
-  const payload: Record<string, unknown> = {
-    model: options.model,
-    prompt: options.prompt,
-    n: 1,
-    response_format: "b64_json",
-    ...(options.size ? { size: options.size } : {}),
-  };
-  const res = await fetch(`${baseUrl}/v1/images/generations`, {
-    method: "POST",
-    headers: { "content-type": "application/json", authorization: "Bearer magpie-tomia" },
-    body: JSON.stringify(payload),
-    signal,
-  });
+  const label = options.sourceLabel ?? "Magpie";
+  const resolvedSize = resolveImageSize(options.size, options.aspectRatio);
+  let res: Response;
+  if (options.inputImages?.length) {
+    const form = new FormData();
+    form.append("model", options.model);
+    form.append("prompt", options.prompt);
+    form.append("n", "1");
+    form.append("response_format", "b64_json");
+    if (resolvedSize) form.append("size", resolvedSize);
+    for (let idx = 0; idx < options.inputImages.length; idx++) {
+      const img = options.inputImages[idx]!;
+      const bytes = readFileSync(img.local_path);
+      const fieldName = options.inputImages.length > 1 ? "image[]" : "image";
+      form.append(fieldName, new Blob([bytes], { type: img.mime_type }), img.name ?? `input-${idx + 1}.png`);
+    }
+    res = await fetch(buildImageApiUrl(baseUrl, "/images/edits"), {
+      method: "POST",
+      headers: buildRequestHeaders(options, false),
+      body: form,
+      signal,
+    });
+  } else {
+    const payload: Record<string, unknown> = {
+      model: options.model,
+      prompt: options.prompt,
+      n: 1,
+      response_format: "b64_json",
+      ...(resolvedSize ? { size: resolvedSize } : {}),
+    };
+    res = await fetch(buildImageApiUrl(baseUrl, "/images/generations"), {
+      method: "POST",
+      headers: buildRequestHeaders(options, true),
+      body: JSON.stringify(payload),
+      signal,
+    });
+  }
   if (!res.ok) {
     const body = await res.text().catch(() => "");
-    if ([400, 404, 405, 422, 501].includes(res.status)) {
-      throw new EndpointFallbackError(`images/generations HTTP ${res.status}: ${body.slice(0, 300)}`);
+    if ([400, 404, 405, 415, 422, 501].includes(res.status)) {
+      throw new EndpointFallbackError(`images API HTTP ${res.status}: ${body.slice(0, 300)}`);
     }
-    throw new Error(`Magpie 生图请求失败 (HTTP ${res.status}): ${body.slice(0, 300)}`);
+    throw new Error(`${label} 生图请求失败 (HTTP ${res.status}): ${body.slice(0, 300)}`);
   }
   const json = await res.json() as { data?: Array<Record<string, unknown>> };
   const list = Array.isArray(json.data) ? json.data : [];
   const images: ImageAttachment[] = [];
   const captions: string[] = [];
-  const allowedOrigin = new URL(baseUrl).origin;
   for (let idx = 0; idx < list.length; idx++) {
     const entry = list[idx];
     if (!entry || typeof entry !== "object") continue;
     if (typeof entry.revised_prompt === "string" && entry.revised_prompt.trim()) captions.push(entry.revised_prompt.trim());
     const name = `generated-${idx + 1}.png`;
-    const att = await ingestImageEntry(entry, allowedOrigin, options.artifacts, producer, name, signal);
+    const att = await ingestImageEntry(entry, baseUrl, options.artifacts, producer, name, signal);
     if (att) images.push(att);
   }
   return { text: captions.join("\n\n"), images };
@@ -297,7 +374,6 @@ async function parseChatImageResponse(
   producer: string,
   signal: AbortSignal,
 ): Promise<GenerateMagpieImageResult> {
-  const allowedOrigin = new URL(baseUrl).origin;
   const images: ImageAttachment[] = [];
   const seen = new Set<string>();
   const pushImage = (att: ImageAttachment | undefined) => {
@@ -313,7 +389,7 @@ async function parseChatImageResponse(
     for (let idx = 0; idx < message.images.length; idx++) {
       const entry = message.images[idx];
       if (!entry || typeof entry !== "object") continue;
-      pushImage(await ingestImageEntry(entry as Record<string, unknown>, allowedOrigin, artifacts, producer, `generated-${idx + 1}.png`, signal));
+      pushImage(await ingestImageEntry(entry as Record<string, unknown>, baseUrl, artifacts, producer, `generated-${idx + 1}.png`, signal));
     }
   }
 
@@ -326,7 +402,7 @@ async function parseChatImageResponse(
       if (obj.type === "text" && typeof obj.text === "string" && obj.text.trim()) {
         textParts.push(obj.text);
       } else if (obj.type === "image_url" || obj.type === "image" || obj.type === "output_image") {
-        pushImage(await ingestImageEntry(obj, allowedOrigin, artifacts, producer, `generated-${idx + 1}.png`, signal));
+        pushImage(await ingestImageEntry(obj, baseUrl, artifacts, producer, `generated-${idx + 1}.png`, signal));
       }
     }
   } else if (typeof content === "string" && content.trim()) {
@@ -353,7 +429,7 @@ async function parseChatImageResponse(
   for (const match of urlMatches) {
     const alt = match[1] ?? "";
     const url = match[2] ?? "";
-    const bytes = await fetchSafeImageUrl(url, allowedOrigin, signal);
+    const bytes = await fetchSafeImageUrl(url, baseUrl, signal);
     if (!bytes) continue;
     try {
       const att = artifacts.putImage(bytes, producer, safeName(alt));
@@ -376,7 +452,7 @@ async function parseChatImageResponse(
 
 async function ingestImageEntry(
   entry: Record<string, unknown>,
-  allowedOrigin: string,
+  baseUrl: string,
   artifacts: ArtifactStore,
   producer: string,
   name: string,
@@ -395,7 +471,7 @@ async function ingestImageEntry(
   if (nestedUrl.startsWith("data:image/")) {
     return storeBase64Image(nestedUrl, undefined, artifacts, producer, name);
   }
-  const bytes = await fetchSafeImageUrl(nestedUrl, allowedOrigin, signal);
+  const bytes = await fetchSafeImageUrl(nestedUrl, baseUrl, signal);
   if (!bytes) return undefined;
   try {
     return artifacts.putImage(bytes, producer, name);
@@ -407,7 +483,8 @@ async function ingestImageEntry(
 export function isAllowedImageFetchUrl(rawUrl: string, allowedOrigin?: string): boolean {
   let parsed: URL;
   try { parsed = new URL(rawUrl); } catch { return false; }
-  if (allowedOrigin && parsed.origin === allowedOrigin) return true;
+  if (parsed.username || parsed.password) return false;
+  if (allowedOrigin && parsed.origin === allowedOrigin) return parsed.protocol === "http:" || parsed.protocol === "https:";
   if (parsed.protocol !== "https:") return false;
   const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
   if (!host || host === "localhost" || host.endsWith(".local") || host.endsWith(".internal")) return false;
@@ -424,10 +501,15 @@ function isPrivateIp(ip: string): boolean {
   return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127);
 }
 
-async function fetchSafeImageUrl(rawUrl: string, allowedOrigin: string, signal: AbortSignal): Promise<Buffer | undefined> {
-  if (!isAllowedImageFetchUrl(rawUrl, allowedOrigin)) return undefined;
+async function fetchSafeImageUrl(rawUrl: string, baseUrl: string, signal: AbortSignal): Promise<Buffer | undefined> {
+  const allowedOrigin = new URL(baseUrl).origin;
+  let resolvedUrl = rawUrl.trim();
+  if (resolvedUrl.startsWith("/")) {
+    try { resolvedUrl = new URL(resolvedUrl, `${allowedOrigin}/`).toString(); } catch { return undefined; }
+  }
+  if (!isAllowedImageFetchUrl(resolvedUrl, allowedOrigin)) return undefined;
   try {
-    const res = await fetch(rawUrl, { signal, redirect: "error" });
+    const res = await fetch(resolvedUrl, { signal, redirect: "error" });
     if (!res.ok) return undefined;
     const len = Number(res.headers.get("content-length") ?? 0);
     if (len > MAX_IMAGE_BYTES) return undefined;

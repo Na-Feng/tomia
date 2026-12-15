@@ -39,7 +39,7 @@ export function CollabDocInspector({ docs, content }: { docs: ThreadItemRecord[]
   return (
     <>
       {docs.length > 1 && (
-        <div className="flex flex-wrap gap-1.5">
+        <div className="flex flex-wrap gap-2">
           {docs.map((doc) => {
             const active = doc.seq === item.seq;
             return (
@@ -47,7 +47,7 @@ export function CollabDocInspector({ docs, content }: { docs: ThreadItemRecord[]
                 key={doc.seq}
                 type="button"
                 onClick={() => store.openInspectorDoc({ kind: "collab_doc", threadId: doc.thread_id, itemSeq: doc.seq, title: collabDocTitle(doc) })}
-                className={`flex h-7 items-center rounded-full px-2.5 text-xs font-medium transition-colors cursor-pointer ${active ? "bg-[var(--panel)] text-[var(--text)] surface-card" : "bg-[var(--panel-alt)] text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--text)]"}`}
+                className={`flex h-7 items-center rounded-full px-3 text-xs font-medium transition-colors cursor-pointer ${active ? "bg-[var(--panel)] text-[var(--text)] surface-card" : "bg-[var(--panel-alt)] text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--text)]"}`}
               >
                 {collabDocLabel(doc)}
               </button>
@@ -134,7 +134,7 @@ function DeliveryDoc({ item }: { item: ThreadItemRecord }) {
     <>
       <div className="flex flex-wrap items-center gap-2">
         <h1 className="text-lg font-semibold text-[var(--text)]">{collabDocTitle(item)}</h1>
-        <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${passed ? "bg-[var(--ok-soft)] text-[var(--ok)]" : final ? "bg-[var(--err-soft)] text-[var(--err)]" : "bg-[var(--warn-soft)] text-[var(--warn)]"}`}>{badge}</span>
+        <span className={`rounded-full px-2 py-1 text-xs font-medium ${passed ? "bg-[var(--ok-soft)] text-[var(--ok)]" : final ? "bg-[var(--err-soft)] text-[var(--err)]" : "bg-[var(--warn-soft)] text-[var(--warn)]"}`}>{badge}</span>
         <span className="font-mono text-xs tabular-nums text-[var(--muted)]">第 {round} 次终审 · 返工 {Number(item.data.rework_round ?? 0)}/{max}</span>
       </div>
       <DocSection title="验收核验矩阵">

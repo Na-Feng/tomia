@@ -16,7 +16,7 @@ import { DEFAULT_IDLE_SUSPEND_MS, previewJson } from "./thread-utils.js";
 import { emptyFusionActorUsage } from "./fusion.js";
 import type {
   AssistantRecord, AssistantRunRecord, AssistantRunStatus, ContextAttachment, DiscoverySnapshot, EngineAdapter,
-  EngineEvent, FusionActorUsage, FusionDelegationInput, FusionDelegationResult, ProjectConfig, ResolvedImageAttachment, SessionHandle, ThreadRecord, Usage, WorkerRecord,
+  EngineEvent, FusionActorUsage, FusionDelegationInput, FusionDelegationResult, ImageGenerationToolHandlers, ProjectConfig, ResolvedImageAttachment, SessionHandle, ThreadRecord, Usage, WorkerRecord,
 } from "./types.js";
 
 export const MAX_ASSISTANTS_PER_DISPATCH = 5;
@@ -40,6 +40,7 @@ export interface AssistantManagerOptions {
   providers?: ProviderStore;
   getDiscovery?: () => DiscoverySnapshot | undefined;
   getInteractiveMcp?: (workerId: string) => { mcpUrl: string; mcpToken: string } | undefined;
+  getImageTools?: (workerId: string) => ImageGenerationToolHandlers | undefined;
   onWorkspaceChanged?: (threadId: string) => void;
   onDispatchFinished?: (threadId: string) => void;
 }
@@ -523,7 +524,8 @@ export class AssistantManager {
       ...(this.options.providers ? { providers: this.options.providers } : {}),
       ...(discoveredModel ? { discoveredModel } : {}),
     });
-    const spec = { ...routed.spec, ...(mcp ? { mcpUrl: mcp.mcpUrl, mcpToken: mcp.mcpToken } : {}) };
+    const imageTools = this.options.getImageTools?.(worker.id);
+    const spec = { ...routed.spec, ...(mcp ? { mcpUrl: mcp.mcpUrl, mcpToken: mcp.mcpToken } : {}), ...(imageTools ? { imageTools } : {}) };
     let handle: SessionHandle;
     let reused = false;
     if (refs?.session_ref) {

@@ -30,7 +30,7 @@ export function ConversationSearchBar({
   return (
     <div className="z-20 border-b border-[var(--border)] bg-[var(--panel)] px-4 py-2 surface-card animate-pop-in">
       <div className="mx-auto flex max-w-3xl items-center gap-2">
-        <div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-lg border border-[var(--border-strong)] bg-[var(--panel-alt)]/60 px-2.5">
+        <div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-lg border border-[var(--border-strong)] bg-[var(--panel-alt)]/60 px-3">
           <IconSearch size={14} className="shrink-0 text-[var(--muted)]" />
           <input
             autoFocus
@@ -89,8 +89,8 @@ export function ConversationSearchBar({
         </Tooltip>
       </div>
       {active && (
-        <div className="mx-auto mt-1.5 flex max-w-3xl items-center gap-2 text-xs text-[var(--muted)]">
-          <span className="shrink-0 rounded-md bg-[var(--panel-alt)] px-1.5 py-0.5 font-mono text-2xs tabular-nums">
+        <div className="mx-auto mt-2 flex max-w-3xl items-center gap-2 text-xs text-[var(--muted)]">
+          <span className="shrink-0 rounded-md bg-[var(--panel-alt)] px-2 py-1 font-mono text-2xs tabular-nums">
             {active.kind === "user" ? "提问" : active.kind === "assistant" ? "回复" : active.kind === "tool" ? "工具" : "提示"}
           </span>
           <span className="min-w-0 flex-1 truncate">{active.snippet}</span>

@@ -6,6 +6,7 @@ import { Database } from "../src/db.js";
 import { PROVIDER_PRESETS, ProviderStore, compatibleEnginesForProvider, maskApiKey } from "../src/providers.js";
 import { redact } from "../src/policy.js";
 import { applyCustomProviderRouting } from "../src/credentials.js";
+import { engineBrandSlug, modelBrandSlug, providerBrandSlug } from "../src/brands.js";
 import { cleanup, makeRepo } from "./helpers.js";
 
 after(cleanup);
@@ -107,4 +108,29 @@ test("custom provider routing isolates engine homes and never writes user home",
   assert.equal(piAJson.providers["custom_cp-ant"]?.baseUrl, "https://api.anthropic.com");
   assert.equal(piAJson.providers["custom_cp-ant"]?.api, "anthropic-messages");
   assert.deepEqual(readdirSync(home), []);
+});
+
+test("resolves coding engine, provider and model-family brand slugs", () => {
+  assert.equal(engineBrandSlug("claude-code"), "claudecode");
+  assert.equal(engineBrandSlug("codex"), "codex");
+  assert.equal(engineBrandSlug("pi"), "pi");
+  assert.equal(engineBrandSlug("antigravity"), "antigravity");
+  assert.equal(engineBrandSlug("acp"), undefined);
+
+  assert.equal(providerBrandSlug("zhipu"), "zhipu");
+  assert.equal(providerBrandSlug("antigravity"), "antigravity");
+  assert.equal(providerBrandSlug("qoder-cn"), "qoder");
+  assert.equal(providerBrandSlug("clinepass", "ClinePass"), "cline");
+  assert.equal(providerBrandSlug("opencode-zen-free"), "opencode");
+  assert.equal(providerBrandSlug("custom", "Zhipu GLM"), "zhipu");
+  assert.equal(providerBrandSlug("any", "any claude"), "claude");
+  assert.equal(providerBrandSlug("127-0-0-1-15721", "127.0.0.1:15721"), undefined);
+
+  assert.equal(modelBrandSlug("claude/claude-sonnet-5", "custom"), "claude");
+  assert.equal(modelBrandSlug("openai/gpt-5", "custom"), "openai");
+  assert.equal(modelBrandSlug("google/gemini-3-pro", "vertexai"), "gemini");
+  assert.equal(modelBrandSlug("deepseek/deepseek-v4-pro", "magpie"), "deepseek");
+  assert.equal(modelBrandSlug("glm-5", "custom"), "zhipu");
+  assert.equal(modelBrandSlug("unknown-model", "deepseek"), "deepseek");
+  assert.equal(modelBrandSlug("qoder/abc", "qoder", undefined, "Qwen3.8-Flash"), "qwen");
 });

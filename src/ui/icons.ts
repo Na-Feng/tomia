@@ -4,8 +4,10 @@ import type { BrandSlug } from "../brands";
 import brandSpriteUrl from "./assets/brand-sprite.svg?url";
 
 export type IconWeight = "regular" | "fill";
+export const ICON_SIZE = { xs: 12, sm: 14, md: 16, lg: 20 } as const;
+export type IconSize = (typeof ICON_SIZE)[keyof typeof ICON_SIZE];
 export interface IconProps extends Omit<SVGProps<SVGSVGElement>, "ref"> {
-  size?: number;
+  size?: IconSize;
   weight?: IconWeight;
   mirrored?: boolean;
 }
@@ -48,7 +50,7 @@ function brandIcon(name: string, slug: BrandSlug): Icon {
 export const IconAdd = icon(stroke("M8 3v10M3 8h10"));
 export const IconNewThread = icon(stroke("M8 2.25a5.75 5.75 0 1 0 5.12 8.36l2.13 1.06-.74-2.2A5.75 5.75 0 0 0 8 2.25z") + stroke("M8 5.75v4.5M5.75 8h4.5"));
 export const IconClose = icon(stroke("M4 4l8 8M12 4l-8 8"));
-export const IconMore = icon(`<circle cx="3.5" cy="8" r="1.15"/><circle cx="8" cy="8" r="1.15"/><circle cx="12.5" cy="8" r="1.15"/>`);
+export const IconMore = icon(`<circle cx="3.5" cy="8" r="1.1" fill="currentColor" stroke="none"/><circle cx="8" cy="8" r="1.1" fill="currentColor" stroke="none"/><circle cx="12.5" cy="8" r="1.1" fill="currentColor" stroke="none"/>`);
 export const IconArrowLeft = icon(stroke("M12.5 8h-9M7 3.5 2.5 8 7 12.5"));
 export const IconSend = icon(stroke("M8 13V3.5M3.5 8 8 3.5 12.5 8"));
 export const IconArrowDown = icon(stroke("M8 3v9.5M3.5 8 8 12.5 12.5 8"));
@@ -71,6 +73,7 @@ export const IconInfo = icon(`<circle cx="8" cy="8" r="5.75"/>` + stroke("M8 7.5
 export const IconSpinner = icon(`<circle cx="8" cy="8" r="5.75" opacity="0.2"/>` + stroke("M8 2.25A5.75 5.75 0 0 1 13.75 8"));
 export const IconStepPending = icon(`<circle cx="8" cy="8" r="5.5" stroke-dasharray="1 2.879"/>`);
 export const IconRefresh = icon(stroke("M13 8a5 5 0 1 1-1.46-3.54") + stroke("M13.25 2.5v3.25H10"));
+export const IconDownload = icon(stroke("M8 2.5v7.5M5 7.25 8 10.25l3-3") + stroke("M2.75 11.75v1a1.25 1.25 0 0 0 1.25 1.25h8a1.25 1.25 0 0 0 1.25-1.25v-1"));
 export const IconRetry = icon(stroke("M2.75 8a5.25 5.25 0 1 0 1.54-3.71") + stroke("M2.5 2.75v3.5h3.5"));
 export const IconSkip = icon(`<circle cx="8" cy="8" r="5.75"/>` + stroke("M6 5.5 9.5 8 6 10.5") + stroke("M10.25 5.5v5"));
 
@@ -115,9 +118,9 @@ export const IconThinking = icon(stroke("M8 1.75V4M8 12v2.25M1.75 8H4M12 8h2.25M
 export const IconTrace = icon(stroke("M4 3.5v9M7.5 3.5h6M7.5 8h4M7.5 12.5h5.5") + `<circle cx="4" cy="3.5" r="1.35" fill="currentColor" stroke="none"/><circle cx="4" cy="8" r="1.35" fill="currentColor" stroke="none"/><circle cx="4" cy="12.5" r="1.35" fill="currentColor" stroke="none"/>`);
 export const IconSteer = icon(stroke("M2.75 12.75h4.1c1.7 0 2.8-.9 3.3-2.5l1.9-5.7") + stroke("M9.7 3.6 12.3 2.6l-.7 2.8"));
 export const IconQueue = icon(stroke("M2.5 4h8.5M2.5 7.25h8.5M2.5 10.5h4.8") + stroke("M11.5 9.5v4M9.5 11.5h4"));
-export const IconStop = icon(`<rect x="3.25" y="3.25" width="9.5" height="9.5" rx="2.5"/>`, `<rect x="2.75" y="2.75" width="10.5" height="10.5" rx="3.25"/>`);
-export const IconPause = icon(`<rect x="3.75" y="2.75" width="3" height="10.5" rx="1.2"/><rect x="9.25" y="2.75" width="3" height="10.5" rx="1.2"/>`, `<rect x="3.5" y="2.5" width="3.5" height="11" rx="1.5"/><rect x="9" y="2.5" width="3.5" height="11" rx="1.5"/>`);
-export const IconPlay = icon(stroke("M5 3.25 12.75 8 5 12.75Z"), `<path d="M4.75 3.55a1 1 0 0 1 1.52-.85l7.2 4.45a1 1 0 0 1 0 1.7l-7.2 4.45a1 1 0 0 1-1.52-.85Z"/>`);
+export const IconStop = icon(`<rect x="3.25" y="3.25" width="9.5" height="9.5" rx="2.5"/>`, `<rect fill="currentColor" stroke="none" x="3" y="3" width="10" height="10" rx="2.5"/>`);
+export const IconPause = icon(`<rect x="3.75" y="2.75" width="3" height="10.5" rx="1.2"/><rect x="9.25" y="2.75" width="3" height="10.5" rx="1.2"/>`, `<rect fill="currentColor" stroke="none" x="3.5" y="2.5" width="3.25" height="11" rx="1.25"/><rect fill="currentColor" stroke="none" x="9.25" y="2.5" width="3.25" height="11" rx="1.25"/>`);
+export const IconPlay = icon(stroke("M5 3.25 12.75 8 5 12.75Z"), `<path fill="currentColor" stroke="none" d="M4.75 3.55a1 1 0 0 1 1.52-.85l7.2 4.45a1 1 0 0 1 0 1.7l-7.2 4.45a1 1 0 0 1-1.52-.85Z"/>`);
 export const IconChat = icon(stroke("M2.25 4.5A2.25 2.25 0 0 1 4.5 2.25h7A2.25 2.25 0 0 1 13.75 4.5v4a2.25 2.25 0 0 1-2.25 2.25H6.5l-3.5 2.75v-2.75h-.75") + stroke("M5.25 6.5h5.5"));
 export const IconOutline = icon(stroke("M5.75 4h7.75M5.75 8h7.75M5.75 12h7.75") + `<circle cx="3" cy="4" r="0.9" fill="currentColor" stroke="none"/><circle cx="3" cy="8" r="0.9" fill="currentColor" stroke="none"/><circle cx="3" cy="12" r="0.9" fill="currentColor" stroke="none"/>`);
 export const IconPlug = icon(stroke("M6 1.75v3.5M10 1.75v3.5") + stroke("M4.25 5.25h7.5v1.75a3.75 3.75 0 0 1-7.5 0zM8 10.75v3.5"));

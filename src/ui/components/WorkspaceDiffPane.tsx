@@ -58,7 +58,7 @@ function InspectorMaximizeButton({ variant, maximized }: { variant: "panel" | "d
 function InspectorModeToggle({ mode, docAvailable, fileAvailable, previewAvailable, onDiff, onDoc, onFile, onPreview }: { mode: "diff" | "doc" | "file" | "preview"; docAvailable: boolean; fileAvailable: boolean; previewAvailable: boolean; onDiff: () => void; onDoc: () => void; onFile: () => void; onPreview: () => void }) {
   const btn = (active: boolean) => `h-6 rounded-md px-2 text-xs font-medium transition-colors cursor-pointer disabled:cursor-default disabled:opacity-45 ${active ? "bg-[var(--panel)] text-[var(--text)] surface-card" : "text-[var(--muted)] hover:text-[var(--text)]"}`;
   return (
-    <div className="inline-flex shrink-0 rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] p-0.5">
+    <div className="inline-flex shrink-0 rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] p-1">
       <button type="button" onClick={onDiff} className={btn(mode === "diff")}>Diff</button>
       {fileAvailable && <button type="button" onClick={onFile} className={btn(mode === "file")}>文件</button>}
       {previewAvailable && <button type="button" onClick={onPreview} className={btn(mode === "preview")}>沙盒</button>}
@@ -71,7 +71,7 @@ function InspectorTabs({ tab }: { tab: "changes" | "assistants" }) {
   const base = "h-8 flex-1 rounded-lg text-xs font-medium transition-colors cursor-pointer";
   const cls = (active: boolean) => `${base} ${active ? "bg-[var(--bg)] text-[var(--text)] ring-1 ring-[var(--border)]" : "text-[var(--muted)] hover:text-[var(--text)]"}`;
   return (
-    <div className="flex shrink-0 gap-1 border-b border-[var(--border)] bg-[var(--panel)]/50 px-2 py-1.5">
+    <div className="flex shrink-0 gap-1 border-b border-[var(--border)] bg-[var(--panel)]/50 px-2 py-2">
       <button type="button" onClick={() => store.setInspectorTab("changes")} className={cls(tab === "changes")}>变更</button>
       <button type="button" onClick={() => store.setInspectorTab("assistants")} className={cls(tab === "assistants")}>助手</button>
     </div>
@@ -238,7 +238,7 @@ export function WorkspaceDiffPane({ open, variant = "panel", maximized = false }
           <span className="min-w-0 truncate text-ui font-semibold">{previewMode ? inspectorContent.title : docMode ? inspectorContent.title : fileMode ? inspectorContent.path : `变更 (${state.changes.length})`}</span>
           {showModeToggle && <InspectorModeToggle mode={previewMode ? "preview" : docMode ? "doc" : fileMode ? "file" : "diff"} docAvailable={Boolean(latestDoc)} fileAvailable={fileAvailable} previewAvailable={previewMode || Boolean(fileMode && state.filePreview?.content && (/\.html?$/i.test(state.filePreview.path) || /\.svg$/i.test(state.filePreview.path)))} onPreview={openFileSandbox} onDiff={() => { store.showInspectorDiff(); if (fileMode && state.changes.some((file) => file.path === inspectorContent.path)) void store.selectFile(inspectorContent.path); }} onDoc={openLatestDoc} onFile={openPreviewFile} />}
           {!docMode && !fileMode && thread?.is_git !== false && state.branch && (
-            <span className="flex h-6 min-w-0 items-center gap-1 truncate rounded-md bg-[var(--panel-alt)] px-1.5 font-mono text-xs text-[var(--muted)]">
+            <span className="flex h-6 min-w-0 items-center gap-1 truncate rounded-md bg-[var(--panel-alt)] px-2 font-mono text-xs text-[var(--muted)]">
               <IconBranch size={12} className="shrink-0" />
               <span className="truncate">{state.branch}</span>
             </span>
@@ -252,7 +252,7 @@ export function WorkspaceDiffPane({ open, variant = "panel", maximized = false }
                 <button
                   type="button"
                   onClick={() => void executeMerge()}
-                  className="flex h-7 items-center gap-1 rounded-md bg-[var(--ok)] px-2.5 text-xs font-medium text-[var(--on-solid)] transition-[transform,opacity,background-color] duration-120 active:scale-[0.97] cursor-pointer"
+                  className="flex h-7 items-center gap-1 rounded-md bg-[var(--ok)] px-3 text-xs font-medium text-[var(--on-solid)] transition-[transform,opacity,background-color] duration-120 active:scale-[0.97] cursor-pointer"
                 >
                   <IconCheck size={12} />
                   <span>确认合入</span>
@@ -270,7 +270,7 @@ export function WorkspaceDiffPane({ open, variant = "panel", maximized = false }
                 type="button"
                 disabled={merging}
                 onClick={() => setConfirmMerge(true)}
-                className="flex h-7 items-center gap-1 rounded-md bg-[var(--ok-soft)] px-2.5 text-xs font-medium text-[var(--ok)] transition-opacity hover:opacity-90 disabled:opacity-45 cursor-pointer"
+                className="flex h-7 items-center gap-1 rounded-md bg-[var(--ok-soft)] px-3 text-xs font-medium text-[var(--ok)] transition-opacity hover:opacity-90 disabled:opacity-45 cursor-pointer"
               >
                 <IconMerge size={12} />
                 <span>{merging ? "合入中..." : "合入主分支"}</span>
@@ -283,7 +283,7 @@ export function WorkspaceDiffPane({ open, variant = "panel", maximized = false }
                 type="button"
                 aria-label="刷新工作区变更"
                 onClick={() => void store.refreshWorkspace(thread?.id ?? null)}
-                className="rounded-md p-1.5 text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
+                className="rounded-md p-2 text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
               >
                 <IconRefresh size={14} />
               </button>
@@ -325,7 +325,7 @@ export function WorkspaceDiffPane({ open, variant = "panel", maximized = false }
             </div>
           )}
 
-          <div className="max-h-48 overflow-y-auto border-b border-[var(--border)] p-2 space-y-0.5">
+          <div className="max-h-48 overflow-y-auto border-b border-[var(--border)] p-2 space-y-1">
             {thread?.workspace_mode === "none" ? (
               <div className="p-4 text-center text-xs text-[var(--muted)]">当前为自由对话模式，未绑定工作目录。</div>
             ) : thread?.is_git === false ? (
@@ -348,7 +348,7 @@ export function WorkspaceDiffPane({ open, variant = "panel", maximized = false }
                     key={file.path}
                     type="button"
                     onClick={() => void store.selectFile(file.path)}
-                    className={`flex h-8 w-full items-center justify-between gap-2 rounded-lg px-2.5 text-left font-mono text-xs transition-colors cursor-pointer ${active ? "surface-selected font-medium" : "text-[var(--text-secondary)] hover:bg-[var(--hover)] hover:text-[var(--text)]"}`}
+                    className={`flex h-8 w-full items-center justify-between gap-2 rounded-lg px-3 text-left font-mono text-xs transition-colors cursor-pointer ${active ? "surface-selected font-medium" : "text-[var(--text-secondary)] hover:bg-[var(--hover)] hover:text-[var(--text)]"}`}
                   >
                     <span className="flex min-w-0 items-center gap-2">
                       <span className={`w-3 shrink-0 font-mono text-2xs font-semibold ${badgeColor}`}>{file.status}</span>
@@ -445,7 +445,7 @@ function FilePreviewPane() {
   if (!preview || preview.loading) return <div className="flex flex-1 items-center justify-center text-xs text-[var(--muted)]">正在加载文件预览...</div>;
   if (preview.error && preview.kind !== "svg") return <div className="flex flex-1 items-center justify-center px-6 text-center text-xs text-[var(--err)]">{preview.error}</div>;
   if ((preview.kind === "image" || preview.kind === "svg") && preview.imageUrl && (!svgSource || preview.kind === "image")) {
-    const btn = "flex h-6 items-center rounded-md px-1.5 text-xs text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer";
+    const btn = "flex h-6 items-center rounded-md px-2 text-xs text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer";
     return (
       <div className="flex min-h-0 flex-1 flex-col bg-[var(--bg)]">
         <div className="flex h-9 items-center justify-end gap-1 border-b border-[var(--border)] px-3">
@@ -477,13 +477,13 @@ function FilePreviewPane() {
               dispatchComposerCommand({ type: "insert", text: `关于 \`${preview.path}\`：`, files: [preview.path] });
               pushToast(`已引用 ${preview.path}`, "info");
             }}
-            className="flex h-6 items-center gap-1 rounded-md px-1.5 text-xs text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
+            className="flex h-6 items-center gap-1 rounded-md px-2 text-xs text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
           >
             <IconMention size={12} />
             <span>引用提问</span>
           </button>
-          {preview.kind === "svg" ? <button type="button" onClick={() => setSvgSource(false)} className="h-6 rounded-md px-1.5 text-xs text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer">预览</button> : null}
-          {/\.html?$/i.test(preview.path) ? <button type="button" onClick={() => store.openSandboxPreview({ title: preview.path, lang: "html", code: preview.content })} className="h-6 rounded-md px-1.5 text-xs text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer">沙盒预览</button> : null}
+          {preview.kind === "svg" ? <button type="button" onClick={() => setSvgSource(false)} className="h-6 rounded-md px-2 text-xs text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer">预览</button> : null}
+          {/\.html?$/i.test(preview.path) ? <button type="button" onClick={() => store.openSandboxPreview({ title: preview.path, lang: "html", code: preview.content })} className="h-6 rounded-md px-2 text-xs text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer">沙盒预览</button> : null}
         </span>
       </div>
       <div className="flex-1 overflow-auto">
@@ -532,7 +532,7 @@ function SandboxPreviewPane({ title, lang, code }: { title: string; lang: "html"
     });
     return () => { live = false; };
   }, [code, lang, ticket]);
-  const btn = "flex h-6 items-center gap-1 rounded-md px-1.5 text-xs text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer";
+  const btn = "flex h-6 items-center gap-1 rounded-md px-2 text-xs text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer";
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-[var(--bg)]">
       <div className="flex h-9 items-center justify-between gap-2 border-b border-[var(--border)] px-3">
@@ -580,7 +580,7 @@ function TaskArtifactsPane({ variant, maximized }: { variant: "panel" | "drawer"
               key={key}
               type="button"
               onClick={() => setTab(key)}
-              className={`min-w-0 flex-1 rounded-lg px-1.5 py-1.5 text-center text-xs font-medium transition-colors cursor-pointer ${tab === key ? "bg-[var(--bg)] text-[var(--text)] ring-1 ring-[var(--border)]" : "text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--text)]"}`}
+              className={`min-w-0 flex-1 rounded-lg px-2 py-2 text-center text-xs font-medium transition-colors cursor-pointer ${tab === key ? "bg-[var(--bg)] text-[var(--text)] ring-1 ring-[var(--border)]" : "text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--text)]"}`}
             >
               {key === "diff" ? "检查点 Diff" : key === "gate" ? "门禁报告" : key === "review" ? `审查 (${task.findings.length})` : "集成日志"}
             </button>
@@ -608,10 +608,10 @@ function TaskArtifactsPane({ variant, maximized }: { variant: "panel" | "drawer"
         )}
 
         {tab === "gate" && (
-          <div className="p-3 space-y-2.5">
+          <div className="p-3 space-y-3">
             {gate_report ? (
               <>
-                <div className={`flex items-center gap-1.5 font-semibold ${gate_report.passed ? "text-[var(--ok)]" : "text-[var(--err)]"}`}>
+                <div className={`flex items-center gap-2 font-semibold ${gate_report.passed ? "text-[var(--ok)]" : "text-[var(--err)]"}`}>
                   {gate_report.passed ? <IconShieldCheck size={16} /> : <IconFailed size={16} />}
                   <span>{gate_report.passed ? "门禁全部通过" : "门禁未通过"} · 测试数 {gate_report.test_count}</span>
                 </div>
@@ -635,9 +635,9 @@ function TaskArtifactsPane({ variant, maximized }: { variant: "panel" | "drawer"
         )}
 
         {tab === "review" && (
-          <div className="p-3 space-y-2.5">
+          <div className="p-3 space-y-3">
             {rounds.length > 1 && (
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex flex-wrap gap-2">
                 {rounds.map((_, index) => (
                   <button
                     key={index}
@@ -652,10 +652,10 @@ function TaskArtifactsPane({ variant, maximized }: { variant: "panel" | "drawer"
             )}
             {findings.length ? (
               findings.map((finding, idx) => (
-                <div key={finding.id ?? idx} className="rounded-xl border border-[var(--border)] bg-[var(--panel)] p-3 space-y-1.5">
+                <div key={finding.id ?? idx} className="rounded-xl border border-[var(--border)] bg-[var(--panel)] p-3 space-y-2">
                   <div className="flex items-center justify-between">
                     <span className="font-mono text-xs">{finding.file}:{finding.line}</span>
-                    <span className={`rounded-md px-1.5 py-0.5 font-mono text-2xs font-medium ${finding.severity === "blocker" || finding.severity === "major" ? "bg-[var(--err-soft)] text-[var(--err)]" : "bg-[var(--panel-alt)] text-[var(--muted)]"}`}>
+                    <span className={`rounded-md px-2 py-1 font-mono text-2xs font-medium ${finding.severity === "blocker" || finding.severity === "major" ? "bg-[var(--err-soft)] text-[var(--err)]" : "bg-[var(--panel-alt)] text-[var(--muted)]"}`}>
                       {finding.severity}
                     </span>
                   </div>
@@ -665,7 +665,7 @@ function TaskArtifactsPane({ variant, maximized }: { variant: "panel" | "drawer"
                 </div>
               ))
             ) : (
-              <div className="p-4 text-center text-[var(--muted)]">暂无审查发现</div>
+              <MascotEmpty name="scene-review" size={56} title="暂无审查发现" description="审查通过后，问题会逐条显示在这里。" className="p-4" />
             )}
           </div>
         )}
@@ -675,7 +675,7 @@ function TaskArtifactsPane({ variant, maximized }: { variant: "panel" | "drawer"
             {task.last_integration_output ? (
               <pre className="overflow-auto whitespace-pre-wrap break-all rounded-xl border border-[var(--border)] bg-[var(--panel)] p-3 font-mono text-xs">{task.last_integration_output}</pre>
             ) : (
-              <div className="p-4 text-center text-[var(--muted)]">暂无集成日志</div>
+              <MascotEmpty name="scene-archive" size={56} title="暂无集成日志" description="集成执行后，日志会追加在这里。" className="p-4" />
             )}
           </div>
         )}
@@ -705,13 +705,13 @@ export function GutterDiffView({
     localStorage.setItem(DIFF_WRAP_KEY, next ? "1" : "0");
   }
 
-  const headerBtn = "flex h-6 shrink-0 items-center gap-1 rounded-md px-1.5 font-sans text-xs font-normal transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer";
+  const headerBtn = "flex h-6 shrink-0 items-center gap-1 rounded-md px-2 font-sans text-xs font-normal transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer";
   return (
     <div className="font-mono text-xs leading-5">
       {files.map((section, fileIdx) => (
         <section key={fileIdx}>
           {section.file && (
-            <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-y border-[var(--border)] bg-[var(--sidebar)] px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)]">
+            <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-y border-[var(--border)] bg-[var(--sidebar)] px-3 py-2 text-xs font-medium text-[var(--text-secondary)]">
               <span className="min-w-0 truncate">{section.file}</span>
               <span className="flex shrink-0 items-center gap-1">
                 <button type="button" aria-pressed={wrap} onClick={toggleWrap} className={`${headerBtn} ${wrap ? "bg-[var(--panel-alt)] text-[var(--text)]" : "text-[var(--muted)]"}`}>
@@ -767,7 +767,7 @@ function GutterDiffRow({ row, file, wrap, tokens, onQuoteLine }: { row: ParsedDi
       : "text-[var(--muted)] opacity-55";
   const signCls = row.kind === "add" ? "text-[var(--ok)]" : row.kind === "del" ? "text-[var(--err)]" : "";
   const quoteLineNo = row.newNo ?? row.oldNo;
-  const numCls = `w-10 shrink-0 px-1.5 text-right text-2xs leading-5 tabular-nums select-none ${gutterCls}`;
+  const numCls = `w-10 shrink-0 px-2 text-right text-2xs leading-5 tabular-nums select-none ${gutterCls}`;
   const code = tokens ? renderShikiTokens(tokens) : row.content || " ";
   return (
     <div className={`flex border-l-2 ${lineCls}`}>

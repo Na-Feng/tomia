@@ -63,11 +63,11 @@ function renderMarkdownBlocks(blocks: MarkdownBlock[], streaming: boolean, ancho
       }
       return <CodeBlock key={idx} lang={block.lang} code={block.code} filename={block.filename} isStreaming={streaming || Boolean(block.streaming)} onOpenSandbox={options.onOpenSandbox} onOpenFile={options.onOpenFile} />;
     }
-    if (block.kind === "hr") return <hr key={idx} className="my-5 border-0 h-px bg-gradient-to-r from-transparent via-[var(--border-strong)] to-transparent" />;
+    if (block.kind === "hr") return <hr key={idx} className="my-6 border-0 border-t border-[var(--border)]" />;
     if (block.kind === "heading") {
       const sizes = [
         "text-xl font-semibold tracking-tight mt-6 first:mt-0 pb-2 border-b border-[var(--border)] text-[var(--text)]",
-        "text-lg font-semibold tracking-tight mt-6 first:mt-0 pb-1.5 border-b border-[var(--border)]/70 text-[var(--text)]",
+        "text-lg font-semibold tracking-tight mt-6 first:mt-0 pb-2 border-b border-[var(--border)]/70 text-[var(--text)]",
         "text-base font-semibold tracking-tight mt-5 first:mt-0 text-[var(--text)]",
         "text-sm font-semibold mt-4 first:mt-0 text-[var(--text)]",
         "text-ui font-medium mt-3 first:mt-0 text-[var(--text-secondary)]",
@@ -87,7 +87,7 @@ function renderMarkdownBlocks(blocks: MarkdownBlock[], streaming: boolean, ancho
     if (block.kind === "ul" || block.kind === "ol") return renderList(block.kind, block.items, options, idx);
     if (block.kind === "quote") {
       return (
-        <blockquote key={idx} className="rounded-r-xl border-l-2 border-[var(--border-strong)] bg-[var(--panel-alt)]/55 py-2.5 pl-4 pr-3 text-[var(--text-secondary)] space-y-1.5">
+        <blockquote key={idx} className="rounded-r-xl border-l-2 border-[var(--border-strong)] bg-[var(--panel-alt)]/55 py-3 pl-4 pr-3 text-[var(--text-secondary)] space-y-2">
           {block.blocks?.length ? renderMarkdownBlocks(block.blocks, false, undefined, 0, options) : block.lines.map((line, i) => <div key={i}>{renderInline(line, options)}</div>)}
         </blockquote>
       );
@@ -185,20 +185,20 @@ export const MarkdownView = memo(function MarkdownView({ text, streaming, anchor
 function renderList(kind: "ul" | "ol", items: MarkdownListItem[], options: RenderOptions, keyBase: number | string): ReactNode {
   const Tag = kind === "ul" ? "ul" : "ol";
   return (
-    <Tag key={keyBase} className={`${kind === "ul" ? "list-disc" : "list-decimal"} pl-5 space-y-1.5 text-[var(--text-secondary)] marker:text-[var(--muted)]`}>
+    <Tag key={keyBase} className={`${kind === "ul" ? "list-disc" : "list-decimal"} pl-5 space-y-2 text-[var(--text-secondary)] marker:text-[var(--muted)]`}>
       {items.map((item, i) => {
         const hasCheckbox = item.checked !== undefined;
         return (
           <li key={i} className={hasCheckbox ? "list-none -ml-5" : undefined}>
-            <span className="flex items-start gap-1.5">
+            <span className="flex items-start gap-2">
               {hasCheckbox && (
                 item.checked
                   ? <IconDone size={14} className="mt-1 shrink-0 text-[var(--ok)]" />
-                  : <span className="mt-1.5 h-3 w-3 shrink-0 rounded-md border border-[var(--border-strong)]" />
+                  : <span className="mt-2 h-3 w-3 shrink-0 rounded-md border border-[var(--border-strong)]" />
               )}
               <span className={item.checked ? "line-through text-[var(--muted)]" : undefined}>{renderInline(item.text, options)}</span>
             </span>
-            {item.blocks?.length ? <div className="mt-1.5 space-y-2">{renderMarkdownBlocks(item.blocks, false, undefined, 0, options)}</div> : null}
+            {item.blocks?.length ? <div className="mt-2 space-y-2">{renderMarkdownBlocks(item.blocks, false, undefined, 0, options)}</div> : null}
             {item.children?.map((child, cIdx) => renderList(child.kind, child.items, options, `${keyBase}-${i}-${cIdx}`))}
           </li>
         );
@@ -219,7 +219,7 @@ function CalloutBlock({ variant, lines, blocks, options }: { variant: CalloutVar
   const meta = calloutMeta[variant];
   return (
     <aside className={`rounded-xl border px-4 py-3 surface-card ${meta.cls}`}>
-      <div className="mb-1 flex items-center gap-1.5 text-xs font-medium">{meta.icon}{meta.label}</div>
+      <div className="mb-1 flex items-center gap-2 text-xs font-medium">{meta.icon}{meta.label}</div>
       <div className="space-y-1 text-[var(--text-secondary)]">
         {blocks?.length ? renderMarkdownBlocks(blocks, false, undefined, 0, options) : lines.map((line, i) => <div key={i}>{renderInline(line, options)}</div>)}
       </div>
@@ -264,7 +264,7 @@ export function MarkdownImage({ src, alt, threadId, onPreviewImage }: { src: str
       </button>
       <figcaption className="flex h-8 items-center justify-between border-t border-[var(--border)] px-3 text-xs text-[var(--muted)]">
         <span className="min-w-0 truncate">{alt || "图片"}</span>
-        <a href={clean.url} download className="rounded-md px-1.5 py-0.5 transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)]">下载</a>
+        <a href={clean.url} download className="rounded-md px-2 py-1 transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)]">下载</a>
       </figcaption>
     </figure>
   );
@@ -284,7 +284,7 @@ const CodeBlock = memo(function CodeBlock({ lang, code, filename, isStreaming, o
   const ascii = category === "text" && isAsciiDiagram(code);
   const shikiLines = useShikiLines(shown, lang, diff || category === "text" || (Boolean(isStreaming) && shown.length > 4000));
   const fileRef = filename ? parseWorkspaceFileRef(filename) : null;
-  const action = "flex h-6 items-center gap-1 rounded-md px-1.5 py-0.5 text-xs transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer";
+  const action = "flex h-6 items-center gap-1 rounded-md px-2 text-xs transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer";
   const copy = () => {
     void navigator.clipboard.writeText(category === "shell" ? stripShellPrompts(code) : code);
     setCopied(true);
@@ -296,7 +296,7 @@ const CodeBlock = memo(function CodeBlock({ lang, code, filename, isStreaming, o
     <div className={`overflow-hidden rounded-xl border surface-card ${category === "text" ? "border-[var(--border)]/70 bg-[var(--panel-alt)]/40" : "border-[var(--border)] bg-[var(--code-bg)]"}`}>
       <div className="flex h-9 items-center justify-between border-b border-[var(--border)] bg-[var(--panel)] px-3 text-xs text-[var(--muted)]">
         <span className="flex min-w-0 items-center gap-2">
-          <span className="flex items-center gap-1.5 font-mono">
+          <span className="flex items-center gap-2 font-mono">
             {icon}
             {category === "code" ? <span className="h-1.5 w-1.5 rounded-full bg-[var(--tok-fn)]" /> : null}
             {label}
@@ -370,7 +370,7 @@ function DiffInlineText({ line, paired, added }: { line: string; paired?: string
   return (
     <>
       {line[0]}{parts.prefix}
-      {changed ? <span className="rounded-md px-0.5" style={{ backgroundColor: added ? "var(--diff-add-inline)" : "var(--diff-del-inline)" }}>{changed}</span> : null}
+      {changed ? <span className="rounded-md px-1" style={{ backgroundColor: added ? "var(--diff-add-inline)" : "var(--diff-del-inline)" }}>{changed}</span> : null}
       {parts.suffix}
     </>
   );
@@ -405,7 +405,7 @@ function FileRefCapsule({ label, path, line, onOpenFile }: { label: string; path
     <button
       type="button"
       onClick={() => onOpenFile(path, line)}
-      className="inline-flex items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--panel-alt)] px-1.5 py-0.5 font-mono text-xs text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text)] cursor-pointer"
+      className="inline-flex items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--panel-alt)] px-2 py-1 font-mono text-xs text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text)] cursor-pointer"
     >
       <IconFile size={12} className="shrink-0 text-[var(--muted)]" />
       <span>{label}</span>
@@ -450,7 +450,7 @@ export function renderInline(text: string, optionsOrOpenFile?: RenderOptions | O
     const image = inlineImageToken(tok);
     const math = inlineMathToken(tok);
     if (tok.startsWith("![") && tok.includes("](data:image/") && !tok.endsWith(")")) {
-      out.push(<span key={k++} className="inline-flex items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--panel-alt)] px-1.5 py-0.5 text-xs text-[var(--muted)]"><IconImage size={12} />正在接收图片…</span>);
+      out.push(<span key={k++} className="inline-flex items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--panel-alt)] px-2 py-1 text-xs text-[var(--muted)]"><IconImage size={12} />正在接收图片…</span>);
     } else if (image) {
       out.push(<MarkdownImage key={k++} src={image.src} alt={image.alt} threadId={options.threadId} onPreviewImage={options.onPreviewImage} />);
     } else if (math) {
@@ -459,7 +459,7 @@ export function renderInline(text: string, optionsOrOpenFile?: RenderOptions | O
       const inner = tok.slice(1, -1);
       const ref = onOpenFile ? parseWorkspaceFileRef(inner) : null;
       if (ref && onOpenFile) out.push(<FileRefCapsule key={k++} label={inner} path={ref.path} line={ref.line} onOpenFile={onOpenFile} />);
-      else out.push(<code key={k++} className="rounded-md bg-[var(--code-bg)] px-1.5 py-0.5 font-mono text-ui text-[var(--text-secondary)] ring-1 ring-[var(--border)]/45">{inner}</code>);
+      else out.push(<code key={k++} className="rounded-md bg-[var(--code-bg)] px-2 py-1 font-mono text-ui text-[var(--text-secondary)] ring-1 ring-[var(--border)]/45">{inner}</code>);
     } else if (tok.startsWith("**")) {
       out.push(<strong key={k++} className="font-semibold text-[var(--text)]">{renderInline(tok.slice(2, -2), options)}</strong>);
     } else if (tok.startsWith("~~")) {

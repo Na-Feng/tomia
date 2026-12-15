@@ -35,12 +35,12 @@ function PolicyTextArea({ label, description, value, rows, onChange }: {
   return (
     <label className="block">
       <span className="text-ui font-medium text-[var(--text)]">{label}</span>
-      <span className="mt-0.5 block text-xs text-[var(--muted)]">{description}</span>
+      <span className="mt-1 block text-xs text-[var(--muted)]">{description}</span>
       <textarea
         value={value}
         onChange={(event) => onChange(event.target.value)}
         rows={rows}
-        className="mt-2 w-full rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] px-2.5 py-2 font-mono text-xs leading-5 focus:border-[var(--border-strong)] focus:outline-none"
+        className="mt-2 w-full rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] px-3 py-2 font-mono text-xs leading-5 focus:border-[var(--border-strong)] focus:outline-none"
       />
     </label>
   );
@@ -195,20 +195,20 @@ export function PolicySettingsTab({ registerGuard }: { registerGuard?: (handle: 
             <div className="text-ui text-[var(--text-secondary)]">
               {snapshot.rules.length === 0 ? "暂无规则" : `${enabledCount} 条启用 / ${snapshot.rules.length} 条规则`}
             </div>
-            <div className="flex items-center gap-1.5 text-xs text-[var(--muted)]">
-              <span className="rounded-full bg-[var(--ok-soft)] px-2 py-0.5 text-[var(--ok)]">允许</span>
-              <span className="rounded-full bg-[var(--err-soft)] px-2 py-0.5 text-[var(--err)]">拒绝优先</span>
+            <div className="flex items-center gap-2 text-xs text-[var(--muted)]">
+              <span className="rounded-full bg-[var(--ok-soft)] px-2 py-1 text-[var(--ok)]">允许</span>
+              <span className="rounded-full bg-[var(--err-soft)] px-2 py-1 text-[var(--err)]">拒绝优先</span>
             </div>
           </div>
           <div className="divide-y divide-[var(--border)]">
             {sortedRules.length === 0 && <div className="px-4 py-5 text-center text-xs text-[var(--muted)]">在审批卡片选择“记住规则”后，可在这里统一撤回或停用</div>}
             {sortedRules.map((rule) => (
               <div key={rule.id} className="flex flex-wrap items-center gap-2 px-4 py-3">
-                <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${rule.action === "allow" ? "bg-[var(--ok-soft)] text-[var(--ok)]" : "bg-[var(--err-soft)] text-[var(--err)]"}`}>{rule.action === "allow" ? "允许" : "拒绝"}</span>
-                <span className="rounded-full bg-[var(--panel-alt)] px-2 py-0.5 text-xs text-[var(--muted)]">{rule.scope === "global" ? "全局" : "项目"}</span>
-                <span className="rounded-full bg-[var(--panel-alt)] px-2 py-0.5 text-xs text-[var(--muted)]">{matchKindLabels[rule.match_kind]}</span>
+                <span className={`rounded-full px-2 py-1 text-xs font-medium ${rule.action === "allow" ? "bg-[var(--ok-soft)] text-[var(--ok)]" : "bg-[var(--err-soft)] text-[var(--err)]"}`}>{rule.action === "allow" ? "允许" : "拒绝"}</span>
+                <span className="rounded-full bg-[var(--panel-alt)] px-2 py-1 text-xs text-[var(--muted)]">{rule.scope === "global" ? "全局" : "项目"}</span>
+                <span className="rounded-full bg-[var(--panel-alt)] px-2 py-1 text-xs text-[var(--muted)]">{matchKindLabels[rule.match_kind]}</span>
                 <code className="min-w-0 flex-1 truncate font-mono text-xs text-[var(--text)]">{rule.pattern}</code>
-                <label className="flex items-center gap-1.5 text-xs text-[var(--muted)]">
+                <label className="flex items-center gap-2 text-xs text-[var(--muted)]">
                   <input
                     type="checkbox"
                     checked={rule.enabled}
@@ -237,7 +237,7 @@ export function PolicySettingsTab({ registerGuard }: { registerGuard?: (handle: 
                 onChange={(event) => setNewPattern(event.target.value)}
                 placeholder="npm test 或 Read"
                 aria-label="新规则匹配模式"
-                className="h-8 min-w-56 flex-1 rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] px-2.5 font-mono text-xs focus:border-[var(--border-strong)] focus:outline-none"
+                className="h-8 min-w-56 flex-1 rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] px-3 font-mono text-xs focus:border-[var(--border-strong)] focus:outline-none"
               />
               <select value={newKind} onChange={(event) => setNewKind(event.target.value as ApprovalRuleMatchKind)} aria-label="匹配方式" className="h-8 rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] px-2 text-xs focus:border-[var(--border-strong)] focus:outline-none">
                 <option value="command_prefix">命令前缀</option>
@@ -277,8 +277,8 @@ export function PolicySettingsTab({ registerGuard }: { registerGuard?: (handle: 
             >
               {advancedOpen ? <IconSectionClosed size={12} className="shrink-0 text-[var(--muted)]" /> : <IconSectionOpen size={12} className="shrink-0 text-[var(--muted)]" />}
               <span className="min-w-0 flex-1 text-ui font-medium text-[var(--text)]">编辑 .tomia/policy.yaml</span>
-              <span className="shrink-0 rounded-full bg-[var(--panel-alt)] px-2 py-0.5 text-xs text-[var(--muted)]">未知命令：{unknownLabel}</span>
-              <span className="hidden shrink-0 rounded-full bg-[var(--panel-alt)] px-2 py-0.5 text-xs text-[var(--muted)] sm:inline">受保护路径 {lines(protectedText).length}</span>
+              <span className="shrink-0 rounded-full bg-[var(--panel-alt)] px-2 py-1 text-xs text-[var(--muted)]">未知命令：{unknownLabel}</span>
+              <span className="hidden shrink-0 rounded-full bg-[var(--panel-alt)] px-2 py-1 text-xs text-[var(--muted)] sm:inline">受保护路径 {lines(protectedText).length}</span>
             </button>
           </div>
           {advancedOpen ? (

@@ -61,7 +61,7 @@ function ActionButton({ label, icon, onClick, disabled, danger }: { label: strin
       type="button"
       disabled={disabled}
       onClick={onClick}
-      className={`flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors cursor-pointer disabled:cursor-default disabled:opacity-45 ${danger ? "border-[var(--err)]/30 text-[var(--err)] hover:bg-[var(--err-soft)]" : "border-[var(--border)] text-[var(--text-secondary)] hover:bg-[var(--hover)] hover:text-[var(--text)]"}`}
+      className={`flex h-8 items-center gap-2 rounded-lg border px-3 text-xs font-medium transition-colors cursor-pointer disabled:cursor-default disabled:opacity-45 ${danger ? "border-[var(--err)]/30 text-[var(--err)] hover:bg-[var(--err-soft)]" : "border-[var(--border)] text-[var(--text-secondary)] hover:bg-[var(--hover)] hover:text-[var(--text)]"}`}
     >
       {icon}
       <span>{label}</span>
@@ -170,7 +170,7 @@ export function PipelineRunView() {
       <>
         <div className="flex min-w-0 items-center justify-between gap-2">
           <span className="truncate font-mono text-xs font-semibold">{task.brief_id ?? task.brief.id}</span>
-          <span className={`shrink-0 rounded-full px-1.5 py-0.5 font-mono text-2xs tabular-nums ${taskStatusClass(task.status)}`}>{task.status}</span>
+          <span className={`shrink-0 rounded-full px-2 py-1 font-mono text-2xs tabular-nums ${taskStatusClass(task.status)}`}>{task.status}</span>
         </div>
         <div className="min-w-0 truncate text-xs font-medium text-[var(--text)]">{task.brief.title}</div>
         <div className="flex min-w-0 items-center gap-1">
@@ -184,7 +184,7 @@ export function PipelineRunView() {
         </div>
         {(waiting || pending > 0) && (
           <div className="flex min-w-0 items-center gap-1 text-2xs font-mono tabular-nums text-[var(--warn)]">
-            {pending > 0 && <span className="rounded-full bg-[var(--warn-soft)] px-1.5 py-0.5">审批 {pending}</span>}
+            {pending > 0 && <span className="rounded-full bg-[var(--warn-soft)] px-2 py-1">审批 {pending}</span>}
             {waiting && <span className="truncate">{waiting}</span>}
           </div>
         )}
@@ -227,7 +227,7 @@ export function PipelineRunView() {
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-[var(--bg)]">
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 py-4 md:px-6">
-        <section className="rounded-2xl border border-[var(--border)] bg-[var(--panel)] p-4 space-y-4 surface-card">
+        <section className="rounded-xl border border-[var(--border)] bg-[var(--panel)] p-4 space-y-4 surface-card">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0 space-y-2">
               <div className="flex flex-wrap items-center gap-2">
@@ -244,7 +244,7 @@ export function PipelineRunView() {
                 <span>耗时 {elapsed}</span>
               </div>
             </div>
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-2">
               {run.status === "RUNNING" && <ActionButton label={actionBusy === "pause" ? "暂停中" : "暂停"} icon={<IconPause size={14} />} disabled={actionBusy !== null} onClick={() => void runControl("pause")} />}
               {run.status === "PAUSED" && <ActionButton label={actionBusy === "resume" ? "继续中" : "继续"} icon={<IconPlay size={14} />} disabled={actionBusy !== null} onClick={() => void runControl("resume")} />}
               {(run.status === "RUNNING" || run.status === "PAUSED") && <ActionButton label="取消" icon={<IconStop size={14} />} danger disabled={actionBusy !== null} onClick={() => void runControl("cancel")} />}
@@ -254,7 +254,7 @@ export function PipelineRunView() {
                 type="button"
                 disabled={run.status === "RUNNING" || doneCount === 0}
                 onClick={() => { setMergeResult(null); setMergeError(null); setMergeDialogOpen(true); }}
-                className="flex h-8 items-center gap-1.5 rounded-lg bg-[var(--ok)] px-3 text-xs font-medium text-[var(--on-solid)] transition-[transform,opacity,background-color] duration-120 active:scale-[0.97] cursor-pointer disabled:cursor-default disabled:opacity-45"
+                className="flex h-8 items-center gap-2 rounded-lg bg-[var(--ok)] px-3 text-xs font-medium text-[var(--on-solid)] transition-[transform,opacity,background-color] duration-120 active:scale-[0.97] cursor-pointer disabled:cursor-default disabled:opacity-45"
               >
                 <IconMerge size={14} />
                 <span>合入当前分支</span>
@@ -269,7 +269,7 @@ export function PipelineRunView() {
             <div className="rounded-xl border border-[var(--border)] bg-[var(--panel-alt)]/65 p-3 surface-card"><div className="font-mono text-2xs tabular-nums text-[var(--muted)]">异常</div><div className="text-lg font-semibold text-[var(--err)]">{escalated.length}</div></div>
           </div>
 
-          <div className="space-y-1.5">
+          <div className="space-y-2">
             <div className="flex flex-wrap justify-between gap-2 font-mono text-2xs tabular-nums text-[var(--muted)]">
               <span>${run.spend.usd.toFixed(4)}{run.budget.max_usd ? ` / $${run.budget.max_usd.toFixed(2)}` : ""}</span>
               <span>{formatTokenCount(totalTokens)} tokens · {run.spend.turns}{run.budget.max_turns ? `/${run.budget.max_turns}` : ""} turns</span>
@@ -283,13 +283,13 @@ export function PipelineRunView() {
         </section>
 
         {(detail.approvals.length > 0 || escalated.length > 0) && (
-          <section className="rounded-2xl border border-[var(--warn)]/25 bg-[var(--warn-soft)]/55 p-3 surface-card">
+          <section className="rounded-xl border border-[var(--warn)]/25 bg-[var(--warn-soft)]/55 p-3 surface-card">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex min-w-0 items-center gap-2 text-ui text-[var(--warn)]">
                 <IconWarning size={16} className="shrink-0" />
                 <span>{detail.approvals.length} 项待审批/提问 · {escalated.length} 个任务需要人工恢复</span>
               </div>
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex flex-wrap gap-2">
                 {[...new Set([
                   ...detail.approvals.map((approval) => approval.task_id).filter((id): id is string => Boolean(id)),
                   ...escalated.map((task) => task.id),
@@ -303,10 +303,10 @@ export function PipelineRunView() {
           </section>
         )}
 
-        <section className="rounded-2xl border border-[var(--border)] bg-[var(--panel)] p-3 space-y-3 surface-card">
+        <section className="rounded-xl border border-[var(--border)] bg-[var(--panel)] p-3 space-y-3 surface-card">
           <div className="flex items-center justify-between gap-2">
             <div className="text-ui font-semibold">任务拓扑</div>
-            <div className="inline-flex rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] p-0.5">
+            <div className="inline-flex rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] p-1">
               {(["dag", "list"] as const).map((mode) => (
                 <button key={mode} type="button" onClick={() => setViewMode(mode)} className={`h-6 rounded-md px-2 text-xs font-medium transition-colors cursor-pointer ${viewMode === mode ? "bg-[var(--panel)] text-[var(--text)] surface-card" : "text-[var(--muted)] hover:text-[var(--text)]"}`}>
                   {mode === "dag" ? "DAG" : "列表"}
@@ -340,7 +340,7 @@ export function PipelineRunView() {
       </div>
 
       <Dialog open={mergeDialogOpen} onClose={() => setMergeDialogOpen(false)} label="合入流水线运行" size="sm">
-        <div className="rounded-2xl border border-[var(--border-strong)] p-4 space-y-4 surface-popover">
+        <div className="rounded-xl border border-[var(--border-strong)] p-6 space-y-4 surface-popover">
           <div className="space-y-1">
             <div className="text-base font-semibold">合入流水线运行</div>
             <div className="text-ui text-[var(--muted)]">将把集成分支 <code className="font-mono text-xs">{run.integration_branch}</code> 合入当前开发分支。请先在目标分支保存或提交全部改动。</div>
@@ -364,7 +364,7 @@ export function PipelineRunView() {
           {mergeError && <div className="rounded-xl bg-[var(--err-soft)] p-3 text-ui text-[var(--err)]">{mergeError}</div>}
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setMergeDialogOpen(false)} className="h-8 rounded-lg border border-[var(--border)] px-3 text-xs font-medium text-[var(--muted)] transition-colors hover:bg-[var(--hover)] cursor-pointer">关闭</button>
-            <button type="button" disabled={merging} onClick={() => void confirmMerge()} className="flex h-8 items-center gap-1.5 rounded-lg bg-[var(--ok)] px-3 text-xs font-medium text-[var(--on-solid)] transition-[transform,opacity,background-color] duration-120 active:scale-[0.97] cursor-pointer disabled:opacity-45">
+            <button type="button" disabled={merging} onClick={() => void confirmMerge()} className="flex h-8 items-center gap-2 rounded-lg bg-[var(--ok)] px-3 text-xs font-medium text-[var(--on-solid)] transition-[transform,opacity,background-color] duration-120 active:scale-[0.97] cursor-pointer disabled:opacity-45">
               {merging ? <IconSpinner size={14} className="animate-spin" /> : <IconCheck size={14} />}
               <span>{merging ? "合入中..." : "确认合入"}</span>
             </button>
@@ -408,7 +408,7 @@ export function PipelineRunInspector({ variant, maximized }: { variant: "panel" 
             </button>
           )}
           {(["diff", "report"] as const).map((key) => (
-            <button key={key} type="button" onClick={() => setTab(key)} className={`min-w-0 flex-1 rounded-lg px-1.5 py-1.5 text-center text-xs font-medium transition-colors cursor-pointer ${tab === key ? "bg-[var(--bg)] text-[var(--text)] ring-1 ring-[var(--border)]" : "text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--text)]"}`}>
+            <button key={key} type="button" onClick={() => setTab(key)} className={`min-w-0 flex-1 rounded-lg px-2 py-2 text-center text-xs font-medium transition-colors cursor-pointer ${tab === key ? "bg-[var(--bg)] text-[var(--text)] ring-1 ring-[var(--border)]" : "text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--text)]"}`}>
               {key === "diff" ? "汇总 Diff" : "运行报告"}
             </button>
           ))}
@@ -424,10 +424,10 @@ export function PipelineRunInspector({ variant, maximized }: { variant: "panel" 
 
       {tab === "diff" ? (
         <div className="flex min-h-0 flex-1 flex-col">
-          <div className="max-h-48 overflow-y-auto border-b border-[var(--border)] p-2 space-y-0.5">
-            <button type="button" onClick={() => runId && void store.loadRunDiff(runId)} className={`flex h-8 w-full items-center rounded-lg px-2.5 text-left text-xs font-medium transition-colors cursor-pointer ${state.runDiffSelectedFile === null ? "surface-selected font-medium" : "hover:bg-[var(--hover)]"}`}>全部文件</button>
+          <div className="max-h-48 overflow-y-auto border-b border-[var(--border)] p-2 space-y-1">
+            <button type="button" onClick={() => runId && void store.loadRunDiff(runId)} className={`flex h-8 w-full items-center rounded-lg px-3 text-left text-xs font-medium transition-colors cursor-pointer ${state.runDiffSelectedFile === null ? "surface-selected font-medium" : "hover:bg-[var(--hover)]"}`}>全部文件</button>
             {(diff?.files ?? []).map((file) => (
-              <button key={file.path} type="button" onClick={() => runId && void store.loadRunDiff(runId, file.path)} className={`flex h-8 w-full min-w-0 items-center justify-between gap-2 rounded-lg px-2.5 text-left font-mono text-xs transition-colors cursor-pointer ${state.runDiffSelectedFile === file.path ? "surface-selected font-medium" : "hover:bg-[var(--hover)]"}`}>
+              <button key={file.path} type="button" onClick={() => runId && void store.loadRunDiff(runId, file.path)} className={`flex h-8 w-full min-w-0 items-center justify-between gap-2 rounded-lg px-3 text-left font-mono text-xs transition-colors cursor-pointer ${state.runDiffSelectedFile === file.path ? "surface-selected font-medium" : "hover:bg-[var(--hover)]"}`}>
                 <span className="min-w-0 truncate">{file.path}</span>
                 <span className="shrink-0 font-mono text-2xs tabular-nums"><span className="text-[var(--ok)]">+{file.additions}</span> <span className="text-[var(--err)]">-{file.deletions}</span></span>
               </button>
@@ -439,7 +439,7 @@ export function PipelineRunInspector({ variant, maximized }: { variant: "panel" 
         </div>
       ) : (
         <div className="flex min-h-0 flex-1 flex-col">
-          <div className="flex items-center justify-end gap-1.5 border-b border-[var(--border)] px-2 py-2">
+          <div className="flex items-center justify-end gap-2 border-b border-[var(--border)] px-2 py-2">
             <button type="button" onClick={() => runId && void store.loadRunReport(runId)} className="flex h-7 items-center gap-1 rounded-lg border border-[var(--border)] px-2 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] cursor-pointer">
               <IconRefresh size={14} />
               <span>生成 / 刷新报告</span>

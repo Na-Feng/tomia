@@ -26,7 +26,7 @@ function effortBadge(profile: CollabRoleProfile) {
   return (
     <span
       style={{ color: tone.color, backgroundColor: tone.soft, boxShadow: `inset 0 0 0 1px ${tone.border}` }}
-      className="inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-2xs font-mono font-medium"
+      className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-2xs font-mono font-medium"
     >
       <span style={{ backgroundColor: tone.accent }} className="h-1.5 w-1.5 rounded-full" />
       <span>{formatEffortLabel(profile.effort)}</span>
@@ -180,7 +180,7 @@ export function FusionSettingsTab({ registerGuard }: { registerGuard?: (handle: 
           <div className="flex min-h-16 items-center justify-between gap-3 px-4 py-3">
             <div>
               <div className="text-ui font-medium text-[var(--text)]">单次委派超时上限</div>
-              <div className="mt-0.5 text-xs text-[var(--muted)]">避免副手执行测试或大改动时无限阻塞</div>
+              <div className="mt-1 text-xs text-[var(--muted)]">避免副手执行测试或大改动时无限阻塞</div>
             </div>
             <NumberStepper value={draft.max_delegation_minutes} min={1} max={60} unit="分钟" ariaLabel="单次委派超时上限" onChange={patchTimeout} />
           </div>
@@ -212,11 +212,11 @@ function SlotRow({ slot, profile, discovery, modelOpen, instructionsOpen, onTogg
           <div className="flex items-center gap-2">
             <span className={`h-2 w-2 shrink-0 rounded-full ${slot.id === "lead" ? "bg-[var(--brand)]" : "bg-[var(--ok)]"}`} />
             <span className="text-ui font-medium text-[var(--text)]">{slot.label}</span>
-            <span className="rounded-md bg-[var(--panel-alt)] px-1.5 py-0.5 text-xs text-[var(--muted)]">{slot.badge}</span>
+            <span className="rounded-md bg-[var(--panel-alt)] px-2 py-1 text-xs text-[var(--muted)]">{slot.badge}</span>
           </div>
-          <div className="mt-0.5 text-xs text-[var(--muted)]">{slot.desc}</div>
+          <div className="mt-1 text-xs text-[var(--muted)]">{slot.desc}</div>
         </div>
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={onToggleInstructions}
@@ -228,7 +228,7 @@ function SlotRow({ slot, profile, discovery, modelOpen, instructionsOpen, onTogg
           <button
             type="button"
             onClick={onToggleModel}
-            className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors cursor-pointer ${modelOpen ? "border-[var(--border-strong)] bg-[var(--hover)] text-[var(--text)]" : "border-[var(--border)] bg-[var(--panel-alt)] text-[var(--text)] hover:bg-[var(--hover)]"}`}
+            className={`inline-flex h-8 items-center gap-2 rounded-lg border px-3 text-xs font-medium transition-colors cursor-pointer ${modelOpen ? "border-[var(--border-strong)] bg-[var(--hover)] text-[var(--text)]" : "border-[var(--border)] bg-[var(--panel-alt)] text-[var(--text)] hover:bg-[var(--hover)]"}`}
           >
             {BrandIcon && <BrandIcon size={14} className="shrink-0 text-[var(--muted)]" />}
             <span className="max-w-44 truncate">{display.modelLabel}</span>

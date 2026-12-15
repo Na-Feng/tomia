@@ -50,7 +50,7 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 }
 
 function inputClass(): string {
-  return "w-full rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] px-2.5 py-2 text-ui text-[var(--text)] focus:border-[var(--border-strong)] focus:outline-none";
+  return "w-full rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] px-3 py-2 text-ui text-[var(--text)] focus:border-[var(--border-strong)] focus:outline-none";
 }
 
 export function PipelineLaunchView() {
@@ -180,7 +180,7 @@ export function PipelineLaunchView() {
   if (!status.initialized) {
     return (
       <div ref={rootRef} className="flex min-h-0 flex-1 items-center justify-center overflow-y-auto bg-[var(--bg)] px-4 py-8">
-        <div className="w-full max-w-2xl rounded-2xl border border-[var(--border)] bg-[var(--panel)] p-6 space-y-4 surface-card">
+        <div className="w-full max-w-2xl rounded-xl border border-[var(--border)] bg-[var(--panel)] p-6 space-y-4 surface-card">
           <div className="flex items-start gap-3">
             <img src={illustration("scene-pipeline")} width={88} height={88} alt="" className="shrink-0 size-16 sm:size-[88px]" />
             <div className="min-w-0">
@@ -191,7 +191,7 @@ export function PipelineLaunchView() {
           </div>
           {!status.is_git && (
             <div className="flex items-start gap-2 rounded-xl bg-[var(--warn-soft)] p-3 text-ui text-[var(--warn)]">
-              <IconWarning size={16} className="mt-0.5 shrink-0" />
+              <IconWarning size={16} className="mt-1 shrink-0" />
               <span>流水线依赖 Git 仓库创建隔离 Worktree。请先在项目目录初始化 Git 并提交基线代码。</span>
             </div>
           )}
@@ -200,7 +200,7 @@ export function PipelineLaunchView() {
             <button type="button" onClick={() => store.openSettings("pipeline")} className="h-9 rounded-lg border border-[var(--border)] px-3 text-ui font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] cursor-pointer">
               配置角色与门禁
             </button>
-            <button type="button" disabled={busy !== null} onClick={() => void runAction("init", async () => { await store.initPipeline(); })} className="flex h-9 items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3 text-ui font-medium text-[var(--on-solid)] transition-[transform,opacity,background-color] duration-120 active:scale-[0.97] cursor-pointer disabled:opacity-45">
+            <button type="button" disabled={busy !== null} onClick={() => void runAction("init", async () => { await store.initPipeline(); })} className="flex h-9 items-center gap-2 rounded-lg bg-[var(--accent)] px-3 text-ui font-medium text-[var(--on-solid)] transition-[transform,opacity,background-color] duration-120 active:scale-[0.97] cursor-pointer disabled:opacity-45">
               {busy === "init" ? <IconSpinner size={14} className="animate-spin" /> : <IconCheck size={14} />}
               <span>一键初始化流水线配置</span>
             </button>
@@ -213,16 +213,16 @@ export function PipelineLaunchView() {
   return (
     <div ref={rootRef} className="min-h-0 flex-1 overflow-y-auto bg-[var(--bg)]">
       <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 px-4 py-4 md:px-6">
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--border)] bg-[var(--panel)] p-2.5 surface-card">
-          <div className="inline-flex rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] p-0.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--panel)] p-3 surface-card">
+          <div className="inline-flex rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] p-1">
             {(["tasks", "plan"] as const).map((item) => (
               <button key={item} type="button" onClick={() => setMode(item)} className={`h-7 rounded-md px-3 text-xs font-medium transition-colors cursor-pointer ${mode === item ? "bg-[var(--panel)] text-[var(--text)] surface-card" : "text-[var(--muted)] hover:text-[var(--text)]"}`}>
                 {item === "tasks" ? "既有任务库" : "AI 需求拆解"}
               </button>
             ))}
           </div>
-          <div className="flex items-center gap-1.5">
-            <button type="button" onClick={() => store.openSettings("pipeline")} className="h-8 rounded-lg border border-[var(--border)] px-2.5 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] cursor-pointer">流水线设置</button>
+          <div className="flex items-center gap-2">
+            <button type="button" onClick={() => store.openSettings("pipeline")} className="h-8 rounded-lg border border-[var(--border)] px-3 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] cursor-pointer">流水线设置</button>
             <Tooltip content="刷新流水线状态与任务库">
               <button type="button" aria-label="刷新" onClick={() => void runAction("refresh", () => store.loadPipelineLaunchData())} className="flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] cursor-pointer">
                 <IconRefresh size={14} className={busy === "refresh" ? "animate-spin" : ""} />
@@ -235,7 +235,7 @@ export function PipelineLaunchView() {
         {message && <div className="rounded-xl bg-[var(--ok-soft)] p-3 text-ui text-[var(--ok)]">{message}</div>}
 
         {mode === "plan" && (
-          <section className="rounded-2xl border border-[var(--border)] bg-[var(--panel)] p-4 space-y-3 surface-card">
+          <section className="rounded-xl border border-[var(--border)] bg-[var(--panel)] p-4 space-y-3 surface-card">
             <div className="space-y-1">
               <h2 className="text-base font-semibold">AI 需求拆解</h2>
               <p className="text-xs text-[var(--muted)]">规划仅只读扫描仓库生成任务草稿，不会自动落盘或启动写代码 Worker，请确认下方任务图后再启动。</p>
@@ -243,14 +243,14 @@ export function PipelineLaunchView() {
             <textarea value={requirement} onChange={(event) => setRequirement(event.target.value)} rows={4} placeholder="描述要实现的完整需求、约束与验收重点..." className="w-full resize-y rounded-xl border border-[var(--border)] bg-[var(--panel-alt)] px-3 py-2 text-ui focus:border-[var(--border-strong)] focus:outline-none" />
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-mono text-2xs tabular-nums text-[var(--muted)]">{requirement.length} 字符</span>
-              <div className="flex gap-1.5">
+              <div className="flex gap-2">
                 {state.planningActive ? (
-                  <button type="button" onClick={() => void store.cancelPlan()} className="flex h-8 items-center gap-1.5 rounded-lg border border-[var(--err)]/30 px-3 text-xs font-medium text-[var(--err)] transition-colors hover:bg-[var(--err-soft)] cursor-pointer">
+                  <button type="button" onClick={() => void store.cancelPlan()} className="flex h-8 items-center gap-2 rounded-lg border border-[var(--err)]/30 px-3 text-xs font-medium text-[var(--err)] transition-colors hover:bg-[var(--err-soft)] cursor-pointer">
                     <IconSpinner size={14} className="animate-spin" />
                     <span>取消规划</span>
                   </button>
                 ) : (
-                  <button type="button" disabled={!requirement.trim() || busy !== null} onClick={() => void runAction("plan", async () => { await store.planRequirement(requirement); })} className="flex h-8 items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3 text-xs font-medium text-[var(--on-solid)] transition-[transform,opacity,background-color] duration-120 active:scale-[0.97] cursor-pointer disabled:opacity-45">
+                  <button type="button" disabled={!requirement.trim() || busy !== null} onClick={() => void runAction("plan", async () => { await store.planRequirement(requirement); })} className="flex h-8 items-center gap-2 rounded-lg bg-[var(--accent)] px-3 text-xs font-medium text-[var(--on-solid)] transition-[transform,opacity,background-color] duration-120 active:scale-[0.97] cursor-pointer disabled:opacity-45">
                     {busy === "plan" ? <IconSpinner size={14} className="animate-spin" /> : <IconWorkflow size={14} />}
                     <span>拆解任务图</span>
                   </button>
@@ -258,23 +258,23 @@ export function PipelineLaunchView() {
               </div>
             </div>
             {draftTasks && (
-              <div className="flex flex-wrap gap-1.5 border-t border-[var(--border)] pt-3">
-                <button type="button" onClick={() => store.setPlannedDraftTasks(null)} className="h-8 rounded-lg border border-[var(--border)] px-2.5 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] cursor-pointer">清空草稿</button>
-                <button type="button" disabled={busy !== null} onClick={() => void saveDraftToLibrary()} className="h-8 rounded-lg border border-[var(--border)] px-2.5 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] cursor-pointer disabled:opacity-45">仅保存至任务库</button>
-                <button type="button" disabled={errors.length > 0 || busy !== null} onClick={() => { setSaveToDisk(true); void launch(); }} className="h-8 rounded-lg bg-[var(--brand)] px-2.5 text-xs font-medium text-[var(--on-solid)] transition-[transform,opacity,background-color] duration-120 active:scale-[0.97] cursor-pointer disabled:opacity-45">保存任务书并启动运行</button>
+              <div className="flex flex-wrap gap-2 border-t border-[var(--border)] pt-3">
+                <button type="button" onClick={() => store.setPlannedDraftTasks(null)} className="h-8 rounded-lg border border-[var(--border)] px-3 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] cursor-pointer">清空草稿</button>
+                <button type="button" disabled={busy !== null} onClick={() => void saveDraftToLibrary()} className="h-8 rounded-lg border border-[var(--border)] px-3 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] cursor-pointer disabled:opacity-45">仅保存至任务库</button>
+                <button type="button" disabled={errors.length > 0 || busy !== null} onClick={() => { setSaveToDisk(true); void launch(); }} className="h-8 rounded-lg bg-[var(--brand)] px-3 text-xs font-medium text-[var(--on-solid)] transition-[transform,opacity,background-color] duration-120 active:scale-[0.97] cursor-pointer disabled:opacity-45">保存任务书并启动运行</button>
               </div>
             )}
           </section>
         )}
 
         <section className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
-          <div className="min-w-0 rounded-2xl border border-[var(--border)] bg-[var(--panel)] p-3 space-y-2 surface-card">
+          <div className="min-w-0 rounded-xl border border-[var(--border)] bg-[var(--panel)] p-3 space-y-2 surface-card">
             <div className="flex items-center justify-between gap-2">
               <div>
                 <h2 className="text-ui font-semibold">{mode === "plan" ? "规划草稿任务" : "任务库"}</h2>
                 <div className="font-mono text-2xs tabular-nums text-[var(--muted)]">已选 {selectedTasks.length}/{sourceTasks.length}</div>
               </div>
-              <button type="button" onClick={() => openEditor()} className="flex h-8 items-center gap-1 rounded-lg border border-[var(--border)] px-2.5 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] cursor-pointer">
+              <button type="button" onClick={() => openEditor()} className="flex h-8 items-center gap-1 rounded-lg border border-[var(--border)] px-3 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] cursor-pointer">
                 <IconAdd size={14} />
                 <span>新建任务书</span>
               </button>
@@ -299,7 +299,7 @@ export function PipelineLaunchView() {
                           <span className="font-mono text-xs font-semibold">{task.id}</span>
                           <span className="font-mono text-2xs tabular-nums text-[var(--muted)]">P{task.priority ?? 100}</span>
                         </div>
-                        <div className="mt-0.5 text-ui font-medium">{task.title || "未命名任务"}</div>
+                        <div className="mt-1 text-ui font-medium">{task.title || "未命名任务"}</div>
                         <div className="mt-1 line-clamp-2 text-xs text-[var(--muted)]">{task.goal}</div>
                         {task.depends_on.length > 0 && <div className="mt-1 font-mono text-2xs tabular-nums text-[var(--muted)]">依赖 {task.depends_on.join("、")}</div>}
                       </div>
@@ -324,7 +324,7 @@ export function PipelineLaunchView() {
             )}
           </div>
 
-          <aside className="min-w-0 rounded-2xl border border-[var(--border)] bg-[var(--panel)] p-3 space-y-3 surface-card">
+          <aside className="min-w-0 rounded-xl border border-[var(--border)] bg-[var(--panel)] p-3 space-y-3 surface-card">
             <div>
               <h2 className="text-ui font-semibold">DAG 预检</h2>
               <div className="font-mono text-2xs tabular-nums text-[var(--muted)]">{layout.layers.length} 层拓扑</div>
@@ -332,7 +332,7 @@ export function PipelineLaunchView() {
             <div className="flex gap-2 overflow-x-auto pb-1">
               {layout.layers.map((layer, index) => (
                 <div key={index} className="w-32 shrink-0 rounded-xl bg-[var(--panel-alt)] p-2">
-                  <div className="mb-1.5 font-mono text-2xs tabular-nums text-[var(--muted)]">第 {index + 1} 层</div>
+                  <div className="mb-2 font-mono text-2xs tabular-nums text-[var(--muted)]">第 {index + 1} 层</div>
                   <div className="space-y-1">
                     {layer.map((id) => <div key={id} className="truncate rounded-md bg-[var(--panel)] px-2 py-1 font-mono text-xs">{id}</div>)}
                   </div>
@@ -340,28 +340,28 @@ export function PipelineLaunchView() {
               ))}
             </div>
             {errors.length > 0 && (
-              <div className="space-y-1.5 rounded-xl bg-[var(--err-soft)] p-2.5">
-                {errors.map((item) => <div key={item} className="flex items-start gap-1.5 text-xs text-[var(--err)]"><IconFailed size={12} className="mt-0.5 shrink-0" />{item}</div>)}
+              <div className="space-y-2 rounded-xl bg-[var(--err-soft)] p-3">
+                {errors.map((item) => <div key={item} className="flex items-start gap-2 text-xs text-[var(--err)]"><IconFailed size={12} className="mt-1 shrink-0" />{item}</div>)}
               </div>
             )}
             {overlaps.length > 0 && (
-              <div className="rounded-xl bg-[var(--warn-soft)] p-2.5 text-xs text-[var(--warn)]">
+              <div className="rounded-xl bg-[var(--warn-soft)] p-3 text-xs text-[var(--warn)]">
                 <div className="font-medium">路径范围重叠（将自动串行）</div>
                 {overlaps.map(([a, b]) => <div key={`${a}-${b}`} className="mt-1 font-mono">{a} ↔ {b}</div>)}
               </div>
             )}
-            {errors.length === 0 && overlaps.length === 0 && <div className="rounded-xl bg-[var(--ok-soft)] p-2.5 text-xs text-[var(--ok)]">依赖与修改范围预检通过</div>}
+            {errors.length === 0 && overlaps.length === 0 && <div className="rounded-xl bg-[var(--ok-soft)] p-3 text-xs text-[var(--ok)]">依赖与修改范围预检通过</div>}
           </aside>
         </section>
 
-        <footer className="rounded-2xl border border-[var(--border)] bg-[var(--panel)] p-3 surface-card">
+        <footer className="rounded-xl border border-[var(--border)] bg-[var(--panel)] p-3 surface-card">
           <div className="flex flex-wrap items-center gap-3">
             <input value={branchInput} onChange={(event) => setBranchInput(event.target.value)} placeholder="默认 tomia/integration/run-..." className="h-9 min-w-0 flex-1 rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] px-3 font-mono text-xs focus:border-[var(--border-strong)] focus:outline-none" />
-            <label className="flex items-center gap-1.5 text-ui text-[var(--text-secondary)]">
+            <label className="flex items-center gap-2 text-ui text-[var(--text-secondary)]">
               <input type="checkbox" checked={saveToDisk} onChange={(event) => setSaveToDisk(event.target.checked)} className="h-4 w-4" />
               <span>保存任务书至 <code className="font-mono text-xs">.tomia/tasks/</code></span>
             </label>
-            <button type="button" disabled={!canLaunch} onClick={() => void launch()} className="flex h-9 items-center gap-1.5 rounded-lg bg-[var(--brand)] px-4 text-ui font-medium text-[var(--on-solid)] transition-[transform,opacity,background-color] duration-120 active:scale-[0.97] cursor-pointer disabled:cursor-default disabled:opacity-45">
+            <button type="button" disabled={!canLaunch} onClick={() => void launch()} className="flex h-9 items-center gap-2 rounded-lg bg-[var(--brand)] px-4 text-ui font-medium text-[var(--on-solid)] transition-[transform,opacity,background-color] duration-120 active:scale-[0.97] cursor-pointer disabled:cursor-default disabled:opacity-45">
               {busy === "launch" ? <IconSpinner size={14} className="animate-spin" /> : <IconCheck size={14} />}
               <span>确认并启动运行</span>
             </button>
@@ -371,7 +371,7 @@ export function PipelineLaunchView() {
 
       <Dialog open={editingTask !== null} onClose={() => setEditingTask(null)} label="编辑任务书" size="md">
         {editingTask && (
-          <div className="max-h-[min(720px,86vh)] overflow-y-auto rounded-2xl border border-[var(--border-strong)] bg-[var(--panel)] p-4 space-y-3" style={{ boxShadow: "var(--shadow-popover)" }}>
+          <div className="max-h-[min(720px,86vh)] overflow-y-auto rounded-xl border border-[var(--border-strong)] bg-[var(--panel)] p-6 space-y-4">
             <div className="text-base font-semibold">{editingOriginalId ? `编辑 ${editingOriginalId}` : "新建任务书"}</div>
             <div className="grid gap-3 md:grid-cols-2">
               <Field label="任务 ID"><input value={editingTask.id} onChange={(event) => patchEditing({ id: event.target.value })} className={inputClass()} /></Field>
@@ -384,7 +384,7 @@ export function PipelineLaunchView() {
             <Field label="非目标（每行一项）"><textarea rows={2} value={briefText(editingTask.non_goals)} onChange={(event) => patchEditing({ non_goals: lines(event.target.value) })} className={inputClass()} /></Field>
             <Field label="依赖任务 ID（逗号分隔）"><input value={editingTask.depends_on.join(", ")} onChange={(event) => patchEditing({ depends_on: event.target.value.split(",").map((item) => item.trim()).filter(Boolean) })} className={inputClass()} /></Field>
             {sourceTasks.filter((task) => task.id !== editingOriginalId).length > 0 && (
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex flex-wrap gap-2">
                 {sourceTasks.filter((task) => task.id !== editingOriginalId).map((task) => {
                   const active = editingTask.depends_on.includes(task.id);
                   return (

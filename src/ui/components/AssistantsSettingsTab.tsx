@@ -138,9 +138,9 @@ export function AssistantsSettingsTab({ registerGuard }: { registerGuard: (handl
       />
       {error && !dirty && <div role="alert" className="mb-4 rounded-lg border border-[var(--err)] bg-[var(--err-soft)] px-3 py-2 text-xs text-[var(--err)]">{error}</div>}
       <div className="grid items-start gap-5 md:grid-cols-[220px_minmax(0,1fr)]">
-        <nav aria-label="助手列表" className="space-y-0.5 md:sticky md:top-0">
+        <nav aria-label="助手列表" className="space-y-1 md:sticky md:top-0">
           {isNew && current && (
-            <div className="flex w-full items-center gap-2.5 rounded-lg px-2 py-2 surface-selected">
+            <div className="flex w-full items-center gap-3 rounded-lg px-2 py-2 surface-selected">
               <AvatarView avatar={current.avatar} name={current.name || "助手"} size={28} />
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-ui font-medium text-[var(--text)]">{current.name.trim() || "新助手"}</span>
@@ -156,7 +156,7 @@ export function AssistantsSettingsTab({ registerGuard }: { registerGuard: (handl
                 type="button"
                 aria-current={active}
                 onClick={() => pick(record)}
-                className={`flex w-full items-center gap-2.5 rounded-lg px-2 py-2 text-left transition-colors cursor-pointer ${active ? "surface-selected" : "hover:bg-[var(--hover)]"}`}
+                className={`flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left transition-colors cursor-pointer ${active ? "surface-selected" : "hover:bg-[var(--hover)]"}`}
               >
                 <span className={record.enabled ? "" : "opacity-50 grayscale"}><AvatarView avatar={record.avatar} name={record.name} size={28} /></span>
                 <span className="min-w-0 flex-1">
@@ -164,8 +164,8 @@ export function AssistantsSettingsTab({ registerGuard }: { registerGuard: (handl
                   <span className="block truncate text-2xs text-[var(--muted)]">{record.profile.model ?? record.profile.engine}{record.access === "read_only" ? " · 只读" : ""}</span>
                 </span>
                 {active && dirty && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--warn)]" />}
-                {record.invalid ? <span title={record.invalid} className="shrink-0 rounded-full bg-[var(--err-soft)] px-1.5 py-0.5 text-2xs text-[var(--err)]">失效</span>
-                  : !record.enabled && <span className="shrink-0 rounded-full bg-[var(--panel-alt)] px-1.5 py-0.5 text-2xs text-[var(--muted)]">停用</span>}
+                {record.invalid ? <span title={record.invalid} className="shrink-0 rounded-full bg-[var(--err-soft)] px-2 py-1 text-2xs text-[var(--err)]">失效</span>
+                  : !record.enabled && <span className="shrink-0 rounded-full bg-[var(--panel-alt)] px-2 py-1 text-2xs text-[var(--muted)]">停用</span>}
               </button>
             );
           })}
@@ -210,7 +210,7 @@ function AssistantEditor({ draft, invalid, discovery, onPatch, onPickAvatar, upl
 }) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const emojiTone = draft.avatar.kind === "emoji" ? draft.avatar.tone : undefined;
-  const pickerLabel = "w-12 shrink-0 pt-1.5 text-2xs font-medium text-[var(--muted)]";
+  const pickerLabel = "w-12 shrink-0 pt-2 text-2xs font-medium text-[var(--muted)]";
   return (
     <div className="space-y-5">
       {invalid && <div role="alert" className="rounded-lg border border-[var(--err)] bg-[var(--err-soft)] px-3 py-2 text-xs text-[var(--err)]">当前配置不可用：{invalid}。请重新选择引擎或供应商后保存。</div>}
@@ -218,12 +218,12 @@ function AssistantEditor({ draft, invalid, discovery, onPatch, onPickAvatar, upl
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--panel)] px-4 py-3 surface-card">
         <div className="min-w-0">
           <div className="text-ui font-medium text-[var(--text)]">启用助手</div>
-          <div className="mt-0.5 text-xs text-[var(--muted)]">停用后不会出现在唤起列表中，历史输出保留。</div>
+          <div className="mt-1 text-xs text-[var(--muted)]">停用后不会出现在唤起列表中，历史输出保留。</div>
         </div>
         <div className="flex items-center gap-2">
           <Switch checked={draft.enabled} label="启用助手" onChange={(enabled) => onPatch({ enabled })} />
           {(onDuplicate || onDelete) && <span className="mx-1 h-5 w-px bg-[var(--border)]" />}
-          {onDuplicate && <button type="button" onClick={onDuplicate} className="flex h-8 items-center gap-1 rounded-lg border border-[var(--border)] px-2.5 text-xs text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"><IconCopy size={14} />复制</button>}
+          {onDuplicate && <button type="button" onClick={onDuplicate} className="flex h-8 items-center gap-1 rounded-lg border border-[var(--border)] px-3 text-xs text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"><IconCopy size={14} />复制</button>}
           {onDelete && (
             <button
               type="button"
@@ -231,7 +231,7 @@ function AssistantEditor({ draft, invalid, discovery, onPatch, onPickAvatar, upl
               title={confirmDelete ? "历史对话中的输出会保留" : "删除助手"}
               onClick={() => { if (confirmDelete) onDelete(); else setConfirmDelete(true); }}
               onBlur={() => setConfirmDelete(false)}
-              className={`flex h-8 items-center gap-1 rounded-lg border px-2.5 text-xs transition-colors cursor-pointer ${confirmDelete ? "border-[var(--err)] bg-[var(--err-soft)] text-[var(--err)]" : "border-[var(--border)] text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--err)]"}`}
+              className={`flex h-8 items-center gap-1 rounded-lg border px-3 text-xs transition-colors cursor-pointer ${confirmDelete ? "border-[var(--err)] bg-[var(--err-soft)] text-[var(--err)]" : "border-[var(--border)] text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--err)]"}`}
             >
               <IconTrash size={14} />{confirmDelete ? "确认删除" : "删除"}
             </button>
@@ -243,7 +243,7 @@ function AssistantEditor({ draft, invalid, discovery, onPatch, onPickAvatar, upl
         <div className="flex items-start gap-4 px-4 py-4">
           <div className="flex shrink-0 flex-col items-center gap-2">
             <AvatarView avatar={draft.avatar} name={draft.name || "助手"} size={64} />
-            <button type="button" onClick={onPickAvatar} disabled={uploading} className="flex h-6 items-center gap-1 rounded-md px-1.5 text-2xs text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] disabled:opacity-50 cursor-pointer">
+            <button type="button" onClick={onPickAvatar} disabled={uploading} className="flex h-6 items-center gap-1 rounded-md px-2 text-2xs text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] disabled:opacity-50 cursor-pointer">
               {uploading ? <IconSpinner size={12} className="animate-spin" /> : <IconImage size={12} />}上传图片
             </button>
           </div>
@@ -259,7 +259,7 @@ function AssistantEditor({ draft, invalid, discovery, onPatch, onPickAvatar, upl
         <div className="space-y-3 px-4 py-4">
           <div className="flex gap-3">
             <span className={pickerLabel}>形象</span>
-            <div className="grid flex-1 grid-cols-[repeat(auto-fill,minmax(40px,1fr))] gap-1.5">
+            <div className="grid flex-1 grid-cols-[repeat(auto-fill,minmax(40px,1fr))] gap-2">
               {Object.entries(avatarLabels).map(([key, label]) => {
                 const active = draft.avatar.kind === "preset" && draft.avatar.key === key;
                 return (
@@ -272,12 +272,12 @@ function AssistantEditor({ draft, invalid, discovery, onPatch, onPickAvatar, upl
           </div>
           <div className="flex gap-3">
             <span className={pickerLabel}>表情</span>
-            <div className="flex flex-1 flex-wrap items-center gap-1.5">
+            <div className="flex flex-1 flex-wrap items-center gap-2">
               {EMOJIS.map((emoji) => {
                 const active = draft.avatar.kind === "emoji" && draft.avatar.value === emoji;
                 return <button key={emoji} type="button" aria-label={emoji} aria-pressed={active} onClick={() => onPatch({ avatar: { kind: "emoji", value: emoji, tone: emojiTone ?? "blue" } })} className={`flex h-8 w-8 items-center justify-center rounded-lg text-base transition cursor-pointer ${active ? "bg-[var(--select-bg)] ring-2 ring-[var(--accent)]" : "hover:bg-[var(--hover)]"}`}>{emoji}</button>;
               })}
-              <span className="mx-1.5 h-5 w-px bg-[var(--border)]" />
+              <span className="mx-2 h-5 w-px bg-[var(--border)]" />
               {TONES.map((tone) => (
                 <button key={tone} type="button" title={emojiTone ? undefined : "选择表情后可设置底色"} disabled={!emojiTone} aria-label={`底色 ${tone}`} aria-pressed={emojiTone === tone} onClick={() => onPatch({ avatar: { kind: "emoji", value: draft.avatar.kind === "emoji" ? draft.avatar.value : "🤖", tone } })} className={`h-5 w-5 rounded-full transition disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer ${emojiTone === tone ? "ring-2 ring-[var(--text)] ring-offset-2 ring-offset-[var(--panel)]" : "hover:scale-110"}`} style={{ background: TONE_HUE[tone] }} />
               ))}
@@ -293,7 +293,7 @@ function AssistantEditor({ draft, invalid, discovery, onPatch, onPickAvatar, upl
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
           <div>
             <div className="text-ui font-medium text-[var(--text)]">读写权限</div>
-            <div className="mt-0.5 text-xs text-[var(--muted)]">规划模式或无工作目录的会话会强制只读。</div>
+            <div className="mt-1 text-xs text-[var(--muted)]">规划模式或无工作目录的会话会强制只读。</div>
           </div>
           <SegmentedControl value={draft.access} options={[{ id: "write", label: "可读写" }, { id: "read_only", label: "只读" }]} onChange={(access) => onPatch({ access })} />
         </div>
@@ -301,8 +301,8 @@ function AssistantEditor({ draft, invalid, discovery, onPatch, onPickAvatar, upl
 
       <SettingsSection title="系统提示词" description="定义助手的角色、关注点与输出要求。">
         <div className="px-4 py-4">
-          <textarea value={draft.systemPrompt} maxLength={MAX_PROMPT} rows={8} onChange={(e) => onPatch({ systemPrompt: e.target.value })} placeholder="例如：你是一名严格的代码审查员，重点关注边界条件与错误处理。" className={`${SETTINGS_INPUT} h-auto min-h-40 resize-y py-2.5 font-mono text-xs leading-5`} />
-          <div className={`mt-1.5 text-right text-2xs tabular-nums ${draft.systemPrompt.length > MAX_PROMPT * 0.9 ? "text-[var(--warn)]" : "text-[var(--muted)]"}`}>{draft.systemPrompt.length} / {MAX_PROMPT}</div>
+          <textarea value={draft.systemPrompt} maxLength={MAX_PROMPT} rows={8} onChange={(e) => onPatch({ systemPrompt: e.target.value })} placeholder="例如：你是一名严格的代码审查员，重点关注边界条件与错误处理。" className={`${SETTINGS_INPUT} h-auto min-h-40 resize-y py-3 font-mono text-xs leading-5`} />
+          <div className={`mt-2 text-right text-2xs tabular-nums ${draft.systemPrompt.length > MAX_PROMPT * 0.9 ? "text-[var(--warn)]" : "text-[var(--muted)]"}`}>{draft.systemPrompt.length} / {MAX_PROMPT}</div>
         </div>
       </SettingsSection>
     </div>
