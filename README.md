@@ -19,9 +19,10 @@ Tomia 将本地或远端的多种编码智能体（Claude Code、Codex、Antigra
   - **双擎（Fusion）**：Lead 主控 + Sidekick 副手双持久会话，跨引擎混搭与增量 Diff 裁剪。
   - **多角色协作（Collab）**：`需求确认 → 执行 ↔ 审查 → 终审交付` 严格串行闭环，支持方案确认门、断点恢复与随时原地接管。
 - **自定义助手**：把任意引擎、模型与提示词保存成带名字/头像的助手；在编码或规划会话里一键唤起一个或多个，串行时后者可见前者结论，全只读时并发执行，结果回流到同一对话，右侧面板集中展示每个助手的工作状态与工具过程。Fusion 模式下主引擎可按助手名录自主委派，用户选中的助手作为委派要求交给主引擎。
+- **自然语言生图 / 改图**：内置图片生成与编辑工具（MCP `list_image_models` / `generate_image` 与 Pi 原生工具），支持对接 Magpie 与自定义 OpenAI / 多模态生图端点，具备 SSRF 校验、路径边界与只读模式保护。
 - **确定性流水线编排**：YAML 定义任务图（DAG）、范围互斥调度、独立 Git Worktree、不可变检查点门禁、结构化审查路由、收敛熔断与串行变基集成；状态变迁先写 SQLite WAL 事件日志。
 - **桌面端与多端连接**：Electron 桌面客户端支持内置本机守护进程、OpenSSH 隧道连接远端服务器与 HTTPS 反向代理直连；远程凭据通过系统钥匙串加密保存。
-- **内置在线升级提示**：支持自动/手动检测 GitHub Releases 新版本，桌面端支持应用内更新提示与发布页直达。
+- **内置在线升级**：支持自动/手动检测 GitHub Releases 新版本；桌面端内置更新横幅、发布说明弹窗、下载进度展示与一键重启安装（未签名/开发态可直达发布页）。
 - **默认本地安全优先**：Web 工作台与 MCP 网关默认只绑定 `127.0.0.1` 并启用高熵访问令牌；所有运行数据收敛在 `.tomia/runtime/`；支持命令白/黑名单与策略中心审批规则。
 
 ---
@@ -130,14 +131,13 @@ tomia doctor
 ## 开发、测试与发版
 
 ```bash
-npm run check                  # server / ui / test 类型检查 + 全量单元测试
-npm run test:integration       # 端到端集成测试（Fake 引擎）
+npm run check                  # server / ui / test 类型检查 + 全量单元与集成测试
 npm run build                  # 构建后端与 Web UI（输出至 dist/）
 npm run desktop:test           # 桌面端单元测试
 npm run desktop:pack           # 当前平台未签名试打包（输出 desktop/release/）
 ```
 
-推送 `v*` 标签（如 `git tag v0.1.0 && git push origin v0.1.0`）会自动触发 `.github/workflows/desktop-release.yml`，完成三端校验、打包并发布至 GitHub Releases（同时生成 `SHA256SUMS.txt` 与更新清单）。配置 Apple 公证与 Windows 签名密钥（`CSC_LINK`、`CSC_KEY_PASSWORD`、`APPLE_ID`、`APPLE_APP_SPECIFIC_PASSWORD`、`APPLE_TEAM_ID`、`WIN_CSC_LINK`、`WIN_CSC_KEY_PASSWORD`）后可产出签名安装包并启用原生应用内热更新。
+推送 `v*` 标签（如 `git tag v0.0.1 && git push origin v0.0.1`）会自动触发 `.github/workflows/desktop-release.yml`，完成三端校验、打包并发布至 GitHub Releases（同时生成 `SHA256SUMS.txt` 与更新清单）。配置 Apple 公证与 Windows 签名密钥（`CSC_LINK`、`CSC_KEY_PASSWORD`、`APPLE_ID`、`APPLE_APP_SPECIFIC_PASSWORD`、`APPLE_TEAM_ID`、`WIN_CSC_LINK`、`WIN_CSC_KEY_PASSWORD`）后可产出签名安装包并启用原生应用内热更新。
 
 ---
 
@@ -157,9 +157,9 @@ npm run desktop:pack           # 当前平台未签名试打包（输出 desktop
 - **桌面端打包与热更新**：自动更新与在线升级提示已通过单测验证；真实 GitHub Releases 线上热更新、Apple 公证 / Windows 签名安装、真实远端 SSH 主机与 HTTPS 反向代理端到端验收尚未执行。
 - **真实模型引擎覆盖**：自动化测试默认使用 Fake / Mock 引擎避免产生费用；Claude Code（非 `plan` 问答路径）、Pi、ACP、自定义供应商预设端点、跨引擎原生 `/compact`、热更新（`updateConfig`）与真实多引擎长耗时双擎/协作/流水线冒烟尚未逐项真机执行。
 - **沙盒与调度边界**：L2/L3 沙盒已接线但未在 CI 实机验证（Pi 进程内运行仅支持 L0/L1）；控制面为单机项目级调度器，不支持多机集群；额度耗尽时等待或暂停，不自动切换模型/引擎。
-- **富 Markdown 渲染**：Shiki 双主题高亮、Mermaid 主题重渲染/全屏缩放导出、KaTeX 块容器与工作区文件预览已通过单元测试、静态契约与构建验证；真实浏览器逐项视觉/交互验收及真实引擎按提示稳定输出 Mermaid/KaTeX/语言标记代码块的冒烟未执行。
-- **图标与吉祥物**：工具图标和小尺寸状态标记保留 SVG，欢迎页、助手预设头像和场景插画使用 21 张本地透明 WebP。已用模拟数据在离屏 Electron 中检查宽屏浅色和窄屏深色欢迎图切换及助手预设选择；未在真实会话中逐页回归，也未在打包后的桌面端实机核对 Dock/任务栏/托盘/安装包图标。
-- **自定义助手**：后端（配置存储、串行/全只读并发调度、上下文回流、审批透传、中断/继续/重启恢复）已通过 Fake 引擎确定性测试、RPC/Web 双通道与 UI 静态契约；真实引擎作为助手的长链路运行、真实浏览器界面（多助手并发流式、助手胶囊输入、头像上传与右侧面板）尚未逐项人工验收。助手为全局概念：桌面端所有绑定工作区共享同一组助手，从源码在项目目录直接启动时各项目独立一套。单助手停止、助手运行期间消息排队续跑、「继续剩余助手」原任务续跑、只读违规审计已由脚本化引擎测试覆盖，未在真实引擎上实机验证。Fusion 模式下主引擎可经 `sidekick_run(assistant_id)` 委派助手（脚本化引擎已覆盖），真实引擎下的选型质量与成本未验证。
+- **富 Markdown 渲染与前端测试边界**：Shiki 双主题高亮、Mermaid 主题重渲染/全屏缩放导出、KaTeX 块容器与工作区文件预览已通过纯逻辑单元测试与构建验证；当前仓库尚未引入浏览器 DOM 级 React 组件交互测试环境（jsdom / Playwright），真实浏览器逐项视觉/交互验收及真实引擎按提示稳定输出 Mermaid/KaTeX/语言标记代码块的冒烟未执行。
+- **图标与吉祥物**：工具图标和小尺寸状态标记保留 SVG，欢迎页、助手预设头像和场景插画使用 30 张本地透明 WebP。已用模拟数据在离屏 Electron 中检查宽屏浅色和窄屏深色欢迎图切换及助手预设选择；未在真实会话中逐页回归，也未在打包后的桌面端实机核对 Dock/任务栏/托盘/安装包图标。
+- **自定义助手**：后端（配置存储、串行/全只读并发调度、上下文回流、审批透传、中断/继续/重启恢复）已通过 Fake 引擎确定性测试与 RPC/Web 双通道验证；真实引擎作为助手的长链路运行、真实浏览器界面（多助手并发流式、助手胶囊输入、头像上传与右侧面板）尚未逐项人工验收。助手为全局概念：桌面端所有绑定工作区共享同一组助手，从源码在项目目录直接启动时各项目独立一套。单助手停止、助手运行期间消息排队续跑、「继续剩余助手」原任务续跑、只读违规审计已由脚本化引擎测试覆盖，未在真实引擎上实机验证。Fusion 模式下主引擎可经 `sidekick_run(assistant_id)` 委派助手（脚本化引擎已覆盖），真实引擎下的选型质量与成本未验证。
 - **自然语言生图 / 改图**：`ImageToolService`、MCP（`list_image_models`/`generate_image`）、Pi 原生工具、Claude/只读权限放行、旁路图片落盘交付、安全边界（SSRF / 路径越界 / 只读禁落盘 / 并发去重）与设置页配置已通过 Mock HTTP 与确定性单测；真实编码引擎自动调用生图工具以及真实 Magpie / 第三方生图供应商端点尚未逐项实机验证。
 - **合规提醒**：各第三方编码引擎与模型服务的使用条款及计费规则需在使用无人值守自动化前自行确认。
 
