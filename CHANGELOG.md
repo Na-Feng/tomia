@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.2] - 2026-12-15
+
+### Fixed
+- Windows desktop release staging now invokes npm through `npm-cli.js` instead of spawning `npm.cmd` directly.
+- Linux `.deb` desktop packaging now includes the required author/maintainer metadata.
+
 ## [0.0.1] - 2026-12-15
 
 ### Added

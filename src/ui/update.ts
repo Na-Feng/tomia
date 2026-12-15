@@ -127,7 +127,7 @@ export function deriveUpdateView(
   const isDesktop = Boolean(options.hasDesktopBridge) || desktop !== null;
   const canAutoUpdate = desktop?.isPackaged === true;
   const isDesktopDev = isDesktop && !canAutoUpdate;
-  const currentVersion = desktop?.currentVersion || info?.current_version || options.fallbackVersion || "0.0.1";
+  const currentVersion = desktop?.currentVersion || info?.current_version || options.fallbackVersion || "0.0.2";
   const latestVersion = desktop?.latestVersion || info?.latest_version;
   const releaseName = info?.release_name || desktop?.releaseName;
   const releaseNotes = info?.release_notes || desktop?.releaseNotes;
@@ -215,7 +215,7 @@ export async function checkForUpdates(force = false, options: { skipDesktop?: bo
   } catch (error) {
     await desktopTask;
     const fallback: UpdateCheckInfo = {
-      current_version: state.desktop?.currentVersion ?? state.info?.current_version ?? "0.0.1",
+      current_version: state.desktop?.currentVersion ?? state.info?.current_version ?? "0.0.2",
       update_available: false,
       release_url: TOMIA_RELEASES_URL,
       checked_at: new Date().toISOString(),

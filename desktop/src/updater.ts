@@ -53,7 +53,7 @@ export class DesktopUpdateController {
     this.state = {
       phase: options.isPackaged ? "idle" : "unsupported",
       isPackaged: options.isPackaged,
-      currentVersion: options.currentVersion ?? "0.0.1",
+      currentVersion: options.currentVersion ?? "0.0.2",
       releasesUrl: options.releasesUrl ?? DEFAULT_RELEASES_URL,
     };
   }
