@@ -24,11 +24,13 @@ jobs:
           node-version: 22
           cache: npm
       - name: Install and verify core
+        shell: bash
         run: |
           npm ci
           npm run check
           npm run build
       - name: Install and verify desktop
+        shell: bash
         run: |
           npm --prefix desktop ci
           npm --prefix desktop run typecheck

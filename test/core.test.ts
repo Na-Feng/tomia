@@ -1,7 +1,7 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { basename, dirname, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { connect } from "node:net";
 import { DatabaseSync } from "node:sqlite";
@@ -11,6 +11,7 @@ import { RpcValidationError, toRpcError, validateRpcParams } from "../src/rpc-sc
 import { CommandLog } from "../src/persistence/command-log.js";
 import { TomiaDaemon } from "../src/daemon-runtime.js";
 import { RpcServer } from "../src/rpc-server.js";
+import { socketAddress } from "../src/platform.js";
 import { runCommand } from "../src/git.js";
 import { MessageQueue } from "../src/queue.js";
 import { ArtifactStore } from "../src/artifacts.js";
@@ -123,8 +124,9 @@ test("gate blocks out-of-scope files, protected config and deleted tests", async
 });
 
 test("RPC server handles requests and broadcasts events", async () => {
-  mkdirSync(testRoot, { recursive: true });
-  const socket = resolve(testRoot, `${randomUUID()}.sock`);
+  const dir = resolve(testRoot, `rpc-${randomUUID().slice(0, 8)}`);
+  mkdirSync(dir, { recursive: true });
+  const socket = socketAddress(dir);
   const server = new TomiaRpcTest(socket);
   await server.start();
   const result = await server.call("ping");
@@ -201,8 +203,9 @@ test("runCommand enforces stdout size limit", async () => {
 });
 
 test("RPC server rejects oversized request lines", async () => {
-  mkdirSync(testRoot, { recursive: true });
-  const socketPath = resolve(testRoot, `${randomUUID()}.sock`);
+  const dir = resolve(testRoot, `rpc-${randomUUID().slice(0, 8)}`);
+  mkdirSync(dir, { recursive: true });
+  const socketPath = socketAddress(dir);
   const server = new RpcServer(async () => ({ ok: true }), () => undefined);
   await server.listen(socketPath);
   const response = await new Promise<string>((resolveResponse, rejectResponse) => {
@@ -393,6 +396,6 @@ test("schema version migrates, backs up legacy databases and preserves data", ()
   assert.equal(migrated.schemaVersion(), 1);
   assert.deepEqual(migrated.get("x", "1"), { v: 1 });
   migrated.close();
-  const backups = readdirSync(dirname(legacyPath)).filter((name) => name.startsWith(`${legacyPath.split("/").pop()}.bak-`));
+  const backups = readdirSync(dirname(legacyPath)).filter((name) => name.startsWith(`${basename(legacyPath)}.bak-`));
   assert.ok(backups.length > 0, "legacy database is backed up before migration");
 });

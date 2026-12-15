@@ -10,11 +10,17 @@ import { storeUploadedAttachment, extractPdfText, formatAttachmentsForPrompt } f
 import { listGitContextSources, materializeGitContext, validateSafeFetchUrl, htmlToReadableText, isPrivateIpAddress } from "../src/context-sources.js";
 import { makeRepo, cleanup } from "./helpers.js";
 
-after(cleanup);
+const openDbs: Database[] = [];
+after(async () => {
+  for (const db of openDbs.splice(0)) db.close();
+  await cleanup();
+});
 
 function makeArtifactStore(root: string, secrets: string[] = []): ArtifactStore {
   mkdirSync(resolve(root, "art"), { recursive: true });
-  return new ArtifactStore(resolve(root, "art"), new Database(resolve(root, "art.db")), secrets);
+  const db = new Database(resolve(root, "art.db"));
+  openDbs.push(db);
+  return new ArtifactStore(resolve(root, "art"), db, secrets);
 }
 
 function makeTextPdf(text: string): Buffer {

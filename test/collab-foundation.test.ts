@@ -85,7 +85,7 @@ test("heterogeneous collab roles route independently without touching user home"
       ...base, taskId: "task-deliverer", sessionId: "s-deliverer", workerId: "w-deliverer", role: "deliverer", engine: "codex",
       providerSource: "native", access: "read_only", worker: { ...worker("w-deliverer"), allow_verification_commands: true },
     });
-    assert.ok(deliverer.spec.env.CODEX_HOME?.includes("engine-home/codex"));
+    assert.ok(deliverer.spec.env.CODEX_HOME?.replace(/\\/g, "/").includes("engine-home/codex"));
     assert.equal(deliverer.spec.providerSource, "native");
     assert.equal(deliverer.homes.claude, analyst.homes.claude);
     assert.deepEqual(readdirSync(home), []);

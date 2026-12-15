@@ -30,35 +30,38 @@ test("provider presets and compatibility matrix cover native protocol combinatio
 test("ProviderStore stores secrets with 0600, redacts keys and preserves key on partial update", async () => {
   const root = await makeRepo("provider-store");
   const db = new Database(resolve(root, "state.db"));
-  const store = new ProviderStore(db, resolve(root, ".tomia/runtime"));
-  const secret = "custom-secret-key-123456";
-  const saved = store.save({
-    name: "测试供应商", protocol: "openai-chat", base_url: "https://api.example.com/v1", api_key: secret,
-    models: [{ id: "alpha", enabled: true, reasoning: true, supports_image: false, context_window: 128000 }],
-  });
-  assert.equal(saved.has_key, true);
-  assert.equal(saved.key_mask, maskApiKey(secret));
-  const secretPath = resolve(root, ".tomia/runtime/provider-secrets.json");
-  assert.equal(statSync(secretPath).mode & 0o777, 0o600);
-  assert.equal(store.getSecret(saved.id), secret);
-  assert.ok(!JSON.stringify(store.listSafe()).includes(secret));
-  assert.throws(() => store.save({ name: "bad-header", protocol: "openai-chat", base_url: "https://api.example.com/v1", headers: { "x-api-key": "header-secret-123456" }, models: [] }), /请求头/);
-  const withHeaders = store.save({ name: "headered", protocol: "openai-chat", base_url: "https://api.example.com/v1", headers: { "x-team": "research" }, models: [] });
-  store.save({ id: withHeaders.id, name: "headered", protocol: "openai-chat", base_url: "https://api.example.com/v1", models: [] });
-  assert.equal(store.getRecord(withHeaders.id)?.headers?.["x-team"], "research");
-  assert.equal(store.listSafe().find((item) => item.id === withHeaders.id)?.headers?.["x-team"], "research");
-  assert.equal(redact(`failed with ${secret}`), "failed with [REDACTED]");
+  try {
+    const store = new ProviderStore(db, resolve(root, ".tomia/runtime"));
+    const secret = "custom-secret-key-123456";
+    const saved = store.save({
+      name: "测试供应商", protocol: "openai-chat", base_url: "https://api.example.com/v1", api_key: secret,
+      models: [{ id: "alpha", enabled: true, reasoning: true, supports_image: false, context_window: 128000 }],
+    });
+    assert.equal(saved.has_key, true);
+    assert.equal(saved.key_mask, maskApiKey(secret));
+    const secretPath = resolve(root, ".tomia/runtime/provider-secrets.json");
+    if (process.platform !== "win32") assert.equal(statSync(secretPath).mode & 0o777, 0o600);
+    assert.equal(store.getSecret(saved.id), secret);
+    assert.ok(!JSON.stringify(store.listSafe()).includes(secret));
+    assert.throws(() => store.save({ name: "bad-header", protocol: "openai-chat", base_url: "https://api.example.com/v1", headers: { "x-api-key": "header-secret-123456" }, models: [] }), /请求头/);
+    const withHeaders = store.save({ name: "headered", protocol: "openai-chat", base_url: "https://api.example.com/v1", headers: { "x-team": "research" }, models: [] });
+    store.save({ id: withHeaders.id, name: "headered", protocol: "openai-chat", base_url: "https://api.example.com/v1", models: [] });
+    assert.equal(store.getRecord(withHeaders.id)?.headers?.["x-team"], "research");
+    assert.equal(store.listSafe().find((item) => item.id === withHeaders.id)?.headers?.["x-team"], "research");
+    assert.equal(redact(`failed with ${secret}`), "failed with [REDACTED]");
 
-  const updated = store.save({
-    id: saved.id, name: "改名供应商", protocol: "openai-chat", base_url: "https://api.example.com/v1", models: [],
-  });
-  assert.equal(store.getSecret(saved.id), secret);
-  assert.equal(updated.name, "改名供应商");
-  assert.throws(() => store.save({ name: "bad", protocol: "openai-chat", base_url: "ftp://bad", models: [] }), /http:\/\/|https:\/\//);
-  store.delete(saved.id);
-  assert.equal(store.getRecord(saved.id), undefined);
-  assert.equal(store.getSecret(saved.id), undefined);
-  db.close();
+    const updated = store.save({
+      id: saved.id, name: "改名供应商", protocol: "openai-chat", base_url: "https://api.example.com/v1", models: [],
+    });
+    assert.equal(store.getSecret(saved.id), secret);
+    assert.equal(updated.name, "改名供应商");
+    assert.throws(() => store.save({ name: "bad", protocol: "openai-chat", base_url: "ftp://bad", models: [] }), /http:\/\/|https:\/\//);
+    store.delete(saved.id);
+    assert.equal(store.getRecord(saved.id), undefined);
+    assert.equal(store.getSecret(saved.id), undefined);
+  } finally {
+    db.close();
+  }
 });
 test("custom provider routing isolates engine homes and never writes user home", async () => {
   const root = await makeRepo("provider-routing");

@@ -1,13 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, rmSync } from "node:fs";
-import { resolve } from "node:path";
+import { basename, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { LocalDaemonHost } from "../src/daemon-host.js";
 import type { DaemonReadyInfo } from "../src/types.js";
 
 function projectRoot(): string {
-  return process.cwd().endsWith("/desktop") ? resolve(process.cwd(), "..") : process.cwd();
+  return basename(process.cwd()) === "desktop" ? resolve(process.cwd(), "..") : process.cwd();
 }
 
 function tempDir(name: string): string {

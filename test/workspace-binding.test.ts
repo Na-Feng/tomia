@@ -19,8 +19,9 @@ test("workspace validator rejects sensitive paths and directory browser detects 
   mkdirSync(sshDir, { recursive: true });
   mkdirSync(plainDir, { recursive: true });
 
+  const systemDir = process.platform === "win32" ? (process.env.SystemRoot ?? "C:\\Windows") : "/etc";
   assert.throws(() => validateWorkspaceDirectory("/", testHome), /禁止绑定/);
-  assert.throws(() => validateWorkspaceDirectory("/etc", testHome), /禁止绑定/);
+  assert.throws(() => validateWorkspaceDirectory(systemDir, testHome), /禁止绑定/);
   assert.throws(() => validateWorkspaceDirectory("~/.ssh", testHome), /禁止绑定/);
 
   const inspectedPlain = await inspectWorkspaceDirectory(plainDir, testHome);
