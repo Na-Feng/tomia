@@ -4,6 +4,10 @@
   "private": true,
   "type": "module",
   "license": "MIT",
+  "author": {
+    "name": "chenzhongzheng",
+    "email": "chenzhongzheng@zeehex.com"
+  },
   "description": "Desktop client for Tomia multi-agent coding workbench",
   "homepage": "https://github.com/Na-Feng/tomia#readme",
   "repository": {

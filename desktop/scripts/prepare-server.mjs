@@ -35,6 +35,15 @@ const stagePackage = {
 writeFileSync(resolve(stageDir, "package.json"), `${JSON.stringify(stagePackage, null, 2)}\n`);
 copyFileSync(resolve(rootDir, "package-lock.json"), resolve(stageDir, "package-lock.json"));
 
-const npmCommand = process.platform === "win32" ? "npm.cmd" : "npm";
-execFileSync(npmCommand, ["ci", "--omit=dev", "--ignore-scripts"], { cwd: stageDir, stdio: "inherit" });
+const npmCiArgs = ["ci", "--omit=dev", "--ignore-scripts"];
+const npmExecPath = process.env.npm_execpath;
+if (npmExecPath?.endsWith("npm-cli.js")) {
+  execFileSync(process.execPath, [npmExecPath, ...npmCiArgs], { cwd: stageDir, stdio: "inherit" });
+} else {
+  execFileSync(process.platform === "win32" ? "npm.cmd" : "npm", npmCiArgs, {
+    cwd: stageDir,
+    stdio: "inherit",
+    shell: process.platform === "win32",
+  });
+}
 console.log(`prepare-server: staged production server at ${stageDir}`);
