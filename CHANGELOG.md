@@ -23,9 +23,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Desktop Windows env PATH adds `%USERPROFILE%\.local\bin` and `%APPDATA%\npm`.
 - Desktop packaging uses `compression: maximum` and prunes sourcemaps, type declarations, `@types`, and platform-specific Claude SDK binaries from the staged server; `npm ci` skips optional dependencies.
 - Removed the bundled `@openai/codex` dependency; Codex CLI is now discovered from the system.
+- Refined `README.md` into a concise, product-focused overview.
 
 ### Fixed
 - Engine probing runs `.cmd`/`.bat` shims safely with a hidden Windows window and no shell injection.
+- Pending questions and approvals are now presented sequentially one at a time instead of stacking multiple interactive cards with conflicting shortcuts, and Pi's `ask_user` tool guides models to bundle multi-question prompts into one call.
 
 ## [0.0.2] - 2026-12-15
 
