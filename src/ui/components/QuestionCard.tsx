@@ -35,14 +35,14 @@ function initialAnswers(detail: NormalizedQuestionDetail): Record<string, Questi
   return answers;
 }
 
-export function QuestionCard({ item }: { item: ThreadItemRecord }) {
+export function QuestionCard({ item, queuedCount = 0, queuedAllQuestions = false }: { item: ThreadItemRecord; queuedCount?: number; queuedAllQuestions?: boolean }) {
   const approvalId = String(item.data.approval_id ?? "");
   const approvalState = String(item.data.state ?? "PENDING");
   const req = (typeof item.data.request === "object" && item.data.request !== null ? item.data.request : undefined) as Record<string, unknown> | undefined;
   const detail: NormalizedQuestionDetail = normalizeGenericQuestion(req?.detail ?? req ?? item.data);
 
   if (approvalState !== "PENDING") return <AnsweredCard item={item} approvalId={approvalId} approvalState={approvalState} detail={detail} />;
-  return <PendingCard approvalId={approvalId} detail={detail} />;
+  return <PendingCard approvalId={approvalId} detail={detail} queuedCount={queuedCount} queuedAllQuestions={queuedAllQuestions} />;
 }
 
 function statusPill(approvalState: string) {
@@ -98,7 +98,7 @@ function AnsweredCard({ item, approvalId, approvalState, detail }: { item: Threa
   );
 }
 
-function PendingCard({ approvalId, detail }: { approvalId: string; detail: NormalizedQuestionDetail }) {
+function PendingCard({ approvalId, detail, queuedCount = 0, queuedAllQuestions = false }: { approvalId: string; detail: NormalizedQuestionDetail; queuedCount?: number; queuedAllQuestions?: boolean }) {
   const [answers, setAnswers] = useState<Record<string, QuestionFieldAnswer>>(() => initialAnswers(detail));
   const [otherOpen, setOtherOpen] = useState<Record<string, boolean>>({});
   const [step, setStep] = useState(0);
@@ -111,6 +111,9 @@ function PendingCard({ approvalId, detail }: { approvalId: string; detail: Norma
   const field = detail.questions[step] ?? detail.questions[0];
   const allRequiredAnswered = detail.questions.every((q) => q.required === false || isFieldAnswered(q, answers[q.id]));
   const singleText = detail.questions.length === 1 && detail.questions[0]?.kind === "text";
+  const hasNext = multi && step < detail.questions.length - 1;
+  const showSubmit = !hasNext || allRequiredAnswered;
+  const primaryNext = hasNext && !allRequiredAnswered;
 
   function patchAnswer(id: string, patch: QuestionFieldAnswer) {
     setAnswers((prev) => ({ ...prev, [id]: { ...prev[id], ...patch } }));
@@ -214,7 +217,9 @@ function PendingCard({ approvalId, detail }: { approvalId: string; detail: Norma
           <span className="truncate font-medium text-[var(--text)]">{detail.title || "需要你的确认回答"}</span>
           {multi && <span className="font-mono text-2xs tabular-nums text-[var(--muted)]">{step + 1}/{detail.questions.length}</span>}
         </span>
-        <span className="rounded-full bg-[var(--panel)] px-2 py-1 text-xs font-medium text-[var(--warn)]">待回答</span>
+        <span className="shrink-0 rounded-full bg-[var(--panel)] px-2 py-1 text-xs font-medium text-[var(--warn)]">
+          {queuedCount > 0 ? `待回答 · 后续 ${queuedCount} ${queuedAllQuestions ? "题" : "项"}` : "待回答"}
+        </span>
       </div>
 
       <div className="p-4 space-y-3">
@@ -289,6 +294,7 @@ function PendingCard({ approvalId, detail }: { approvalId: string; detail: Norma
               revealed={Boolean(revealedSecrets[field.id])}
               singleText={singleText}
               onSubmit={submit}
+              onNext={hasNext ? () => setStep(step + 1) : undefined}
               onPatch={(patch) => patchAnswer(field.id, patch)}
               onToggleOther={(open) => {
                 setOtherOpen((prev) => ({ ...prev, [field.id]: open }));
@@ -302,23 +308,32 @@ function PendingCard({ approvalId, detail }: { approvalId: string; detail: Norma
           <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
             <div className="flex flex-wrap items-center gap-2">
               {multi && step > 0 && (
-                <button type="button" onClick={() => setStep(step - 1)} className="h-8 rounded-lg border border-[var(--border-strong)] bg-[var(--panel)] px-3 font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer">
+                <button type="button" disabled={submitting} onClick={() => setStep(step - 1)} className="h-8 rounded-lg border border-[var(--border-strong)] bg-[var(--panel)] px-3 font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer disabled:opacity-50">
                   上一题
                 </button>
               )}
-              {multi && step < detail.questions.length - 1 && (
-                <button type="button" onClick={() => setStep(step + 1)} className="h-8 rounded-lg border border-[var(--border-strong)] bg-[var(--panel)] px-3 font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer">
+              {hasNext && (
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => setStep(step + 1)}
+                  className={primaryNext
+                    ? "h-8 rounded-lg bg-[var(--brand)] px-3 font-medium text-[var(--on-solid)] transition-[transform,opacity,background-color] duration-120 hover:opacity-95 active:scale-[0.97] cursor-pointer disabled:opacity-50"
+                    : "h-8 rounded-lg border border-[var(--border-strong)] bg-[var(--panel)] px-3 font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer disabled:opacity-50"}
+                >
                   下一题
                 </button>
               )}
-              <button
-                type="button"
-                disabled={submitting || !allRequiredAnswered}
-                onClick={submit}
-                className="h-8 rounded-lg bg-[var(--brand)] px-3 font-medium text-[var(--on-solid)] transition-[transform,opacity,background-color] duration-120 hover:opacity-95 active:scale-[0.97] cursor-pointer disabled:opacity-50"
-              >
-                提交回答
-              </button>
+              {showSubmit && (
+                <button
+                  type="button"
+                  disabled={submitting || !allRequiredAnswered}
+                  onClick={submit}
+                  className="h-8 rounded-lg bg-[var(--brand)] px-3 font-medium text-[var(--on-solid)] transition-[transform,opacity,background-color] duration-120 hover:opacity-95 active:scale-[0.97] cursor-pointer disabled:opacity-50"
+                >
+                  提交回答
+                </button>
+              )}
               <button
                 type="button"
                 disabled={submitting}
@@ -328,7 +343,10 @@ function PendingCard({ approvalId, detail }: { approvalId: string; detail: Norma
                 跳过 / 取消
               </button>
             </div>
-            <span className="font-mono text-2xs text-[var(--muted)]">{field.options?.length || field.kind === "boolean" ? "1-9 速选 · " : ""}{singleText ? "Enter 提交" : `${MOD_KEY}Enter 提交`}</span>
+            <span className="font-mono text-2xs text-[var(--muted)]">
+              {field.options?.length || field.kind === "boolean" ? "1-9 速选 · " : ""}
+              {primaryNext ? "Enter 下一题" : hasNext ? `Enter 下一题 · ${MOD_KEY}Enter 提交` : singleText ? "Enter 提交" : `${MOD_KEY}Enter 提交`}
+            </span>
           </div>
         </>
       ) : (
@@ -369,6 +387,7 @@ function FieldInput({
   revealed,
   singleText,
   onSubmit,
+  onNext,
   onPatch,
   onToggleOther,
   onTogglePreview,
@@ -381,6 +400,7 @@ function FieldInput({
   revealed: boolean;
   singleText: boolean;
   onSubmit: () => void;
+  onNext?: () => void;
   onPatch: (patch: QuestionFieldAnswer) => void;
   onToggleOther: (open: boolean) => void;
   onTogglePreview: (key: string) => void;
@@ -388,6 +408,20 @@ function FieldInput({
 }) {
   const selected = answer?.selected ?? [];
   const inputClass = "h-8 w-full rounded-lg border border-[var(--border-strong)] bg-[var(--panel)] px-3 text-ui focus:outline-none";
+
+  const onInputEnter = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
+    if (e.metaKey || e.ctrlKey) {
+      e.preventDefault();
+      onSubmit();
+    } else if (onNext) {
+      e.preventDefault();
+      onNext();
+    } else if (singleText) {
+      e.preventDefault();
+      onSubmit();
+    }
+  };
 
   if (field.kind === "boolean") {
     const value = typeof answer?.value === "boolean" ? answer.value : undefined;
@@ -418,6 +452,7 @@ function FieldInput({
           const num = Number(raw);
           onPatch(raw.trim() && Number.isFinite(num) ? { text: raw, value: num } : { text: raw });
         }}
+        onKeyDown={onInputEnter}
         className={inputClass}
       />
     );
@@ -425,13 +460,6 @@ function FieldInput({
 
   if (field.kind === "text") {
     const textValue = answer?.text ?? "";
-    const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-      if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
-      if (singleText || e.metaKey || e.ctrlKey) {
-        e.preventDefault();
-        onSubmit();
-      }
-    };
     if (field.secret) {
       return (
         <div className="flex items-center gap-2">
@@ -439,7 +467,7 @@ function FieldInput({
             type={revealed ? "text" : "password"}
             value={textValue}
             onChange={(e) => onPatch({ text: e.target.value, value: e.target.value })}
-            onKeyDown={onKeyDown}
+            onKeyDown={onInputEnter}
             className={inputClass}
           />
           <Tooltip content={revealed ? "隐藏内容" : "显示内容"}>
@@ -460,7 +488,7 @@ function FieldInput({
         type="text"
         value={textValue}
         onChange={(e) => onPatch({ text: e.target.value, value: e.target.value })}
-        onKeyDown={onKeyDown}
+        onKeyDown={onInputEnter}
         className={inputClass}
       />
     );
@@ -540,6 +568,7 @@ function FieldInput({
               autoFocus
               value={answer?.otherText ?? ""}
               onChange={(e) => onPatch({ otherText: e.target.value })}
+              onKeyDown={onInputEnter}
               placeholder="输入自定义回答..."
               className="mt-2 h-8 w-full rounded-lg border border-[var(--border-strong)] bg-[var(--panel)] px-3 text-ui focus:outline-none"
             />

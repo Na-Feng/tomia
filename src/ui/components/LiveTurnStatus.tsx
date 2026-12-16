@@ -5,6 +5,7 @@ import { formatLiveElapsed } from "../formatUtils";
 import type { StreamStats } from "../store";
 import { useNowTick } from "../store";
 import { assistantWorkLabel, groupAssistantRuns } from "../assistantTimeline";
+import { resolvePendingApprovalQueue } from "../timelineUtils";
 
 function netElapsedMs(stats: StreamStats | undefined, now: number, fallbackCreatedAt: string | undefined): number {
   if (stats) {
@@ -22,16 +23,20 @@ export function LiveTurnStatus({ thread, items, liveDelta, stats, phase }: { thr
   const elapsed = formatLiveElapsed(netElapsedMs(stats, now, lastUser?.created_at));
 
   if (waiting) {
-    const pending = [...items].reverse().find((row) => row.kind === "approval" && row.data.state === "PENDING");
-    const approvalId = String(pending?.data.approval_id ?? "");
+    const pendingQueue = resolvePendingApprovalQueue(items);
+    const approvalId = pendingQueue.activeId ?? "";
+    const pendingCount = pendingQueue.pendingItems.length;
+    const waitingQuestion = pendingQueue.activeItem ? pendingQueue.activeItem.data.kind === "question" : thread.status === "WAITING_INPUT";
     return (
       <button
         type="button"
         onClick={() => document.getElementById(`approval-${approvalId}`)?.scrollIntoView({ behavior: "smooth", block: "center" })}
         className="flex min-h-10 w-full items-center gap-2 rounded-xl border border-[var(--warn)]/25 bg-[var(--warn-soft)]/65 px-3 py-2 text-ui text-[var(--warn)] surface-card transition-colors hover:bg-[var(--warn-soft)] cursor-pointer"
       >
-        <TomiaMascot name={thread.status === "WAITING_APPROVAL" ? "waiting" : "thinking-talk"} size={26} />
-        <span className="min-w-0 flex-1 truncate text-left">{thread.status === "WAITING_APPROVAL" ? "等待你的审批" : "等待你的回答"}</span>
+        <TomiaMascot name={waitingQuestion ? "thinking-talk" : "waiting"} size={26} />
+        <span className="min-w-0 flex-1 truncate text-left">
+          {waitingQuestion ? "等待你的回答" : "等待你的审批"}{pendingCount > 1 ? `（共 ${pendingCount} 项）` : ""}
+        </span>
         <span className="shrink-0 font-mono text-2xs tabular-nums">{elapsed}</span>
       </button>
     );

@@ -84,8 +84,10 @@ export function buildConversationTurns(items: ThreadItemRecord[]): ConversationS
     if (item.kind === "tool") current.toolCount++;
     if (item.kind === "approval" && item.data.state === "PENDING") {
       current.hasPendingApproval = true;
-      current.pendingApprovalId = String(item.data.approval_id ?? "");
-      current.pendingApprovalKind = item.data.kind as TurnSection["pendingApprovalKind"];
+      if (!current.pendingApprovalId) {
+        current.pendingApprovalId = String(item.data.approval_id ?? "");
+        current.pendingApprovalKind = item.data.kind as TurnSection["pendingApprovalKind"];
+      }
     }
     if (item.kind === "notice" && (item.data.kind === "error" || item.data.kind === "conflict")) current.hasError = true;
     if (item.kind === "assistant") {

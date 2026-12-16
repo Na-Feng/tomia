@@ -157,7 +157,7 @@ export class PiAdapter implements EngineAdapter {
     const settings = SettingsManager.inMemory({}, { projectTrusted: true });
     const isLeadInteractive = state.spec.role === "interactive" || state.spec.role === "fusion:lead";
     const loader = new DefaultResourceLoader({
-      cwd: state.spec.cwd, agentDir, settingsManager: settings, systemPrompt: isLeadInteractive ? `${state.spec.systemPrompt}\nWhen key requirements or technical choices are ambiguous, prefer calling the ask_user tool to confirm with the user.` : state.spec.systemPrompt,
+      cwd: state.spec.cwd, agentDir, settingsManager: settings, systemPrompt: isLeadInteractive ? `${state.spec.systemPrompt}\nWhen key requirements or technical choices are ambiguous, prefer calling the ask_user tool to confirm with the user; if you have multiple questions, pass all of them in one ask_user call via the questions array instead of calling ask_user multiple times in parallel.` : state.spec.systemPrompt,
       noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true,
     });
     await loader.reload();
@@ -275,7 +275,7 @@ export function buildPiAskUserTool(state: PiState): ReturnType<typeof defineTool
   });
   return defineTool({
     name: "ask_user", label: "Ask user",
-    description: "Ask the user structured clarifying questions (single choice, multi-select, or text input) and wait for their answer.",
+    description: "Ask the user structured clarifying questions (single choice, multi-select, or text input) and wait for their answer. When asking multiple questions, bundle all of them into the `questions` array of a single `ask_user` call instead of making parallel `ask_user` calls.",
     parameters: Type.Object({
       title: Type.Optional(Type.String()),
       questions: Type.Optional(Type.Array(Type.Object({

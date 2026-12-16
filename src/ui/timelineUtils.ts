@@ -63,6 +63,29 @@ export function isTraceProcessItem(item: ThreadItemRecord): boolean {
   return item.kind === "approval" && item.data.kind !== "question" && item.data.state !== "PENDING";
 }
 
+export interface PendingApprovalQueue {
+  pendingItems: ThreadItemRecord[];
+  activeItem?: ThreadItemRecord;
+  activeId?: string;
+  activeSeq?: number;
+  queuedSeqs: Set<number>;
+  queuedCount: number;
+  queuedAllQuestions: boolean;
+}
+
+export function resolvePendingApprovalQueue(items: ThreadItemRecord[]): PendingApprovalQueue {
+  const pendingItems = items.filter((item) => item.kind === "approval" && item.data.state === "PENDING");
+  const activeItem = pendingItems[0];
+  const queued = pendingItems.slice(1);
+  return {
+    pendingItems,
+    ...(activeItem ? { activeItem, activeId: String(activeItem.data.approval_id ?? ""), activeSeq: activeItem.seq } : {}),
+    queuedSeqs: new Set(queued.map((item) => item.seq)),
+    queuedCount: queued.length,
+    queuedAllQuestions: queued.length > 0 && queued.every((item) => item.data.kind === "question"),
+  };
+}
+
 export interface ExecutionTraceGroup {
   type: "trace";
   items: ThreadItemRecord[];

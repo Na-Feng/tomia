@@ -866,9 +866,11 @@ export class ThreadManager {
     active.pendingApprovals++;
     if (active.pendingApprovals === 1) active.pauseStartedAt = Date.now();
     try {
-      thread.status = event.type === "question.asked" ? "WAITING_INPUT" : "WAITING_APPROVAL";
-      thread.updated_at = new Date().toISOString();
-      this.saveThread(thread, "thread.waiting", { request_id: event.requestId });
+      if (active.pendingApprovals === 1) {
+        thread.status = event.type === "question.asked" ? "WAITING_INPUT" : "WAITING_APPROVAL";
+        thread.updated_at = new Date().toISOString();
+        this.saveThread(thread, "thread.waiting", { request_id: event.requestId });
+      }
       const decision = await this.options.approvals.request(thread.worker_id, {
         requestId: event.requestId, kind: event.type === "question.asked" ? "question" : "permission", detail: event.detail,
       });
@@ -883,10 +885,24 @@ export class ThreadManager {
       }
     }
     const latest = this.options.db.get<ThreadRecord>("thread", thread.id);
-    if (latest && active.turnKey === turnKey && active.pendingApprovals === 0 && (latest.status === "WAITING_APPROVAL" || latest.status === "WAITING_INPUT")) {
-      latest.status = "RUNNING";
-      latest.updated_at = new Date().toISOString();
-      this.saveThread(latest, "thread.resumed", { request_id: event.requestId });
+    if (latest && active.turnKey === turnKey && (latest.status === "WAITING_APPROVAL" || latest.status === "WAITING_INPUT")) {
+      if (active.pendingApprovals === 0) {
+        latest.status = "RUNNING";
+        latest.updated_at = new Date().toISOString();
+        this.saveThread(latest, "thread.resumed", { request_id: event.requestId });
+      } else {
+        const nextPending = this.options.approvals.pending()
+          .filter((record) => record.worker_id === thread.worker_id)
+          .sort((a, b) => a.created_at.localeCompare(b.created_at))[0];
+        if (nextPending) {
+          const nextStatus = nextPending.kind === "question" ? "WAITING_INPUT" : "WAITING_APPROVAL";
+          if (latest.status !== nextStatus) {
+            latest.status = nextStatus;
+            latest.updated_at = new Date().toISOString();
+            this.saveThread(latest, "thread.waiting", { request_id: nextPending.request.requestId });
+          }
+        }
+      }
     }
   }
 

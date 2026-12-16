@@ -5,7 +5,7 @@ import { buildConversationTurns, filterOutlineTurns, shouldShowOutline } from ".
 import { formatUserMessageText, parseUserMessageText } from "../src/ui/messageUtils.js";
 import type { ThreadItemRecord } from "../src/types.js";
 import { classifyTool, extractToolCompleteMeta, extractToolStartMeta, toRelativeWorkspacePath } from "../src/tool-meta.js";
-import { groupTimelineEntries, isExploreTool, isTodoTool, summarizeExploreGroup } from "../src/ui/timelineUtils.js";
+import { groupTimelineEntries, isExploreTool, isTodoTool, resolvePendingApprovalQueue, summarizeExploreGroup } from "../src/ui/timelineUtils.js";
 
 
 
@@ -232,4 +232,57 @@ test("collab outline indexes plan execution review and delivery anchors", () => 
     { level: 2, title: "终审验收（第 1 轮）", anchorId: "collab-item-5" },
   ]);
   assert.equal(shouldShowOutline(turns), true);
+});
+
+test("resolvePendingApprovalQueue surfaces only the earliest pending item and advances sequentially", () => {
+  const empty = resolvePendingApprovalQueue([
+    item(1, "user", { text: "提交代码" }),
+    item(2, "approval", { approval_id: "q-0", kind: "question", state: "APPROVED" }),
+  ]);
+  assert.equal(empty.activeId, undefined);
+  assert.equal(empty.queuedCount, 0);
+  assert.equal(empty.queuedSeqs.size, 0);
+
+  const parallelQuestions = [
+    item(1, "user", { text: "提交代码并打 tag" }),
+    item(2, "approval", { approval_id: "q-1", kind: "question", state: "PENDING" }),
+    item(3, "approval", { approval_id: "q-2", kind: "question", state: "PENDING" }),
+    item(4, "approval", { approval_id: "q-3", kind: "question", state: "PENDING" }),
+  ];
+  const firstQueue = resolvePendingApprovalQueue(parallelQuestions);
+  assert.equal(firstQueue.activeId, "q-1");
+  assert.equal(firstQueue.activeSeq, 2);
+  assert.equal(firstQueue.queuedCount, 2);
+  assert.equal(firstQueue.queuedAllQuestions, true);
+  assert.deepEqual([...firstQueue.queuedSeqs], [3, 4]);
+
+  const afterFirstAnswered = resolvePendingApprovalQueue([
+    parallelQuestions[0]!,
+    item(2, "approval", { approval_id: "q-1", kind: "question", state: "APPROVED" }),
+    parallelQuestions[2]!,
+    parallelQuestions[3]!,
+  ]);
+  assert.equal(afterFirstAnswered.activeId, "q-2");
+  assert.equal(afterFirstAnswered.activeSeq, 3);
+  assert.equal(afterFirstAnswered.queuedCount, 1);
+  assert.deepEqual([...afterFirstAnswered.queuedSeqs], [4]);
+
+  const mixed = resolvePendingApprovalQueue([
+    item(1, "approval", { approval_id: "q-1", kind: "question", state: "PENDING" }),
+    item(2, "approval", { approval_id: "p-1", kind: "permission", state: "PENDING" }),
+  ]);
+  assert.equal(mixed.activeId, "q-1");
+  assert.equal(mixed.queuedCount, 1);
+  assert.equal(mixed.queuedAllQuestions, false);
+});
+
+test("conversation outline keeps the first pending approval in a turn as the jump anchor", () => {
+  const { turns } = buildConversationTurns([
+    item(1, "user", { text: "提交并发布" }),
+    item(2, "approval", { approval_id: "q-first", state: "PENDING", kind: "question" }),
+    item(3, "approval", { approval_id: "p-second", state: "PENDING", kind: "permission" }),
+  ]);
+  assert.equal(turns[0]?.hasPendingApproval, true);
+  assert.equal(turns[0]?.pendingApprovalId, "q-first");
+  assert.equal(turns[0]?.pendingApprovalKind, "question");
 });

@@ -26,7 +26,7 @@ function approvalParts(item: ThreadItemRecord): { detail: Record<string, unknown
   return { detail, ...(command ? { command } : {}), ...(toolName ? { toolName } : {}), ...(question ? { question } : {}) };
 }
 
-export function ApprovalCard({ item, threadId, thread }: { item: ThreadItemRecord; threadId?: string; thread?: ThreadRecord }) {
+export function ApprovalCard({ item, threadId, thread, queuedCount = 0 }: { item: ThreadItemRecord; threadId?: string; thread?: ThreadRecord; queuedCount?: number }) {
   const id = String(item.data.approval_id ?? "");
   const kind = String(item.data.kind ?? "permission");
   const approvalState = String(item.data.state ?? "PENDING");
@@ -111,7 +111,7 @@ export function ApprovalCard({ item, threadId, thread }: { item: ThreadItemRecor
           <span className="truncate">请求执行操作确认</span>
         </span>
         <span className={`inline-flex h-6 shrink-0 items-center rounded-full px-2 text-xs font-medium ${approvalState === "APPROVED" ? "bg-[var(--ok-soft)] text-[var(--ok)]" : approvalState === "DENIED" ? "bg-[var(--err-soft)] text-[var(--err)]" : "text-[var(--warn)]"}`}>
-          {pending ? "待处理" : approvalState === "APPROVED" ? "已允许" : approvalState === "DENIED" ? "已拒绝" : "已超时"}
+          {pending ? (queuedCount > 0 ? `待处理 · 后续 ${queuedCount} 项` : "待处理") : approvalState === "APPROVED" ? "已允许" : approvalState === "DENIED" ? "已拒绝" : "已超时"}
         </span>
       </div>
 

@@ -5,7 +5,7 @@ import {
 } from "../icons";
 import { shallowEqual, store, useWorkbenchSelector } from "../store";
 import type { WorkerQueueMessage } from "../store";
-import { groupExecutionTraces } from "../timelineUtils";
+import { groupExecutionTraces, resolvePendingApprovalQueue } from "../timelineUtils";
 import { ExecutionTraceBox } from "./ToolTimeline";
 import { LiveTurnStatus } from "./LiveTurnStatus";
 import { MarkdownView } from "./MarkdownView";
@@ -106,7 +106,7 @@ function NoticeRow({ item }: { item: ThreadItemRecord }) {
   );
 }
 
-function PendingApprovalCard({ item, deciding, onDecide }: { item: ThreadItemRecord; deciding: boolean; onDecide: (approved: boolean) => void }) {
+function PendingApprovalCard({ item, deciding, queuedCount = 0, onDecide }: { item: ThreadItemRecord; deciding: boolean; queuedCount?: number; onDecide: (approved: boolean) => void }) {
   const approvalId = String(item.data.approval_id ?? "");
   const kind = String(item.data.kind ?? "permission");
   const request = typeof item.data.request === "object" && item.data.request !== null ? item.data.request as Record<string, unknown> : {};
@@ -117,7 +117,10 @@ function PendingApprovalCard({ item, deciding, onDecide }: { item: ThreadItemRec
       <div className="flex items-start gap-2">
         <IconShieldLock size={16} className="mt-1 shrink-0 text-[var(--warn)]" />
         <div className="min-w-0 flex-1">
-          <div className="font-medium text-[var(--text)]">{kind === "escalation" ? "任务升级需要你决策" : "权限审批"}</div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="font-medium text-[var(--text)]">{kind === "escalation" ? "任务升级需要你决策" : "权限审批"}</div>
+            {queuedCount > 0 && <span className="rounded-full bg-[var(--panel)] px-2 py-0.5 text-xs font-medium text-[var(--warn)]">后续 {queuedCount} 项</span>}
+          </div>
           <div className="mt-1 whitespace-pre-wrap break-all font-mono text-xs text-[var(--text-secondary)]">{detail}</div>
         </div>
       </div>
@@ -200,7 +203,9 @@ export function PipelineTaskView() {
     },
   }));
   const displayItems = [...items, ...missingApprovalItems];
-  const blocks = groupExecutionTraces(displayItems);
+  const pendingQueue = resolvePendingApprovalQueue(displayItems);
+  const visibleDisplayItems = displayItems.filter((item) => !pendingQueue.queuedSeqs.has(item.seq));
+  const blocks = groupExecutionTraces(visibleDisplayItems);
   const liveDelta = state.liveDeltaByThread[streamKey] ?? "";
   const liveThinking = state.liveThinkingByThread[streamKey];
   const livePhase = state.livePhaseByThread[streamKey];
@@ -285,10 +290,12 @@ export function PipelineTaskView() {
   function renderItem(item: ThreadItemRecord) {
     if (item.kind === "notice") return <NoticeRow item={item} />;
     if (item.kind === "approval") {
-      if (item.data.kind === "question") return <Suspense fallback={null}><QuestionCard item={item} /></Suspense>;
+      const queuedCount = item.seq === pendingQueue.activeSeq ? pendingQueue.queuedCount : 0;
+      const queuedAllQuestions = item.seq === pendingQueue.activeSeq ? pendingQueue.queuedAllQuestions : false;
+      if (item.data.kind === "question") return <Suspense fallback={null}><QuestionCard item={item} queuedCount={queuedCount} queuedAllQuestions={queuedAllQuestions} /></Suspense>;
       if (item.data.state === "PENDING") {
         const approvalId = String(item.data.approval_id ?? "");
-        return <PendingApprovalCard item={item} deciding={decidingId === approvalId} onDecide={(approved) => void decide(approvalId, approved)} />;
+        return <PendingApprovalCard item={item} deciding={decidingId === approvalId} queuedCount={queuedCount} onDecide={(approved) => void decide(approvalId, approved)} />;
       }
       return null;
     }

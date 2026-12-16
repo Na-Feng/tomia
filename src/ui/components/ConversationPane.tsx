@@ -17,6 +17,7 @@ import { formatSnippetMeta, parsePastedContentBlocks, stripPastedMarkersForPlain
 import { Dialog, Tooltip, hasOpenLayer } from "./Overlay";
 import { isTurnActive } from "./ComposerStatus";
 import { ExecutionTraceBox, groupExecutionTraces, type TurnTimelineBlock } from "./ToolTimeline";
+import { resolvePendingApprovalQueue, type PendingApprovalQueue } from "../timelineUtils";
 import { AssistantImageGallery, LiveAssistantTail, LiveExecutionTraceBox, LiveTodoDock, LiveTurnFooter, PlanExecuteBar, TurnChangesStrip } from "./TurnInsightsBar";
 import { NoticeRow } from "./ConversationNotices";
 import { AssistantReplyCardForItem } from "./AssistantReplyCard";
@@ -43,6 +44,7 @@ function FloatingScrollButton({
   pendingTurnSeq,
   pendingApprovalId,
   pendingApprovalKind,
+  pendingApprovalCount,
   onJump,
   onScrollToBottom,
 }: {
@@ -50,21 +52,23 @@ function FloatingScrollButton({
   pendingTurnSeq?: number;
   pendingApprovalId?: string;
   pendingApprovalKind?: "permission" | "question" | "escalation";
-  onJump: (anchorId: string, turnSeq: number) => void;
+  pendingApprovalCount?: number;
+  onJump: (anchorId: string, turnSeq?: number) => void;
   onScrollToBottom: () => void;
 }) {
   const liveRate = useWorkbenchSelector((s) => s.streamStatsByThread[thread.id]?.liveTokensPerSec ?? 0);
+  const countSuffix = pendingApprovalCount && pendingApprovalCount > 1 ? `（${pendingApprovalCount}）` : "";
   return (
     <button
       type="button"
       onClick={() => {
-        if (pendingApprovalId && pendingTurnSeq !== undefined) onJump(`approval-${pendingApprovalId}`, pendingTurnSeq);
+        if (pendingApprovalId) onJump(`approval-${pendingApprovalId}`, pendingTurnSeq);
         else onScrollToBottom();
       }}
       className={`absolute bottom-4 left-1/2 z-20 flex h-8 -translate-x-1/2 items-center gap-2 rounded-full border px-3 text-xs font-medium animate-pop-in surface-popover transition-colors cursor-pointer ${pendingApprovalId ? "border-[var(--warn)]/45 text-[var(--warn)] hover:bg-[var(--warn-soft)]" : "border-[var(--border-strong)] text-[var(--text-secondary)] hover:bg-[var(--hover)] hover:text-[var(--text)]"}`}
     >
       {pendingApprovalId ? <span className="relative flex items-center"><IconWarning size={14} /><span className="absolute -right-0.5 -top-0.5 h-1.5 w-1.5 rounded-full bg-[var(--warn)] animate-pulse" /></span> : <IconArrowDown size={14} />}
-      <span>{pendingApprovalId ? (pendingApprovalKind === "question" ? "待回答问题 · 点击定位" : "待确认操作 · 点击定位") : isTurnActive(thread) ? `正在输出${liveRate > 0 ? ` · ${liveRate.toFixed(1)} tok/s` : ""}` : "回到底部"}</span>
+      <span>{pendingApprovalId ? (pendingApprovalKind === "question" ? `待回答问题${countSuffix} · 点击定位` : `待确认操作${countSuffix} · 点击定位`) : isTurnActive(thread) ? `正在输出${liveRate > 0 ? ` · ${liveRate.toFixed(1)} tok/s` : ""}` : "回到底部"}</span>
     </button>
   );
 }
@@ -115,6 +119,7 @@ export function ConversationPane({
 
   const structure = useMemo(() => buildConversationTurns(items), [items]);
   const { leading, turns } = structure;
+  const pendingQueue = useMemo(() => resolvePendingApprovalQueue(items), [items]);
 
   if (thread && baselineSeq.current.thread !== thread.id) baselineSeq.current = { thread: thread.id };
   if (thread && state.loadedItems && baselineSeq.current.seq === undefined) {
@@ -143,8 +148,8 @@ export function ConversationPane({
     });
   }
 
-  function jumpTo(anchorId: string, turnSeq: number) {
-    if (latestRef.current.collapsedTurns.has(turnSeq)) {
+  function jumpTo(anchorId: string, turnSeq?: number) {
+    if (turnSeq !== undefined && latestRef.current.collapsedTurns.has(turnSeq)) {
       setCollapsedTurns((prev) => {
         const next = new Set(prev);
         next.delete(turnSeq);
@@ -372,8 +377,10 @@ export function ConversationPane({
   const retryText = String(retryUser?.data.text ?? "");
   const retryImages = (Array.isArray(retryUser?.data.images) ? retryUser.data.images : []) as ImageAttachment[];
   const activeTurn = turns.find((turn) => turn.seq === activeTurnSeq);
-  const pendingTurn = [...turns].reverse().find((turn) => turn.hasPendingApproval && turn.pendingApprovalId);
-  const pendingApprovalId = pendingTurn?.pendingApprovalId;
+  const pendingTurn = pendingQueue.activeSeq !== undefined ? turns.find((turn) => turn.bodyItems.some((row) => row.seq === pendingQueue.activeSeq)) : undefined;
+  const pendingApprovalId = pendingQueue.activeId;
+  const pendingApprovalKind = pendingQueue.activeItem?.data.kind as TurnSection["pendingApprovalKind"] | undefined;
+  const pendingApprovalCount = pendingQueue.pendingItems.length;
   const turnActive = isTurnActive(thread);
 
   function renderTranscriptItem(item: ThreadItemRecord, turn?: TurnSection) {
@@ -382,6 +389,7 @@ export function ConversationPane({
         item={item}
         threadId={thread?.id}
         thread={thread}
+        pendingQueue={pendingQueue}
         onPreviewImage={setLightbox}
         onOpenSandbox={openSandboxStable}
         fullText={turn ? turn.bodyItems.filter((row) => row.kind === "assistant").map((row) => String(row.data.text ?? "").trim()).filter(Boolean).join("\n\n") : undefined}
@@ -463,12 +471,12 @@ export function ConversationPane({
         className="flex-1 overflow-y-auto px-6 md:px-12 pt-8 pb-12"
       >
         <div ref={contentRef} className="mx-auto flex w-full min-w-0 max-w-3xl flex-col gap-8">
-          {groupExecutionTraces(leading).map((block, idx) => renderBlock(block, idx, false, false, undefined))}
+          {groupExecutionTraces(leading.filter((item) => !pendingQueue.queuedSeqs.has(item.seq))).map((block, idx) => renderBlock(block, idx, false, false, undefined))}
           {turns.map((turn, turnIndex) => {
             const collapsed = collapsedTurns.has(turn.seq);
             const fresh = turn.seq > baseline ? "animate-item-in" : "";
             const isLastTurn = turnIndex === turns.length - 1;
-            const blocks = groupExecutionTraces(turn.bodyItems);
+            const blocks = groupExecutionTraces(turn.bodyItems.filter((item) => !pendingQueue.queuedSeqs.has(item.seq)));
             return (
               <section key={turn.anchorId} id={turn.anchorId} data-turn-seq={turn.seq} className={`min-w-0 max-w-full scroll-mt-12 flex flex-col gap-5 not-first:mt-6 not-first:pt-6 not-first:border-t not-first:border-[var(--border)]/60 ${fresh}`}>
                 <TranscriptRow
@@ -557,7 +565,8 @@ export function ConversationPane({
           thread={thread}
           pendingTurnSeq={pendingTurn?.seq}
           pendingApprovalId={pendingApprovalId}
-          pendingApprovalKind={pendingTurn?.pendingApprovalKind}
+          pendingApprovalKind={pendingApprovalKind}
+          pendingApprovalCount={pendingApprovalCount}
           onJump={jumpTo}
           onScrollToBottom={scrollToBottom}
         />
@@ -650,6 +659,7 @@ function TranscriptRow({
   item,
   threadId,
   thread,
+  pendingQueue,
   onPreviewImage,
   onOpenSandbox,
   fullText,
@@ -660,6 +670,7 @@ function TranscriptRow({
   item: ThreadItemRecord;
   threadId?: string;
   thread?: ThreadRecord;
+  pendingQueue?: PendingApprovalQueue;
   onPreviewImage: (url: string) => void;
   onOpenSandbox?: OpenSandboxHandler;
   fullText?: string;
@@ -849,16 +860,18 @@ function TranscriptRow({
 
   if (item.kind === "approval") {
     const kind = String(item.data.kind ?? "permission");
+    const queuedCount = pendingQueue && item.seq === pendingQueue.activeSeq ? pendingQueue.queuedCount : 0;
+    const queuedAllQuestions = pendingQueue && item.seq === pendingQueue.activeSeq ? pendingQueue.queuedAllQuestions : false;
     if (kind === "question") {
       return (
         <Suspense fallback={null}>
-          <QuestionCard item={item} />
+          <QuestionCard item={item} queuedCount={queuedCount} queuedAllQuestions={queuedAllQuestions} />
         </Suspense>
       );
     }
     return (
       <Suspense fallback={null}>
-        <ApprovalCard item={item} threadId={threadId} thread={thread} />
+        <ApprovalCard item={item} threadId={threadId} thread={thread} queuedCount={queuedCount} />
       </Suspense>
     );
   }
