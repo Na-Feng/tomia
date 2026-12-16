@@ -988,8 +988,7 @@ class WorkbenchStore {
     };
   }
   async refreshThreads(): Promise<void> { return this.refreshThreadsList(); }
-
-
+  clearThreadPhase(threadId: string): void { if (this.state.livePhaseByThread[threadId]) this.set({ livePhaseByThread: { ...this.state.livePhaseByThread, [threadId]: undefined } }); }
 }
 
 export const store = new WorkbenchStore();

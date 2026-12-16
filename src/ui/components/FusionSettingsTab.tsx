@@ -89,7 +89,7 @@ export function FusionSettingsTab({ registerGuard }: { registerGuard?: (handle: 
     return () => registerGuard(null);
   }, [registerGuard]);
 
-  if (!draft) return <div className="text-ui text-[var(--muted)]">正在加载双擎配对配置…</div>;
+  if (!draft) return <div className="text-ui text-[var(--muted)]">正在加载 Tandem 配对配置…</div>;
 
   function patchSlot(slot: FusionSlot, profile: CollabRoleProfile) {
     setError(undefined);
@@ -119,10 +119,10 @@ export function FusionSettingsTab({ registerGuard }: { registerGuard?: (handle: 
 
   return (
     <div>
-      <SettingsPageHeader title="双擎配对" description="用两个模型完成日常开发：主控 Lead 规划审查，副手 Sidekick 持久上下文执行。" />
+      <SettingsPageHeader title="Tandem 配对" description="用两个模型完成日常开发：主控 Lead 规划审查，副手 Sidekick 持久上下文执行。" />
       <div className="space-y-5">
         <section className="rounded-xl border border-[var(--border)] bg-[var(--panel)] px-4 py-3 surface-card">
-          <div className="mb-2 text-xs font-medium text-[var(--muted)]">双擎协作总览</div>
+          <div className="mb-2 text-xs font-medium text-[var(--muted)]">Tandem 协作总览</div>
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"

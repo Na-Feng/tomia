@@ -157,7 +157,7 @@ export function UpdateBanner({ fallbackVersion }: { fallbackVersion?: string }) 
             width={22}
             height={22}
             alt=""
-            className={`shrink-0 ${view.phase === "downloading" ? "animate-mascot-breathe" : ""}`}
+            className="shrink-0"
           />
         )}
         {view.phase === "downloading" ? (
@@ -322,7 +322,7 @@ export function UpdateSettingsCard({ fallbackVersion, daemonBuildId }: { fallbac
               width={56}
               height={56}
               alt=""
-              className={`shrink-0 select-none ${view.phase === "available" || view.phase === "downloaded" ? "animate-mascot-float" : view.phase === "downloading" ? "animate-mascot-breathe" : ""}`}
+              className="shrink-0 select-none"
             />
             <div className="min-w-0 flex-1 space-y-1">
               <div className="flex flex-wrap items-center gap-2">

@@ -92,6 +92,7 @@ export function ConversationPane({
     thread: s.activeThreadId ? s.threads.find((t) => t.id === s.activeThreadId) : undefined,
     loadedItems: s.activeThreadId ? s.itemsByThread[s.activeThreadId] : undefined,
     collabRun: s.activeThreadId ? s.collabRunsByThread[s.activeThreadId] : undefined,
+    livePhase: s.activeThreadId ? s.livePhaseByThread[s.activeThreadId] : undefined,
   }), shallowEqual);
   const thread = state.thread;
   const items = state.loadedItems ?? [];
@@ -529,7 +530,7 @@ export function ConversationPane({
           {turns.length === 0 && <LiveAssistantTail threadId={thread.id} onOpenFile={openFilePreviewStable} onPreviewImage={setLightbox} onOpenSandbox={openSandboxStable} />}
 
           {turnActive && <LiveTodoDock items={turns.at(-1)?.bodyItems ?? items} />}
-          {turnActive && <LiveTurnFooter thread={thread} items={items} />}
+          {(turnActive || state.livePhase === "compacting") && <LiveTurnFooter thread={thread} items={items} />}
 
           <div ref={sentinelRef} className="h-px w-full shrink-0" aria-hidden="true" />
         </div>

@@ -340,6 +340,7 @@ export interface ThreadUsage {
 }
 
 import type { ImageGenerationToolHandlers } from "./image-service.js";
+export type { ImageOutputFormat } from "./image-gen.js";
 export type {
   ImageGenerateToolInput,
   ImageGenerateToolResult,

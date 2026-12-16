@@ -1,12 +1,16 @@
 import { readFileSync } from "node:fs";
 import { isIP } from "node:net";
-import { MAX_IMAGE_BYTES, type ArtifactStore } from "./artifacts.js";
+import { detectImageMime, MAX_IMAGE_BYTES, mimeExtension, type ArtifactStore } from "./artifacts.js";
 import type { Database } from "./db.js";
 import type { Logger } from "./log.js";
 import type { AssistantTurnMetrics, DiscoveredModel, ImageAttachment, ResolvedImageAttachment, ThreadRecord, Usage } from "./types.js";
 
-const IMAGE_MODEL_RE = /(?:^|[\/_-])(?:gpt-image|dall-e|imagen|flux|seedream|sdxl|stable-diffusion|midjourney|ideogram|recraft|kolors|cogview|wanx|jimeng|kling-image|nano-banana|gemini-[\w.-]*image|gpt-4o-image)(?:$|[\/_.-]|\d)/i;
-export const PURE_IMAGES_API_MODEL_RE = /(?:gpt-image|dall-e|imagen|flux|sdxl|stable-diffusion|seedream|kolors|cogview|wanx|jimeng|recraft|ideogram)/i;
+export const IMAGE_OUTPUT_FORMATS = ["png", "jpeg", "webp", "gif"] as const;
+export type ImageOutputFormat = (typeof IMAGE_OUTPUT_FORMATS)[number];
+
+const IMAGE_MODEL_RE = /(?:^|[\/_-])(?:gpt-image|chatgpt-image|dall-e|imagen|flux|seedream|sdxl|stable-diffusion|midjourney|ideogram|recraft|kolors|cogview|wanx|jimeng|kling-image|nano-banana|gemini-[\w.-]*image|gpt-4o-image)(?:$|[\/_.-]|\d)/i;
+export const PURE_IMAGES_API_MODEL_RE = /(?:gpt-image|chatgpt-image|dall-e|imagen|flux|sdxl|stable-diffusion|seedream|kolors|cogview|wanx|jimeng|recraft|ideogram)/i;
+export const GPT_IMAGE_MODEL_RE = /(?:^|[\/_-])(?:gpt-image|chatgpt-image)(?:$|[\/_.-]|\d)/i;
 export const CHAT_IMAGE_MODEL_RE = /(?:gemini-[\w.-]*image|gpt-4o-image|nano-banana)/i;
 const imageEndpointPreference = new Map<string, "images" | "chat">();
 const DATA_IMAGE_MD_RE = /!\[([^\]]*)\]\((data:image\/(?:png|jpeg|jpg|webp|gif);base64,([A-Za-z0-9+/=\s]+))\)/gi;
@@ -35,7 +39,7 @@ export function storeBase64Image(
   const bytes = Buffer.from(cleaned, "base64");
   if (bytes.length === 0 || bytes.length > MAX_IMAGE_BYTES) return undefined;
   try {
-    return artifacts.putImage(bytes, producer, name);
+    return artifacts.putImage(bytes, producer, resolveImageFilename(name, bytes));
   } catch {
     return undefined;
   }
@@ -171,6 +175,9 @@ export interface GenerateMagpieImageOptions {
   inputImages?: ResolvedImageAttachment[];
   size?: string;
   aspectRatio?: string;
+  outputFormat?: ImageOutputFormat;
+  frameCount?: number;
+  frameDurationMs?: number;
   nativeEndpoints?: string[];
   artifacts: ArtifactStore;
   producer?: string;
@@ -241,7 +248,9 @@ export async function generateMagpieImage(options: GenerateMagpieImageOptions): 
   const signal = options.signal ? AbortSignal.any([options.signal, timeoutSignal]) : timeoutSignal;
 
   const cacheKey = `${baseUrl}::${options.model}::${options.inputImages?.length ? "edit" : "gen"}`;
-  const tryOrder = resolveImageEndpointOrder({ baseUrl, model: options.model, ...(options.nativeEndpoints ? { nativeEndpoints: options.nativeEndpoints } : {}), hasInputImages: Boolean(options.inputImages?.length) });
+  const tryOrder: Array<"images" | "chat"> = options.outputFormat === "gif"
+    ? ["images"]
+    : resolveImageEndpointOrder({ baseUrl, model: options.model, ...(options.nativeEndpoints ? { nativeEndpoints: options.nativeEndpoints } : {}), hasInputImages: Boolean(options.inputImages?.length) });
   let lastError: Error | undefined;
   for (const mode of tryOrder) {
     try {
@@ -309,6 +318,7 @@ async function callImagesEndpoint(
   signal: AbortSignal,
 ): Promise<GenerateMagpieImageResult> {
   const label = options.sourceLabel ?? "Magpie";
+  const isGptImage = GPT_IMAGE_MODEL_RE.test(options.model);
   const resolvedSize = resolveImageSize(options.size, options.aspectRatio);
   let res: Response;
   if (options.inputImages?.length) {
@@ -316,8 +326,13 @@ async function callImagesEndpoint(
     form.append("model", options.model);
     form.append("prompt", options.prompt);
     form.append("n", "1");
-    form.append("response_format", "b64_json");
+    if (!isGptImage) form.append("response_format", "b64_json");
     if (resolvedSize) form.append("size", resolvedSize);
+    if (options.outputFormat) form.append("output_format", options.outputFormat);
+    if (options.outputFormat === "gif") {
+      if (options.frameCount !== undefined) form.append("frame_count", String(options.frameCount));
+      if (options.frameDurationMs !== undefined) form.append("frame_duration_ms", String(options.frameDurationMs));
+    }
     for (let idx = 0; idx < options.inputImages.length; idx++) {
       const img = options.inputImages[idx]!;
       const bytes = readFileSync(img.local_path);
@@ -335,8 +350,11 @@ async function callImagesEndpoint(
       model: options.model,
       prompt: options.prompt,
       n: 1,
-      response_format: "b64_json",
+      ...(!isGptImage ? { response_format: "b64_json" } : {}),
       ...(resolvedSize ? { size: resolvedSize } : {}),
+      ...(options.outputFormat ? { output_format: options.outputFormat } : {}),
+      ...(options.outputFormat === "gif" && options.frameCount !== undefined ? { frame_count: options.frameCount } : {}),
+      ...(options.outputFormat === "gif" && options.frameDurationMs !== undefined ? { frame_duration_ms: options.frameDurationMs } : {}),
     };
     res = await fetch(buildImageApiUrl(baseUrl, "/images/generations"), {
       method: "POST",
@@ -347,7 +365,7 @@ async function callImagesEndpoint(
   }
   if (!res.ok) {
     const body = await res.text().catch(() => "");
-    if ([400, 404, 405, 415, 422, 501].includes(res.status)) {
+    if (options.outputFormat !== "gif" && [400, 404, 405, 415, 422, 501].includes(res.status)) {
       throw new EndpointFallbackError(`images API HTTP ${res.status}: ${body.slice(0, 300)}`);
     }
     throw new Error(`${label} 生图请求失败 (HTTP ${res.status}): ${body.slice(0, 300)}`);
@@ -432,7 +450,7 @@ async function parseChatImageResponse(
     const bytes = await fetchSafeImageUrl(url, baseUrl, signal);
     if (!bytes) continue;
     try {
-      const att = artifacts.putImage(bytes, producer, safeName(alt));
+      const att = artifacts.putImage(bytes, producer, resolveImageFilename(safeName(alt), bytes));
       pushImage(att);
       text = text.replace(match[0], "");
     } catch { /* unsupported image format */ }
@@ -474,7 +492,7 @@ async function ingestImageEntry(
   const bytes = await fetchSafeImageUrl(nestedUrl, baseUrl, signal);
   if (!bytes) return undefined;
   try {
-    return artifacts.putImage(bytes, producer, name);
+    return artifacts.putImage(bytes, producer, resolveImageFilename(name, bytes));
   } catch {
     return undefined;
   }
@@ -536,4 +554,13 @@ async function fetchSafeImageUrl(rawUrl: string, baseUrl: string, signal: AbortS
 function safeName(alt: string): string {
   const clean = alt.trim().replace(/[^A-Za-z0-9._\u4e00-\u9fff-]/g, "-").slice(0, 60);
   return clean ? `${clean}.png` : "generated.png";
+}
+
+function resolveImageFilename(name: string | undefined, bytes: Buffer): string | undefined {
+  if (!name) return undefined;
+  const mime = detectImageMime(bytes);
+  if (!mime) return name;
+  const ext = mimeExtension(mime);
+  const stripped = name.replace(/\.(?:png|jpe?g|webp|gif)$/i, "");
+  return `${stripped || "generated"}.${ext}`;
 }

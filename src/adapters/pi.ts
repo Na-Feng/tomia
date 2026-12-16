@@ -236,7 +236,7 @@ export class PiAdapter implements EngineAdapter {
       const imageTools = state.spec.imageTools;
       tools.push(defineTool({
         name: "generate_image", label: "Generate image",
-        description: "Generate a new image or edit/restyle existing images using configured image models (custom providers or Magpie). Use whenever the user asks to draw, design, create, or edit an image (poster, illustration, avatar, icon, wallpaper, photo edit, background change). For editing an attached or previously generated image, set mode='edit' and/or pass input_images (artifact:// URIs, workspace image paths, or 'latest').",
+        description: "Generate a new image or edit/restyle existing images using configured image models (custom providers or Magpie). Use whenever the user asks to draw, design, create, animate a GIF, or edit an image (poster, illustration, avatar, icon, wallpaper, animated GIF, photo edit, background change). For editing an attached or previously generated image, set mode='edit' and/or pass input_images (artifact:// URIs, workspace image paths, or 'latest'). Use output_format ('png', 'jpeg', 'webp', 'gif') to request a specific format; GIF output supports frame_count (2-16) and frame_duration_ms (20-2000) on compatible models.",
         parameters: Type.Object({
           prompt: Type.String(),
           model: Type.Optional(Type.String()),
@@ -245,6 +245,9 @@ export class PiAdapter implements EngineAdapter {
           aspect_ratio: Type.Optional(Type.String()),
           mode: Type.Optional(Type.Union([Type.Literal("generate"), Type.Literal("edit")])),
           input_images: Type.Optional(Type.Array(Type.String())),
+          output_format: Type.Optional(Type.Union([Type.Literal("png"), Type.Literal("jpeg"), Type.Literal("webp"), Type.Literal("gif")])),
+          frame_count: Type.Optional(Type.Integer({ minimum: 2, maximum: 16 })),
+          frame_duration_ms: Type.Optional(Type.Integer({ minimum: 20, maximum: 2000 })),
           save_path: Type.Optional(Type.String()),
         }),
         async execute(_id, params, signal) {

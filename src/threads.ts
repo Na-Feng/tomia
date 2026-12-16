@@ -10,7 +10,7 @@ import { resolveMagpieBaseUrl, resolveMagpieConfigDir } from "./discovery.js";
 import { executeDirectImageTurn, isKnownImageModelId, isMagpieImageModel, storeBase64Image } from "./image-gen.js";
 import { isCustomImageModel } from "./image-service.js";
 import { extractToolCompleteMeta, extractToolStartMeta } from "./tool-meta.js";
-import { buildInteractiveSessionSpec, buildTurnMetrics, closeRemainingTools as closeToolsUtil, flushAssistantSegment as flushAssistantUtil, flushThinkingSegment as flushThinkingUtil, formatConfigureNotice, analyzeConfigureSession, applyConfigureTarget, applyThreadUsageReport, configureCoreSame, resolveConfigureTarget, upsertConfigureNotice, usageAfterConfigureReset, loadPersistedThreadQueue, materializeFinalAssistantText, netTimestamp, normalizeCollabOverrides, normalizeThreadRecord, persistThreadQueue, previewJson, queueSummaries, removeOpenToolKey, resetActiveTurnState, emitContextGovernanceHints, resolveConfigureHotHandoff, tryHotUpdateActiveSession, prependModeReminder} from "./thread-utils.js";
+import { buildInteractiveSessionSpec, buildTurnMetrics, closeRemainingTools as closeToolsUtil, flushAssistantSegment as flushAssistantUtil, flushThinkingSegment as flushThinkingUtil, formatConfigureNotice, analyzeConfigureSession, applyConfigureTarget, applyThreadUsageReport, configureCoreSame, resolveConfigureTarget, upsertConfigureNotice, usageAfterConfigureReset, loadPersistedThreadQueue, materializeFinalAssistantText, netTimestamp, normalizeCollabOverrides, normalizeThreadRecord, persistThreadQueue, previewJson, queueSummaries, removeOpenToolKey, resetActiveTurnState, emitContextGovernanceHints, tryHotUpdateActiveSession, prependModeReminder } from "./thread-utils.js";
 import { normalizeFusionOverrides, sidekickProfileSignature } from "./fusion-config.js";
 import { ensureFusionUsage } from "./fusion.js";
 import { formatAttachmentsForPrompt } from "./attachments.js";
@@ -28,6 +28,7 @@ import type {
 
 export class ThreadManager {
   private readonly active = new Map<string, ActiveThread>();
+  private readonly closing = new Map<string, Promise<void>>();
   private readonly consumers = new Set<Promise<void>>();
   private readonly imageAborts = new Map<string, AbortController>();
   private readonly imageQueues = new Map<string, PendingMessage[]>();
@@ -151,7 +152,7 @@ export class ThreadManager {
     const interactionMode: ThreadInteractionMode = input.interaction_mode === "plan" || input.interaction_mode === "collab" || input.interaction_mode === "fusion" ? input.interaction_mode : "code";
     const requestedMode: WorkspaceMode = input.workspace_mode ?? "project";
     if (requestedMode === "none" && (interactionMode === "collab" || interactionMode === "fusion")) {
-      throw new Error("自由对话未绑定工作目录，不支持双擎或协作模式");
+      throw new Error("自由对话未绑定工作目录，不支持 Tandem 或协作模式");
     }
     const fusionOverrides = normalizeFusionOverrides(input.fusion_overrides);
     const fusionLead = interactionMode === "fusion" && this.options.resolveFusionConfig
@@ -252,7 +253,7 @@ export class ThreadManager {
     const target = resolveConfigureTarget(thread, input, nextMode, nextFusionConfig);
     assertEngineProviderSource(target.engine, target.provider_source);
     if (thread.workspace_mode === "none" && (target.interaction_mode === "collab" || target.interaction_mode === "fusion")) {
-      throw new Error("自由对话未绑定工作目录，不支持切换为双擎或协作模式");
+      throw new Error("自由对话未绑定工作目录，不支持切换为 Tandem 或协作模式");
     }
     if (target.interaction_mode === "collab" && thread.workspace_mode === "worktree") {
       throw new Error("Worktree 会话不支持切换为协作模式，请新建本地目录会话");
@@ -283,15 +284,7 @@ export class ThreadManager {
     if (sidekickChanged) await this.options.onFusionResetSidekick?.(id, true);
     const magpieModels = this.options.getDiscovery?.()?.magpie.models ?? [];
     const plan = analyzeConfigureSession(thread, target, magpieModels, this.options.providers);
-    const { nextDiscovered, nextIsImage, prevIsImage, crossSession, preserveImageRef, prevContextTokens } = plan;
-    const hotPlan = await resolveConfigureHotHandoff({
-      threadId: id, thread, items: this.options.db.listThreadItems(id), nextIsImage, prevIsImage,
-      crossReset: crossSession && !preserveImageRef, compactReset: plan.crossUpstreamCompact,
-      requestHot: () => this.generateHotHandoffSummary(id), onPhase: () => this.options.onPhase?.({ thread_id: id, phase: "compacting" }),
-    });
-    const { compactReset, handoffNote } = hotPlan;
-    if (hotPlan.artifactUri) thread.handoff_artifact_uri = hotPlan.artifactUri;
-    const sessionReset = (crossSession && !preserveImageRef) || compactReset;
+    const { nextDiscovered, nextIsImage, prevIsImage, crossSession, prevContextTokens, sessionReset } = plan;
     const remainingActive = this.active.get(id);
     const prevMode = thread.interaction_mode ?? "code";
     const hotUpdated = await tryHotUpdateActiveSession({
@@ -299,21 +292,17 @@ export class ThreadManager {
       sameUpstream: plan.prevUpstream === plan.nextUpstream, prevMode, nextMode,
       patch: { ...(target.model !== undefined ? { model: target.model } : {}), ...(target.effort !== undefined ? { effort: target.effort } : {}), access: nextMode === "plan" ? "read_only" : "write" },
     });
-    if (!hotUpdated && remainingActive && !nextIsImage) {
-      await remainingActive.adapter.close(remainingActive.handle);
-      this.active.delete(id);
-    }
+    if (!hotUpdated && remainingActive && !nextIsImage) this.closeActiveInBackground(id, remainingActive);
     if (sessionReset) {
       thread.engine_session_ref = undefined;
-      thread.needs_context_handoff = compactReset || this.options.db.listThreadItems(id).some((row) => row.kind === "user" || row.kind === "assistant");
+      thread.needs_context_handoff = plan.crossUpstreamCompact || this.options.db.listThreadItems(id).some((row) => row.kind === "user" || row.kind === "assistant");
     }
     applyConfigureTarget(this.options.db, thread, target, { overridesProvided, ...(nextOverrides ? { nextOverrides } : {}), fusionOverridesProvided, ...(nextFusionOverrides ? { nextFusionOverrides } : {}) });
     if (thread.usage) thread.usage = usageAfterConfigureReset(thread.usage, sessionReset, nextDiscovered?.context_window);
     thread.updated_at = new Date().toISOString();
 
     let message = formatConfigureNotice(thread);
-    if (plan.crossUpstreamCompact && compactReset) message += `。跨上游切换大上下文（约 ${Math.round(prevContextTokens / 1000)}K），已由原模型生成交接摘要，避免新上游全量冷预填充`;
-    else if (handoffNote) message += `。${handoffNote}`;
+    if (plan.crossUpstreamCompact) message += `。跨上游切换大上下文（约 ${Math.round(prevContextTokens / 1000)}K），已重置会话，下轮将自动注入结构化交接上下文`;
     const notice = upsertConfigureNotice(this.options.db, id, message);
     this.saveThread(thread, "thread.item", { thread_id: id, item: notice });
     this.options.log.info("thread.configured", { thread_id: id, engine: thread.engine, provider_source: target.provider_source, model: thread.model, effort: thread.effort, cross_session: crossSession });
@@ -327,6 +316,7 @@ export class ThreadManager {
       await active.adapter.close(active.handle);
       this.active.delete(id);
     }
+    await this.closing.get(id);
     await this.options.onFusionResetSidekick?.(id, false);
     this.options.onAssistantThreadArchived?.(id);
     this.imageAborts.get(id)?.abort();
@@ -450,11 +440,25 @@ export class ThreadManager {
   }
 
   async nativeCompact(id: string, focus?: string): Promise<{ thread: ThreadRecord; summary?: string }> {
+    await this.closing.get(id);
     return nativeCompactOp(this.host(), id, focus);
   }
 
   async generateHotHandoffSummary(id: string, options: { focus?: string; explicit?: boolean } = {}): Promise<{ summary: string; artifactUri: string; source: string } | undefined> {
+    await this.closing.get(id);
     return generateHotHandoffSummaryOp(this.host(), id, options);
+  }
+
+  private closeActiveInBackground(threadId: string, active: ActiveThread): void {
+    if (this.active.get(threadId) === active) this.active.delete(threadId);
+    const prev = this.closing.get(threadId);
+    const task = (async () => {
+      if (prev) await prev;
+      try { await active.adapter.close(active.handle); }
+      catch (error) { this.options.log.warn("thread.close_failed", { thread_id: threadId, engine: active.adapter.engine, error: errorMessage(error) }); }
+    })().finally(() => { if (this.closing.get(threadId) === task) this.closing.delete(threadId); this.consumers.delete(task); });
+    this.closing.set(threadId, task);
+    this.consumers.add(task);
   }
 
   private host(): ThreadHostOps {
@@ -556,6 +560,7 @@ export class ThreadManager {
       throw new Error("当前生图模型不支持原生直连，请切换为文本对话模型（由对话 Agent 自动调用生图工具）或切换至 Magpie / 自定义供应商渠道");
     }
     this.options.onPhase?.({ thread_id: thread.id, phase: "starting" });
+    await this.closing.get(thread.id);
     const adapter = this.adapter(thread.engine);
     let active = this.active.get(thread.id);
     let promptText = payload.text || "请查看附带的图片并协助处理。";

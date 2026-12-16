@@ -107,7 +107,7 @@ export function detectImageMime(bytes: Buffer): ImageMimeType | undefined {
   return undefined;
 }
 
-function mimeExtension(mime: ImageMimeType): string {
+export function mimeExtension(mime: ImageMimeType): string {
   if (mime === "image/png") return "png";
   if (mime === "image/jpeg") return "jpg";
   if (mime === "image/webp") return "webp";

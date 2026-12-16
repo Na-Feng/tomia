@@ -86,7 +86,7 @@ export function FusionPairButton({ thread, disabled, onError }: { thread: Thread
   const SidekickIcon = sidekickSlug ? iconForBrand(sidekickSlug) : IconFusion;
   const tooltip = effective
     ? `主控 Lead：${leadDisplay?.modelLabel} (${effective.lead.engine}) · 副手 Sidekick：${sidekickDisplay?.modelLabel} (${effective.sidekick.engine})`
-    : "配置双擎主控与副手模型";
+    : "配置 Tandem 主控与副手模型";
 
   const slots: Array<{ id: FusionSlot; label: string; desc: string; placeholder: string }> = [
     { id: "lead", label: "主控 Lead", desc: "负责规划、判断、Diff 审查与用户对话", placeholder: "例：先做关键代码摸底，再派副手实现并验证" },
@@ -95,12 +95,12 @@ export function FusionPairButton({ thread, disabled, onError }: { thread: Thread
 
   return (
     <>
-      <Tooltip content={disabled ? "回合进行中无法修改双擎配对" : tooltip}>
+      <Tooltip content={disabled ? "回合进行中无法修改 Tandem 配对" : tooltip}>
         <button
           ref={anchorRef}
           type="button"
           aria-disabled={disabled}
-          aria-label="配置双擎主控与副手模型"
+          aria-label="配置 Tandem 主控与副手模型"
           onClick={() => { if (!disabled) setOpen((v) => !v); }}
           className="flex h-8 max-w-[260px] items-center gap-2 rounded-lg px-2 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] aria-disabled:opacity-45 aria-disabled:cursor-not-allowed cursor-pointer"
         >
@@ -109,7 +109,7 @@ export function FusionPairButton({ thread, disabled, onError }: { thread: Thread
           <span className="text-xs text-[var(--muted)]">+</span>
           {SidekickIcon && <SidekickIcon size={14} className="shrink-0 text-[var(--muted)]" />}
           <span className="max-w-24 truncate text-[var(--muted)]">{sidekickDisplay?.modelLabel ?? "副手"}</span>
-          {hasOverrides && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--accent)]" title="已为当前会话自定义双擎配对" />}
+          {hasOverrides && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--accent)]" title="已为当前会话自定义 Tandem 配对" />}
           <IconChevronDown size={12} className="shrink-0 text-[var(--muted)]" />
         </button>
       </Tooltip>
@@ -117,7 +117,7 @@ export function FusionPairButton({ thread, disabled, onError }: { thread: Thread
       <Popover open={open} onClose={() => { setOpen(false); setActiveSlot(null); }} anchorRef={anchorRef} side="top" align="end" className="w-[460px] max-w-[calc(100vw-32px)] overflow-y-auto p-3">
         <div className="mb-2 flex items-center justify-between gap-2">
           <div>
-            <div className="text-ui font-semibold text-[var(--text)]">双擎配对（Lead + Sidekick）</div>
+            <div className="text-ui font-semibold text-[var(--text)]">Tandem 配对（Lead + Sidekick）</div>
             <div className="text-xs text-[var(--muted)]">修改仅作用于当前会话；两模型各自保持持久上下文缓存</div>
           </div>
           <div className="flex items-center gap-1">
@@ -133,7 +133,7 @@ export function FusionPairButton({ thread, disabled, onError }: { thread: Thread
         </div>
 
         {!effective ? (
-          <div className="py-4 text-center text-xs text-[var(--muted)]">正在加载双擎配置…</div>
+          <div className="py-4 text-center text-xs text-[var(--muted)]">正在加载 Tandem 配置…</div>
         ) : (
           <div className="space-y-2">
             {slots.map((slot) => {

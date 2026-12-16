@@ -158,15 +158,18 @@ export class McpGateway {
       return text(JSON.stringify(catalog, null, 2));
     });
     server.registerTool("generate_image", {
-      description: "Generate a new image or edit/restyle existing images using Tomia's configured image models (custom providers or Magpie). Invoke whenever the user asks to create, draw, design, illustrate, or edit an image (poster, avatar, icon, wallpaper, illustration, product shot, background swap, style transfer). For image editing, pass mode='edit' and/or input_images (artifact://image/... URIs, workspace-relative image paths, or 'latest' to edit the user's attached/most recent image). Generated images are automatically stored and rendered in chat.",
+      description: "Generate a new image or edit/restyle existing images using Tomia's configured image models (custom providers or Magpie). Invoke whenever the user asks to create, draw, design, illustrate, animate a GIF, or edit an image (poster, avatar, icon, wallpaper, illustration, product shot, animated GIF, background swap, style transfer). For image editing, pass mode='edit' and/or input_images (artifact://image/... URIs, workspace-relative image paths, or 'latest' to edit the user's attached/most recent image). Use output_format ('png', 'jpeg', 'webp', or 'gif') to request a specific format; animated GIF output supports optional frame_count (2-16) and frame_duration_ms (20-2000) on compatible models such as GPT Image. Generated images are automatically stored and rendered in chat.",
       inputSchema: z.object({
         prompt: z.string().min(1).describe("Detailed image generation or editing prompt"),
         model: z.string().optional().describe("Optional image model ID; omit to use the default configured image model"),
         provider_id: z.string().optional().describe("Optional provider ID from list_image_models (e.g. 'magpie' or custom provider id)"),
-        size: z.string().optional().describe("Optional pixel size such as '1024x1024', '1536x1024', '1024x1536'"),
+        size: z.string().optional().describe("Optional pixel size such as '1024x1024', '1536x1024', '1024x1536', or 'auto'"),
         aspect_ratio: z.string().optional().describe("Optional aspect ratio such as '1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3'"),
         mode: z.enum(["generate", "edit"]).optional().describe("Set 'edit' when modifying/restyling an existing image"),
         input_images: z.array(z.string()).max(4).optional().describe("Reference images for editing: artifact://image/... URIs, workspace image paths, or 'latest'"),
+        output_format: z.enum(["png", "jpeg", "webp", "gif"]).optional().describe("Optional output image format ('png', 'jpeg', 'webp', or 'gif' for animated GIF on supported models)"),
+        frame_count: z.number().int().min(2).max(16).optional().describe("Number of animation frames (2-16, default 9); only valid when output_format='gif'"),
+        frame_duration_ms: z.number().int().min(20).max(2000).optional().describe("Delay per GIF frame in milliseconds (20-2000, default 200); only valid when output_format='gif'"),
         save_path: z.string().optional().describe("Optional workspace-relative path to also save the generated image file (write mode only)"),
       }),
     }, async (args) => {

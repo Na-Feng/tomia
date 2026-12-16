@@ -53,8 +53,12 @@ export async function listSkills(threadId?: string, force?: boolean): Promise<im
 }
 
 export async function compactThread(threadId: string, focus?: string): Promise<void> {
-  await rpc("thread.compact", { thread_id: threadId, ...(focus ? { focus } : {}) });
-  await store.selectThread(threadId);
+  try {
+    await rpc("thread.compact", { thread_id: threadId, ...(focus ? { focus } : {}) });
+    await store.selectThread(threadId);
+  } finally {
+    store.clearThreadPhase(threadId);
+  }
 }
 
 export async function handoffThread(input: { thread_id: string; focus?: string; title?: string }): Promise<ThreadRecord> {

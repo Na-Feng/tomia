@@ -182,7 +182,7 @@ export function App() {
           className="w-full max-w-sm rounded-xl border border-[var(--border-strong)] p-6 space-y-4 surface-popover"
         >
           <div className="flex items-center gap-3">
-            <img src={illustration(authError ? "scene-warning" : "state-wave")} width={52} height={52} alt="" className="animate-mascot-float" />
+            <img src={illustration(authError ? "scene-warning" : "state-wave")} width={52} height={52} alt="" className={authError ? "animate-mascot-float" : undefined} />
             <div>
               <h1 className="text-base font-semibold">连接 Tomia 工作台</h1>
               <p className="text-xs text-[var(--muted)]">本机回环安全会话</p>

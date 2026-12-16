@@ -85,17 +85,66 @@ async function workspaceSection(thread: ThreadRecord): Promise<{ section: string
   }
 }
 
+const DEFAULT_HANDOFF_MAX_CHARS = 24_000;
+const DEFAULT_HANDOFF_MAX_ENTRIES = 60;
+const RECENT_VERBATIM_ENTRIES = 8;
+const OLDER_USER_EXCERPT_CHARS = 300;
+const OLDER_ASSISTANT_EXCERPT_CHARS = 500;
+const WORK_LEDGER_FILES_CAP = 20;
+const WORK_LEDGER_COMMANDS_CAP = 10;
+
+function oneLine(text: string): string {
+  return text.replace(/\s+/g, " ").trim();
+}
+
+function workLedgerSection(items: ThreadItemRecord[]): string {
+  const editedFiles: string[] = [];
+  const commands: string[] = [];
+  for (const item of items) {
+    if (item.kind !== "tool") continue;
+    const category = typeof item.data.category === "string" ? item.data.category : "";
+    if (category === "edit") {
+      const filePath = typeof item.data.file_path === "string" ? item.data.file_path.trim() : "";
+      if (filePath) {
+        const idx = editedFiles.indexOf(filePath);
+        if (idx >= 0) editedFiles.splice(idx, 1);
+        editedFiles.push(filePath);
+      }
+    } else if (category === "shell") {
+      const command = typeof item.data.command === "string" ? oneLine(item.data.command) : "";
+      if (!command) continue;
+      const exitCode = typeof item.data.exit_code === "number" ? item.data.exit_code : undefined;
+      const output = typeof item.data.output_text === "string" ? oneLine(item.data.output_text) : "";
+      const exitLabel = exitCode === undefined ? "" : ` (exit ${exitCode})`;
+      const failureHint = exitCode !== undefined && exitCode !== 0 && output ? ` -> ${clip(output, 160)}` : "";
+      commands.push(`- \`${clip(command, 120)}\`${exitLabel}${failureHint}`);
+    }
+  }
+  const filesTail = editedFiles.slice(-WORK_LEDGER_FILES_CAP);
+  const commandsTail = commands.slice(-WORK_LEDGER_COMMANDS_CAP);
+  if (filesTail.length === 0 && commandsTail.length === 0) return "";
+  const lines = ["[Work ledger]"];
+  if (filesTail.length > 0) lines.push(`Edited files: ${filesTail.join(", ")}`);
+  if (commandsTail.length > 0) lines.push("Recent commands:", ...commandsTail);
+  return lines.join("\n");
+}
+
 function recentConversationSection(artifacts: ArtifactStore, thread: ThreadRecord, items: ThreadItemRecord[], excludeLastUser: boolean, limits: { maxChars?: number; maxEntries?: number } = {}): { section: string; artifactUri?: string; turns: number; entries: Array<{ role: "User" | "Assistant"; text: string }> } {
   const entries = conversationEntries(items, excludeLastUser);
   if (entries.length === 0) return { section: "", turns: 0, entries };
-  const maxChars = limits.maxChars ?? 6000;
-  const newest = entries.slice(-(limits.maxEntries ?? 20));
+  const maxChars = limits.maxChars ?? DEFAULT_HANDOFF_MAX_CHARS;
+  const newest = entries.slice(-(limits.maxEntries ?? DEFAULT_HANDOFF_MAX_ENTRIES));
+  const verbatimStart = Math.max(0, newest.length - RECENT_VERBATIM_ENTRIES);
   const selected: string[] = [];
   let used = 0;
   let truncated = false;
+  let condensed = false;
   let omitted = entries.length > newest.length;
   for (let index = newest.length - 1; index >= 0; index--) {
-    const entry = formatEntry(newest[index]!);
+    const raw = newest[index]!;
+    const excerptLimit = index < verbatimStart ? (raw.role === "User" ? OLDER_USER_EXCERPT_CHARS : OLDER_ASSISTANT_EXCERPT_CHARS) : undefined;
+    const text = excerptLimit !== undefined && raw.text.length > excerptLimit ? (condensed = true, clip(raw.text, excerptLimit)) : raw.text;
+    const entry = formatEntry({ role: raw.role, text });
     const remaining = maxChars - used;
     if (entry.length <= remaining) {
       selected.unshift(entry);
@@ -111,7 +160,7 @@ function recentConversationSection(artifacts: ArtifactStore, thread: ThreadRecor
   }
   let artifactUri: string | undefined;
   const artifactLine: string[] = [];
-  if (omitted || truncated) {
+  if (omitted || truncated || condensed) {
     const fullTranscript = entries.map(formatEntry).join("\n\n");
     const artifact = artifacts.put("handoff", fullTranscript, thread.worker_id);
     artifactUri = artifact.uri;
@@ -144,6 +193,9 @@ export async function buildStructuredHandoff(options: { db: Database; artifacts:
   const workspace = await workspaceSection(thread);
   if (workspace.section) sections.push(workspace.section);
 
+  const ledger = workLedgerSection(items);
+  if (ledger) sections.push(ledger);
+
   const todos = latestTodos(items).filter((todo) => todo.status !== "completed");
   if (todos.length) {
     const lines = todos.slice(0, 12).map((todo) => `- [${todo.status}] ${todo.content}`);
@@ -151,7 +203,7 @@ export async function buildStructuredHandoff(options: { db: Database; artifacts:
     sections.push(["[Open todos]", ...lines].join("\n"));
   }
 
-  const recent = recentConversationSection(artifacts, thread, items, options.excludeLastUser === true, hasCompact ? { maxChars: 2000, maxEntries: 4 } : {});
+  const recent = recentConversationSection(artifacts, thread, items, options.excludeLastUser === true, hasCompact ? { maxChars: 6_000, maxEntries: 8 } : {});
   if (recent.section) sections.push(recent.section);
 
   const error = [...items.slice(-10)].reverse().find((item) => item.kind === "notice" && item.data.kind === "error");

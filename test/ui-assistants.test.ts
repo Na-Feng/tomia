@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { ASSISTANT_PRESET_AVATARS } from "../src/assistant-schemas.js";
 import { activeAssistantRuns, assistantRunCurrentAction, assistantStatusMeta, assistantWorkLabel, groupAssistantRuns, isActiveAssistantStatus } from "../src/ui/assistantTimeline.js";
+import { countAssistantsByStatus, filterAndSortAssistants, filterComposerAssistants, type AssistantListItem } from "../src/ui/assistantListUtils.js";
 import type { ThreadItemRecord } from "../src/types.js";
 
 function item(seq: number, kind: ThreadItemRecord["kind"], data: Record<string, unknown>): ThreadItemRecord {
@@ -96,4 +97,31 @@ test("active assistant work is summarized without tool noise and tracks lead del
   assert.equal(assistantWorkLabel(groupAssistantRuns([item(1, "assistant", { text: "ok", completed: true, status: "done", actor })])), undefined);
   const delegated = groupAssistantRuns([item(1, "assistant", { text: "ok", completed: true, status: "done", delegated_by: "lead", task: "简报", actor: { ...actor, delegated_by: "lead" } })])[0]!;
   assert.equal(delegated.delegatedBy, "lead");
+});
+
+test("assistant list utilities count status buckets, sort stably, and filter settings and composer lists", () => {
+  const base = (id: string, name: string, patch: Partial<AssistantListItem> = {}): AssistantListItem => ({
+    id, name, avatar: { kind: "emoji", value: "🤖", tone: "blue" },
+    profile: { engine: "claude-code", provider_source: "native", model: "claude-sonnet" },
+    system_prompt: "", access: "write", enabled: true,
+    created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z",
+    ...patch,
+  });
+  const list: AssistantListItem[] = [
+    base("a1", "写手", { enabled: false, description: "润色文档" }),
+    base("a2", "审查员", { description: "检查边界条件", profile: { engine: "codex", provider_source: "native", model: "gpt-5" } }),
+    base("a3", "断联助手", { invalid: "供应商已删除" }),
+    base("a4", "架构师", { description: "设计系统" }),
+  ];
+
+  assert.deepEqual(countAssistantsByStatus(list), { all: 4, enabled: 2, disabled: 1, invalid: 1 });
+  assert.deepEqual(filterAndSortAssistants(list, "", "all").map((row) => row.id), ["a3", "a4", "a2", "a1"]);
+  assert.deepEqual(filterAndSortAssistants(list, "", "enabled").map((row) => row.id), ["a4", "a2"]);
+  assert.deepEqual(filterAndSortAssistants(list, "", "disabled").map((row) => row.id), ["a1"]);
+  assert.deepEqual(filterAndSortAssistants(list, "", "invalid").map((row) => row.id), ["a3"]);
+  assert.deepEqual(filterAndSortAssistants(list, "gpt-5", "all").map((row) => row.id), ["a2"]);
+  assert.deepEqual(filterAndSortAssistants(list, "润色", "all").map((row) => row.id), ["a1"]);
+
+  assert.deepEqual(filterComposerAssistants(list, "").map((row) => row.id), ["a4", "a2", "a3"]);
+  assert.deepEqual(filterComposerAssistants(list, "边界").map((row) => row.id), ["a2"]);
 });

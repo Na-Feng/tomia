@@ -4,7 +4,7 @@ import {
   iconForBrand,
 } from "../icons";
 import { engineBrandSlug } from "../../brands";
-import type { CollabSummary, RunRecord, TaskRecord, ThreadRecord } from "../../types";
+import type { CollabSummary, EngineName, RunRecord, TaskRecord, ThreadRecord } from "../../types";
 import { shallowEqual, store, useWorkbenchSelector } from "../store";
 import { groupAssistantRuns, isActiveAssistantStatus, assistantStatusMeta } from "../assistantTimeline";
 import { AssistantAvatar } from "./AssistantAvatar";
@@ -444,8 +444,6 @@ function ThreadRow({
   const [menuOpen, setMenuOpen] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const rowBg = selected ? "color-mix(in srgb, var(--text) 9%, var(--sidebar))" : "color-mix(in srgb, var(--text) 5%, var(--sidebar))";
-  const slug = engineBrandSlug(thread.engine);
-  const EngineIcon = slug ? iconForBrand(slug) : undefined;
 
   function closeMenu() {
     setMenuOpen(false);
@@ -490,16 +488,15 @@ function ThreadRow({
             <CollabSubtitle summary={thread.collab_summary} />
           ) : thread.interaction_mode === "fusion" ? (
             <>
-              <span className="shrink-0 rounded-md bg-[var(--panel-alt)] px-1 text-xs font-medium text-[var(--accent)]">双擎</span>
-              <span>{thread.engine}</span>
-              {thread.model && <span className="truncate opacity-80">· {thread.model.replace(/^group\//, "")}</span>}
+              <span className="shrink-0 rounded-md bg-[var(--panel-alt)] px-1 text-xs font-medium text-[var(--accent)]">Tandem</span>
+              <EngineMark engine={thread.engine} />
+              {thread.model && <span className="truncate">{thread.model.replace(/^group\//, "")}</span>}
               {thread.workspace_mode === "worktree" && <span className="inline-flex items-center" title={thread.branch}><IconBranch size={12} /></span>}
             </>
           ) : (
             <>
-              {EngineIcon && <EngineIcon size={12} className="shrink-0" />}
-              <span>{thread.engine}</span>
-              {thread.model && <span className="truncate opacity-80">· {thread.model.replace(/^group\//, "")}</span>}
+              <EngineMark engine={thread.engine} />
+              {thread.model && <span className="truncate">{thread.model.replace(/^group\//, "")}</span>}
               {thread.workspace_mode === "worktree" && <span className="inline-flex items-center" title={thread.branch}><IconBranch size={12} /></span>}
             </>
           )}
@@ -541,6 +538,17 @@ function ThreadRow({
         ]}
       />
     </div>
+  );
+}
+
+function EngineMark({ engine }: { engine: EngineName }) {
+  const slug = engineBrandSlug(engine);
+  const Icon = slug ? iconForBrand(slug) : undefined;
+  if (!Icon) return <span className="shrink-0">{engine}</span>;
+  return (
+    <span title={engine} className="inline-flex shrink-0 items-center">
+      <Icon size={12} />
+    </span>
   );
 }
 
@@ -590,7 +598,10 @@ function ArchivedRow({ thread, onRestored, onDeleted }: { thread: ThreadRecord; 
       <IconArchive size={12} className="shrink-0 text-[var(--muted)]" />
       <div className="min-w-0 flex-1">
         <div className="truncate">{thread.title}</div>
-        <div className="truncate text-xs text-[var(--muted)]">{thread.engine}{thread.model ? ` · ${thread.model.replace(/^group\//, "")}` : ""}</div>
+        <div className="flex min-w-0 items-center gap-2 truncate text-xs text-[var(--muted)]">
+          <EngineMark engine={thread.engine} />
+          {thread.model && <span className="truncate">{thread.model.replace(/^group\//, "")}</span>}
+        </div>
       </div>
       <button
         ref={moreRef}

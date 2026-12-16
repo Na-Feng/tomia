@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.4] - 2026-12-16
+
+### Added
+- GIF generation and editing options (`output_format`, `frame_count`, `frame_duration_ms`) across the Pi native image tool, MCP `generate_image`, and the shared image service, including correct GIF artifact extensions and direct endpoint errors instead of inappropriate chat fallbacks.
+- Assistant picker search and a scalable assistant settings list with status counts, filtering, quick enable/disable, duplicate/delete actions, editor navigation, and unsaved-leave confirmation.
+- Structured context handoff work ledger capturing recently edited files and shell commands, with a larger recent-conversation budget and full transcript artifacts when condensation is required.
+
+### Changed
+- Renamed the Fusion user-facing mode and settings copy to Tandem across the workbench and README.
+- Refreshed mascot state illustrations as high-resolution static WebP images and removed decorative motion from live status, update, pipeline, sidebar, and shell surfaces.
+- Model reconfiguration no longer blocks on closing the previous engine session; close operations are serialized in the background and subsequent session creation waits for them.
+- Cross-upstream large-context switches now reset the engine session and rely on structured handoff injection rather than synchronous hot-summary generation.
+
+### Fixed
+- Prevented new engine sessions from starting before the prior close completes, kept the compacting footer visible during compaction, and cleared the compacting live phase on idle.
+- Reduced stale elapsed-time display in live turn status and added busy feedback while applying model configuration changes.
+
 ## [0.0.3] - 2026-12-16
 
 ### Added

@@ -170,6 +170,9 @@ export function applyDurableEvent(host: StoreEventsHost, event: EventRecord): vo
     if (host.state.activeThreadId === threadId) host.startNewThreadDraft();
     return;
   }
+  if (event.type === "thread.compacted" && threadId && host.state.livePhaseByThread[threadId]) {
+    host.set({ livePhaseByThread: { ...host.state.livePhaseByThread, [threadId]: undefined } });
+  }
   if (event.type.startsWith("thread.")) {
     host.threadsVersion += 1;
     host.scheduleThreadsRefresh();

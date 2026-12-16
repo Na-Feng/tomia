@@ -10,7 +10,6 @@ import { isCustomImageModel } from "./image-service.js";
 import type { Logger } from "./log.js";
 import { buildRoutedSessionSpec } from "./session-routing.js";
 import { computeCacheHitRate, nextLowCacheStreak, shouldAlertLowCache, shouldWarnHighContext, resolveUpstreamKey, UPSTREAM_SWITCH_COMPACT_TOKENS } from "./usage-metrics.js";
-import { shouldRequestHotHandoff } from "./thread-handoff.js";
 import type {
   AssistantTurnMetrics, CollabOverrides, ContextAttachment, DiscoverySnapshot, DiscoveredModel, EnvironmentSpec, FusionConfig, FusionDelegationInput,
   FusionDelegationResult, FusionOverrides, ImageGenerationToolHandlers, QueuedMessageSummary, ResolvedImageAttachment, SessionHandle, EngineAdapter, EngineName,
@@ -473,7 +472,7 @@ export function formatConfigureNotice(thread: ThreadRecord): string {
     source === "magpie" ? `Magpie(${thread.model ?? thread.provider_id ?? "default"})` : source === "custom" ? `自定义(${thread.model ?? thread.provider_id ?? "default"})` : (thread.model ?? "原生默认"),
     thread.effort ?? "",
   ].filter(Boolean).join(" · ");
-  const modeLabel = (thread.interaction_mode ?? "code") === "plan" ? " · 规划模式" : (thread.interaction_mode ?? "code") === "collab" ? " · 协作模式" : (thread.interaction_mode ?? "code") === "fusion" ? " · 双擎模式" : "";
+  const modeLabel = (thread.interaction_mode ?? "code") === "plan" ? " · 规划模式" : (thread.interaction_mode ?? "code") === "collab" ? " · 协作模式" : (thread.interaction_mode ?? "code") === "fusion" ? " · Tandem 模式" : "";
   return `已切换模型配置：${label}${modeLabel}`;
 }
 
@@ -527,19 +526,6 @@ export function buildInteractiveSessionSpec(thread: ThreadRecord, deps: {
     ...(isFusion && deps.fusionConfig ? { mcpToolTimeoutSec: deps.fusionConfig.max_delegation_minutes * 60 + 30 } : {}),
     ...(isFusion && deps.onSidekickRun ? { onSidekickRun: deps.onSidekickRun } : {}),
   };
-}
-
-export async function resolveConfigureHotHandoff(input: {
-  threadId: string; thread: ThreadRecord; items: ThreadItemRecord[]; nextIsImage: boolean; prevIsImage: boolean;
-  crossReset: boolean; compactReset: boolean; requestHot: () => Promise<{ artifactUri: string } | undefined>; onPhase?: () => void;
-}): Promise<{ compactReset: boolean; handoffNote: string; artifactUri?: string }> {
-  if (input.nextIsImage || input.prevIsImage) return { compactReset: input.compactReset, handoffNote: "" };
-  if (!(input.compactReset || input.crossReset) || !shouldRequestHotHandoff(input.thread, input.items, false)) return { compactReset: input.compactReset, handoffNote: "" };
-  input.onPhase?.();
-  const hot = await input.requestHot();
-  if (hot) return { compactReset: input.compactReset, handoffNote: "已由原模型生成交接摘要", artifactUri: hot.artifactUri };
-  if (input.compactReset) return { compactReset: false, handoffNote: "未能从原模型生成交接摘要，已保留原会话继续切换；如需精简上下文可手动执行 /handoff" };
-  return { compactReset: input.compactReset, handoffNote: "" };
 }
 
 export async function tryHotUpdateActiveSession(input: {

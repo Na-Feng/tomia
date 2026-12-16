@@ -148,7 +148,7 @@ export function CollabSettingsTab({ registerGuard }: { registerGuard?: (handle: 
                 onClick={applyFusionPair}
                 className="rounded-md border border-[var(--border)] bg-[var(--panel-alt)] px-2 py-1 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
               >
-                从双擎配对一键填充
+                从Tandem 配对一键填充
               </button>
             )}
           </div>

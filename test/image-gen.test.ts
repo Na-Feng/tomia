@@ -23,6 +23,7 @@ import type { EngineEvent, ImageAttachment, ResolvedImageAttachment, ThreadRecor
 import { cleanup, makeOrchestrator, makeRepo, writePipeline } from "./helpers.js";
 
 const SAMPLE_PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+const SAMPLE_GIF = Buffer.from("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7", "base64");
 
 async function startMockServer(handler: (req: IncomingMessage, res: ServerResponse, body: Buffer) => void | Promise<void>) {
   const server = createServer((req, res) => {
@@ -554,6 +555,185 @@ test("Codex MCP generate_image elicitation auto-approves in auto mode and for no
     approvals.decide(pending[0]!.id, { approved: true }, "web");
     assert.deepEqual(await pendingAsk, { action: "accept", content: {} });
   } finally {
+    db.close();
+  }
+});
+
+test("ImageToolService and MCP Gateway forward output_format, frame_count, and frame_duration_ms for GIF generation and edits", async () => {
+  const root = await makeRepo("img-gif");
+  writePipeline(root);
+  const { orchestrator, db } = makeOrchestrator(root);
+  const providers = new ProviderStore(db, resolve(root, ".tomia/runtime"));
+  const log = new Logger(resolve(root, ".tomia/runtime/logs"));
+  const genRequests: Array<Record<string, unknown>> = [];
+  const editBodies: string[] = [];
+  let chatHits = 0;
+
+  const mock = await startMockServer((req, res, body) => {
+    if (req.url === "/v1/images/generations") {
+      const parsed = JSON.parse(body.toString("utf8")) as Record<string, unknown>;
+      genRequests.push(parsed);
+      if (parsed.prompt === "fail-gif") {
+        res.writeHead(400, { "content-type": "application/json" }).end(JSON.stringify({ error: { message: "GIF preview not enabled" } }));
+        return;
+      }
+      const bytes = parsed.output_format === "gif" ? SAMPLE_GIF : SAMPLE_PNG;
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ data: [{ b64_json: bytes.toString("base64") }] }));
+      return;
+    }
+    if (req.url === "/v1/images/edits") {
+      editBodies.push(body.toString("utf8"));
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ data: [{ b64_json: SAMPLE_GIF.toString("base64") }] }));
+      return;
+    }
+    if (req.url === "/v1/chat/completions") {
+      chatHits++;
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ choices: [{ message: { content: "should not fallback" } }] }));
+      return;
+    }
+    res.writeHead(404).end();
+  });
+
+  const imageService = new ImageToolService({
+    db, artifacts: orchestrator.artifacts, providers, log,
+    getPolicy: () => orchestrator.getConfig().policy,
+    getWorker: (id) => orchestrator.getWorker(id),
+    resolveMagpie: () => undefined,
+  });
+  const gateway = new McpGateway(orchestrator, log, { imageService });
+  try {
+    providers.save({
+      name: "OpenAI Image Mock",
+      protocol: "openai-chat",
+      base_url: `${mock.baseUrl}/v1`,
+      models: [
+        { id: "gpt-image-2.6-sunburst", enabled: true, outputs_image: true },
+        { id: "seedream-4", enabled: true, outputs_image: true },
+      ],
+    });
+    const worker = putWorker(db, root, { id: "w-gif", role: "interactive", read_only: false });
+
+    // 1. GPT Image GIF generation omits response_format and forwards GIF options
+    const gifRes = await imageService.generate(worker.id, {
+      prompt: "a monkey lifting a glowing lantern",
+      model: "gpt-image-2.6-sunburst",
+      output_format: "gif",
+      frame_count: 9,
+      frame_duration_ms: 200,
+      save_path: "out/lantern.gif",
+    });
+    assert.equal(gifRes.images.length, 1);
+    assert.equal(gifRes.images[0]?.mime_type, "image/gif");
+    assert.equal(gifRes.images[0]?.name, "generated-1.gif");
+    assert.match(gifRes.images[0]?.uri ?? "", /\.gif$/);
+    assert.equal(existsSync(resolve(root, "out/lantern.gif")), true);
+    assert.deepEqual(genRequests[0], {
+      model: "gpt-image-2.6-sunburst",
+      prompt: "a monkey lifting a glowing lantern",
+      n: 1,
+      output_format: "gif",
+      frame_count: 9,
+      frame_duration_ms: 200,
+    });
+
+    // 2. Non-GPT image models keep response_format=b64_json and forward output_format
+    await imageService.generate(worker.id, {
+      prompt: "a minimalist logo",
+      model: "seedream-4",
+      output_format: "webp",
+    });
+    assert.equal(genRequests[1]?.response_format, "b64_json");
+    assert.equal(genRequests[1]?.output_format, "webp");
+
+    // 3. Edit mode with GIF output forwards multipart fields and omits response_format for GPT Image
+    writeFileSync(resolve(root, "still.png"), SAMPLE_PNG);
+    const editRes = await imageService.generate(worker.id, {
+      prompt: "animate blinking lights",
+      model: "gpt-image-2.6-sunburst",
+      mode: "edit",
+      input_images: ["still.png"],
+      output_format: "gif",
+      frame_count: 6,
+      frame_duration_ms: 150,
+    });
+    assert.equal(editRes.images[0]?.mime_type, "image/gif");
+    assert.equal(editRes.images[0]?.name, "generated-1.gif");
+    assert.equal(editBodies.length, 1);
+    assert.match(editBodies[0]!, /name="output_format"\r\n\r\ngif/);
+    assert.match(editBodies[0]!, /name="frame_count"\r\n\r\n6/);
+    assert.match(editBodies[0]!, /name="frame_duration_ms"\r\n\r\n150/);
+    assert.equal(editBodies[0]!.includes('name="response_format"'), false);
+
+    // 4. GIF errors surface directly without falling back to /chat/completions
+    await assert.rejects(
+      () => imageService.generate(worker.id, { prompt: "fail-gif", model: "gpt-image-2.6-sunburst", output_format: "gif" }),
+      /GIF preview not enabled/,
+    );
+    assert.equal(chatHits, 0);
+
+    // 5. Validation errors for invalid GIF/format parameters
+    await assert.rejects(
+      () => imageService.generate(worker.id, { prompt: "x", output_format: "png", frame_count: 8 }),
+      /仅在 output_format 为 "gif" 时支持/,
+    );
+    await assert.rejects(
+      () => imageService.generate(worker.id, { prompt: "x", frame_duration_ms: 200 }),
+      /仅在 output_format 为 "gif" 时支持/,
+    );
+    await assert.rejects(
+      () => imageService.generate(worker.id, { prompt: "x", output_format: "gif", frame_count: 20 }),
+      /frame_count 必须为 2 到 16/,
+    );
+    await assert.rejects(
+      () => imageService.generate(worker.id, { prompt: "x", output_format: "gif", frame_duration_ms: 10 }),
+      /frame_duration_ms 必须为 20 到 2000/,
+    );
+
+    // 6. End-to-end MCP Gateway accepts GIF arguments and returns image/gif
+    const mcpUrl = await gateway.start();
+    orchestrator.setMcpUrl(mcpUrl, (token) => gateway.revoke(token));
+    const issued = orchestrator.issueInteractiveMcp(worker.id)!;
+    const headers = {
+      "content-type": "application/json",
+      accept: "application/json, text/event-stream",
+      authorization: `Bearer ${issued.mcpToken}`,
+    };
+    const parseMcp = async (res: Response) => {
+      const raw = await res.text();
+      if (raw.includes("data: ")) {
+        const line = raw.split("\n").find((l) => l.startsWith("data: "));
+        return JSON.parse((line ?? "").slice(6)) as Record<string, unknown>;
+      }
+      return JSON.parse(raw) as Record<string, unknown>;
+    };
+    const initRes = await fetch(mcpUrl, {
+      method: "POST", headers,
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "test", version: "1.0.0" } } }),
+    });
+    const sessionId = initRes.headers.get("mcp-session-id") ?? "";
+    const sessionHeaders = { ...headers, ...(sessionId ? { "mcp-session-id": sessionId } : {}) };
+    const callGen = await fetch(mcpUrl, {
+      method: "POST", headers: sessionHeaders,
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 2,
+        method: "tools/call",
+        params: {
+          name: "generate_image",
+          arguments: { prompt: "spinning planet", output_format: "gif", frame_count: 8, frame_duration_ms: 120 },
+        },
+      }),
+    });
+    const callGenBody = await parseMcp(callGen) as { result?: { content?: Array<{ text?: string }> } };
+    const payload = JSON.parse(callGenBody.result?.content?.[0]?.text ?? "{}") as { images?: Array<{ mime_type: string; name?: string }> };
+    assert.equal(payload.images?.[0]?.mime_type, "image/gif");
+    assert.equal(payload.images?.[0]?.name, "generated-1.gif");
+  } finally {
+    await gateway.close();
+    await mock.close();
     db.close();
   }
 });

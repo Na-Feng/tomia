@@ -231,7 +231,7 @@ export function PipelineRunView() {
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0 space-y-2">
               <div className="flex flex-wrap items-center gap-2">
-                <img src={illustration(runMascot)} width={40} height={40} alt="" className={runMascot === "state-coding" ? "animate-mascot-float" : undefined} />
+                <img src={illustration(runMascot)} width={40} height={40} alt="" />
                 <span className={`flex h-6 items-center gap-1 rounded-full px-2 text-xs font-medium ${statusClass(run.status)}`}>
                   <RunStatusGlyph status={run.status} />
                   {run.status}

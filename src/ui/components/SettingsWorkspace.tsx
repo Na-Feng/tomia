@@ -36,7 +36,7 @@ const NAV_GROUPS: Array<{ label: string; items: Array<{ id: SettingsTab; label: 
     label: "模型与智能体",
     items: [
       { id: "providers", label: "供应商与模型", icon: IconPlug, keywords: "供应商 模型 api key base url anthropic openai deepseek openrouter ollama magpie 自动发现 预设" },
-      { id: "fusion", label: "双擎配对", icon: IconFusion, keywords: "双擎 fusion lead sidekick 主控 副手 配对 省钱 日常 委派" },
+      { id: "fusion", label: "Tandem 配对", icon: IconFusion, keywords: "Tandem fusion lead sidekick 主控 副手 配对 省钱 日常 委派" },
       { id: "collab", label: "协作角色", icon: IconCollab, keywords: "协作 角色 需求确认者 执行者 审查者 交付者 返工 打回 编排" },
       { id: "assistants", label: "自定义助手", icon: IconMention, keywords: "助手 assistant 自定义 头像 提示词 模型 唤起 @ 多助手 只读" },
       { id: "pipeline", label: "流水线", icon: IconWorkflow, keywords: "流水线 pipeline 角色 门禁 build test 预算 回环 规划 planner coder reviewer" },
@@ -53,7 +53,7 @@ const THEMES = [
 ];
 
 function wideSettingsTab(tab: SettingsTab): string {
-  return tab === "collab" || tab === "fusion" || tab === "pipeline" ? "max-w-3xl" : tab === "assistants" ? "max-w-4xl" : "max-w-2xl";
+  return tab === "collab" || tab === "fusion" || tab === "pipeline" ? "max-w-3xl" : tab === "assistants" ? "max-w-5xl" : "max-w-2xl";
 }
 
 export function SettingsWorkspace() {
@@ -262,7 +262,7 @@ function GeneralTab() {
 
         <SettingsSection title="新会话默认值">
           <SettingsRow label="默认交互模式" description="新建会话时的初始读写模式">
-            <SegmentedControl value={prefs.defaultInteractionMode} options={[{ id: "code" as const, label: "编码" }, { id: "plan" as const, label: "规划" }, { id: "fusion" as const, label: "双擎" }]} onChange={(defaultInteractionMode) => store.updatePreferences({ defaultInteractionMode })} />
+            <SegmentedControl value={prefs.defaultInteractionMode} options={[{ id: "code" as const, label: "编码" }, { id: "plan" as const, label: "规划" }, { id: "fusion" as const, label: "Tandem" }]} onChange={(defaultInteractionMode) => store.updatePreferences({ defaultInteractionMode })} />
           </SettingsRow>
           <SettingsRow label="默认执行权限" description="是否自动放行工作区内的安全开发命令">
             <SegmentedControl value={prefs.defaultPermissionMode} options={[{ id: "ask" as const, label: "询问" }, { id: "auto" as const, label: "自动" }]} onChange={(defaultPermissionMode) => store.updatePreferences({ defaultPermissionMode })} />

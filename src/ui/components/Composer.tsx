@@ -1,7 +1,8 @@
 import { lazy, Suspense, useCallback, useRef, useState } from "react";
 import { AssistantAvatar } from "./AssistantAvatar";
+import { AssistantPickerButton } from "./AssistantPickerPopover";
 import { AssistantStatusStrip } from "./AssistantStatusStrip";
-import { IconAdd, IconChevronDown, IconCheck, IconCollab, IconFile, IconFusion, IconImage, IconMention, IconModeCode, IconModePlan, IconDesktop, IconQueue, IconSend, IconSteer, IconStop, IconThinking, iconForBrand } from "../icons";
+import { IconAdd, IconChevronDown, IconCheck, IconCollab, IconFile, IconFusion, IconImage, IconMention, IconModeCode, IconModePlan, IconDesktop, IconQueue, IconSend, IconSpinner, IconSteer, IconStop, IconThinking, iconForBrand } from "../icons";
 import { engineBrandSlug, modelBrandSlug } from "../../brands";
 import type { ImageAttachment, ThreadInteractionMode } from "../../types";
 import { uploadFileAttachment, uploadImage } from "../api";
@@ -81,11 +82,11 @@ export function Composer({
   const [error, setError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const [switching, setSwitching] = useState(false);
+  const [configuring, setConfiguring] = useState(false);
   const [effortMenu, setEffortMenu] = useState(false);
   const [modeMenu, setModeMenu] = useState(false);
   const [attachMenu, setAttachMenu] = useState(false);
   const [selectedAssistants, setSelectedAssistants] = useState<string[]>([]);
-  const [assistantMenu, setAssistantMenu] = useState(false);
   const [deliveryMenu, setDeliveryMenu] = useState(false);
   const [runningDelivery, setRunningDelivery] = useState<"steer" | "queue">("steer");
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -95,7 +96,6 @@ export function Composer({
   const effortButtonRef = useRef<HTMLButtonElement>(null);
   const modeButtonRef = useRef<HTMLButtonElement>(null);
   const attachButtonRef = useRef<HTMLButtonElement>(null);
-  const assistantButtonRef = useRef<HTMLButtonElement>(null);
   const deliveryButtonRef = useRef<HTMLButtonElement>(null);
 
   const [consumedNonce, setConsumedNonce] = useState<number | null>(null);
@@ -141,6 +141,7 @@ export function Composer({
     setHistoryCursor(-1);
     setHistoryStash("");
     setSwitching(false);
+    setConfiguring(false);
     setEffortMenu(false);
     setModeMenu(false);
     setSelectedAssistants([]);
@@ -370,22 +371,21 @@ export function Composer({
   }
 
   async function handleModelChange(next: ModelSelection) {
-    if (!thread) {
-      store.setDraftModel(next);
-      return;
-    }
+    if (!thread) { store.setDraftModel(next); return; }
     setError(null);
+    setConfiguring(true);
     try {
       await store.configureThread(thread.id, next);
       store.setDraftModel(next);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setConfiguring(false);
     }
   }
 
   function toggleAssistantSelection(id: string) {
     setSelectedAssistants((prev) => prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]);
-    setAssistantMenu(false);
     textareaRef.current?.focus({ preventScroll: true });
   }
 
@@ -502,10 +502,10 @@ export function Composer({
   const modeOptions = [
     { key: "code" as const, label: "编码", hint: "读写执行", icon: IconModeCode },
     { key: "plan" as const, label: "规划", hint: "只读分析", icon: IconModePlan },
-    { key: "fusion" as const, label: "双擎", hint: "主控 + 副手", icon: IconFusion, disabled: isStandalone },
+    { key: "fusion" as const, label: "Tandem", hint: "主控 + 副手", icon: IconFusion, disabled: isStandalone },
     { key: "collab" as const, label: "协作", hint: "四角色全自动", icon: IconCollab, disabled: isStandalone || thread?.workspace_mode === "worktree" },
   ];
-  const composerModeLabel = interactionMode === "collab" ? "协作" : interactionMode === "fusion" ? "双擎" : interactionMode === "plan" ? "规划" : "编码";
+  const composerModeLabel = interactionMode === "collab" ? "协作" : interactionMode === "fusion" ? "Tandem" : interactionMode === "plan" ? "规划" : "编码";
   const slashEntries = slashQuery !== null ? buildSlashEntries(slashQuery, slashSkills, Boolean(thread)) : [];
 
   return (
@@ -781,46 +781,12 @@ export function Composer({
                 />
 
                 {interactionMode !== "collab" && (
-                  <>
-                    <Tooltip content={interactionMode === "fusion" ? "指定助手（由主引擎拆解并委派）" : "唤起助手"}>
-                      <button
-                        ref={assistantButtonRef}
-                        type="button"
-                        aria-label="唤起助手"
-                        onClick={() => setAssistantMenu((value) => !value)}
-                        className={`flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-medium transition-colors cursor-pointer ${selectedAssistants.length > 0 ? "bg-[var(--panel-alt)] text-[var(--text)] ring-1 ring-[var(--border-strong)]" : "text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--text)]"}`}
-                      >
-                        <IconMention size={14} />
-                        <span>助手{selectedAssistants.length > 0 ? ` ${selectedAssistants.length}` : ""}</span>
-                      </button>
-                    </Tooltip>
-                    <Popover open={assistantMenu} onClose={() => setAssistantMenu(false)} anchorRef={assistantButtonRef} side="top" className="max-h-72 w-64 overflow-y-auto p-1">
-                      {state.assistants.length === 0 ? (
-                        <div className="px-2 py-3 text-xs text-[var(--muted)]">还没有助手，去「设置 → 自定义助手」创建。</div>
-                      ) : (
-                        state.assistants.filter((assistant) => assistant.enabled).map((assistant) => {
-                          const picked = selectedAssistants.includes(assistant.id);
-                          return (
-                            <button
-                              key={assistant.id}
-                              type="button"
-                              disabled={Boolean(assistant.invalid)}
-                              title={assistant.invalid ?? assistant.description}
-                              onClick={() => toggleAssistantSelection(assistant.id)}
-                              className={`flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left transition-colors disabled:opacity-40 cursor-pointer ${picked ? "bg-[var(--panel-alt)]" : "hover:bg-[var(--hover)]"}`}
-                            >
-                              <AssistantAvatar avatar={assistant.avatar} name={assistant.name} size={22} />
-                              <span className="min-w-0 flex-1">
-                                <span className="block truncate text-ui text-[var(--text)]">{assistant.name}</span>
-                                <span className="block truncate text-xs text-[var(--muted)]">{assistant.invalid ? `不可用：${assistant.invalid}` : assistant.description || `${assistant.profile.engine}${assistant.access === "read_only" ? " · 只读" : ""}`}</span>
-                              </span>
-                              {picked && <IconCheck size={14} className="text-[var(--accent)]" />}
-                            </button>
-                          );
-                        })
-                      )}
-                    </Popover>
-                  </>
+                  <AssistantPickerButton
+                    assistants={state.assistants}
+                    selectedIds={selectedAssistants}
+                    tooltip={interactionMode === "fusion" ? "指定助手（由主引擎拆解并委派）" : "唤起助手"}
+                    onToggle={toggleAssistantSelection}
+                  />
                 )}
               </div>
 
@@ -835,16 +801,16 @@ export function Composer({
                   </Suspense>
                 ) : (
                   <>
-                    <Tooltip content={isRunning ? "回合进行中无法切换模型" : modelTooltip}>
+                    <Tooltip content={isRunning ? "回合进行中无法切换模型" : configuring ? "正在切换模型配置…" : modelTooltip}>
                       <button
                         ref={modelButtonRef}
                         type="button"
-                        aria-disabled={isRunning}
+                        aria-disabled={isRunning || configuring}
                         aria-label="选择引擎、供应商、模型与推理强度"
-                        onClick={() => { if (!isRunning) setSwitching((v) => !v); }}
+                        onClick={() => { if (!isRunning && !configuring) setSwitching((v) => !v); }}
                         className="flex h-8 max-w-[240px] min-w-0 items-center gap-2 rounded-lg px-2 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] aria-disabled:opacity-45 aria-disabled:cursor-not-allowed cursor-pointer"
                       >
-                        {ActiveBrandIcon ? <ActiveBrandIcon size={14} className="shrink-0 text-[var(--muted)]" /> : <IconDesktop size={14} className="shrink-0 text-[var(--muted)]" />}
+                        {configuring ? <IconSpinner size={14} className="shrink-0 animate-spin text-[var(--muted)]" /> : ActiveBrandIcon ? <ActiveBrandIcon size={14} className="shrink-0 text-[var(--muted)]" /> : <IconDesktop size={14} className="shrink-0 text-[var(--muted)]" />}
                         <span className="truncate">{displayModelLabel}</span>
                         {effortOptions.length === 0 && activeSpec.effort && (
                           <span
@@ -960,12 +926,12 @@ export function Composer({
           <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 px-3 py-2">
             <div className="flex min-w-0 flex-wrap items-center gap-1">
               <ComposerWorkspaceControls thread={thread} />
-              <Tooltip content={isRunning ? "回合进行中无法切换模式" : interactionMode === "collab" ? "协作模式 · 四角色全自动" : interactionMode === "fusion" ? "双擎模式 · 主控 Lead + 副手 Sidekick" : interactionMode === "plan" ? "规划模式 · 只读分析" : "编码模式 · 读写执行"} shortcut="⇧Tab">
+              <Tooltip content={isRunning ? "回合进行中无法切换模式" : interactionMode === "collab" ? "协作模式 · 四角色全自动" : interactionMode === "fusion" ? "Tandem 模式 · 主控 Lead + 副手 Sidekick" : interactionMode === "plan" ? "规划模式 · 只读分析" : "编码模式 · 读写执行"} shortcut="⇧Tab">
                 <button
                   ref={modeButtonRef}
                   type="button"
                   aria-disabled={isRunning}
-                  aria-label="切换编码 / 规划 / 双擎 / 协作模式"
+                  aria-label="切换编码 / 规划 / Tandem / 协作模式"
                   onClick={() => { if (!isRunning) setModeMenu((v) => !v); }}
                   className={`flex h-7 items-center gap-2 rounded-lg px-2 text-xs font-medium transition-colors cursor-pointer aria-disabled:opacity-45 aria-disabled:cursor-not-allowed ${interactionMode === "plan" || interactionMode === "collab" || interactionMode === "fusion" ? "bg-[var(--panel)] text-[var(--text)] ring-1 ring-[var(--border-strong)]" : "text-[var(--text-secondary)] hover:bg-[var(--hover)] hover:text-[var(--text)]"}`}
                 >

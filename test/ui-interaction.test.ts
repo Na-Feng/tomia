@@ -119,6 +119,15 @@ test("thread.idle patches status synchronously and schedules coalesced refresh a
   assert.deepEqual(calls.reloads, ["th-1"]);
 });
 
+test("thread.compacted clears compacting live phase on idle thread", () => {
+  const { host, calls } = makeEventsHost([makeThread("th-1", "IDLE")]);
+  host.set({ livePhaseByThread: { "th-1": "compacting" } });
+  applyDurableEvent(host, { seq: 1, ts: "2026-12-08T00:00:01Z", type: "thread.compacted", payload: { thread_id: "th-1" } });
+  assert.equal(host.state.livePhaseByThread["th-1"], undefined);
+  assert.equal(calls.refresh, 1);
+  assert.deepEqual(calls.reloads, ["th-1"]);
+});
+
 test("stale thread.list response cannot revert a synchronously idle thread to running", async () => {
   const running = makeThread("th-1", "RUNNING");
   const { host } = makeEventsHost([running]);

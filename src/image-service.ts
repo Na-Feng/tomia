@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { detectImageMime, MAX_IMAGE_BYTES, type ArtifactStore } from "./artifacts.js";
 import type { Database } from "./db.js";
-import { generateMagpieImage, isKnownImageModelId } from "./image-gen.js";
+import { generateMagpieImage, IMAGE_OUTPUT_FORMATS, isKnownImageModelId, type ImageOutputFormat } from "./image-gen.js";
 import { errorMessage, type Logger } from "./log.js";
 import { isWithinDirectory, relativeWithinDirectory } from "./platform.js";
 import { isProtected, redact } from "./policy.js";
@@ -37,6 +37,9 @@ export interface ImageGenerateToolInput {
   aspect_ratio?: string;
   mode?: "generate" | "edit";
   input_images?: string[];
+  output_format?: ImageOutputFormat;
+  frame_count?: number;
+  frame_duration_ms?: number;
   save_path?: string;
 }
 
@@ -137,6 +140,7 @@ export class ImageToolService {
   async generate(workerId: string, rawInput: ImageGenerateToolInput, signal?: AbortSignal): Promise<ImageGenerateToolResult> {
     const prompt = rawInput.prompt?.trim();
     if (!prompt) throw new Error("生图提示词 prompt 不能为空");
+    const outputOptions = validateOutputOptions(rawInput);
     const worker = this.options.getWorker(workerId);
     const validatedSave = rawInput.save_path?.trim()
       ? this.validateSaveTarget(worker, rawInput.save_path.trim())
@@ -148,6 +152,7 @@ export class ImageToolService {
     const dedupeKey = [
       workerId, target.source, target.providerId, target.model, mode,
       prompt, rawInput.size?.trim() ?? "", rawInput.aspect_ratio?.trim() ?? "",
+      outputOptions.outputFormat ?? "", outputOptions.frameCount ?? "", outputOptions.frameDurationMs ?? "",
       validatedSave?.relative ?? "", inputImages.map((img) => img.sha256).join(","),
     ].join("::");
     const existing = this.inFlight.get(dedupeKey);
@@ -156,7 +161,7 @@ export class ImageToolService {
       return existing;
     }
 
-    const task = this.executeGenerate(workerId, target, mode, prompt, inputImages, rawInput, validatedSave, signal);
+    const task = this.executeGenerate(workerId, target, mode, prompt, inputImages, rawInput, outputOptions, validatedSave, signal);
     this.inFlight.set(dedupeKey, task);
     try {
       return await task;
@@ -172,6 +177,7 @@ export class ImageToolService {
     prompt: string,
     inputImages: ResolvedImageAttachment[],
     rawInput: ImageGenerateToolInput,
+    outputOptions: { outputFormat?: ImageOutputFormat; frameCount?: number; frameDurationMs?: number },
     validatedSave: { absolute: string; relative: string } | undefined,
     signal?: AbortSignal,
   ): Promise<ImageGenerateToolResult> {
@@ -180,6 +186,7 @@ export class ImageToolService {
     this.options.log.info("image.tool.started", {
       worker_id: workerId, source: target.source, provider_id: target.providerId,
       model: target.model, mode, input_images: inputImages.length,
+      ...(outputOptions.outputFormat ? { output_format: outputOptions.outputFormat } : {}),
     });
     try {
       const result = await generateMagpieImage({
@@ -191,6 +198,9 @@ export class ImageToolService {
         sourceLabel: target.providerName,
         ...(rawInput.size?.trim() ? { size: rawInput.size.trim() } : {}),
         ...(rawInput.aspect_ratio?.trim() ? { aspectRatio: rawInput.aspect_ratio.trim() } : {}),
+        ...(outputOptions.outputFormat ? { outputFormat: outputOptions.outputFormat } : {}),
+        ...(outputOptions.frameCount !== undefined ? { frameCount: outputOptions.frameCount } : {}),
+        ...(outputOptions.frameDurationMs !== undefined ? { frameDurationMs: outputOptions.frameDurationMs } : {}),
         ...(inputImages.length ? { inputImages } : {}),
         ...(target.nativeEndpoints?.length ? { nativeEndpoints: target.nativeEndpoints } : {}),
         artifacts: this.options.artifacts,
@@ -422,4 +432,28 @@ export class ImageToolService {
     if (relative && isProtected(relative, this.options.getPolicy())) throw new Error(`受保护路径禁止写入: ${relative}`);
     return { absolute, relative: relative || savePath };
   }
+}
+
+function validateOutputOptions(input: ImageGenerateToolInput): { outputFormat?: ImageOutputFormat; frameCount?: number; frameDurationMs?: number } {
+  const rawFormat = input.output_format?.trim().toLowerCase();
+  const outputFormat = rawFormat
+    ? (IMAGE_OUTPUT_FORMATS.includes(rawFormat as ImageOutputFormat) ? rawFormat as ImageOutputFormat : undefined)
+    : undefined;
+  if (rawFormat && !outputFormat) {
+    throw new Error(`不支持的输出格式 output_format: ${input.output_format}（可选: ${IMAGE_OUTPUT_FORMATS.join(", ")}）`);
+  }
+  if ((input.frame_count !== undefined || input.frame_duration_ms !== undefined) && outputFormat !== "gif") {
+    throw new Error("frame_count 和 frame_duration_ms 仅在 output_format 为 \"gif\" 时支持");
+  }
+  if (input.frame_count !== undefined && (!Number.isInteger(input.frame_count) || input.frame_count < 2 || input.frame_count > 16)) {
+    throw new Error("frame_count 必须为 2 到 16 之间的整数");
+  }
+  if (input.frame_duration_ms !== undefined && (!Number.isInteger(input.frame_duration_ms) || input.frame_duration_ms < 20 || input.frame_duration_ms > 2000)) {
+    throw new Error("frame_duration_ms 必须为 20 到 2000 之间的整数");
+  }
+  return {
+    ...(outputFormat ? { outputFormat } : {}),
+    ...(input.frame_count !== undefined ? { frameCount: input.frame_count } : {}),
+    ...(input.frame_duration_ms !== undefined ? { frameDurationMs: input.frame_duration_ms } : {}),
+  };
 }

@@ -327,7 +327,7 @@ export function TomiaHeroBanner({ className = "" }: { className?: string }) {
 export function MascotLoading({ label, className = "" }: { label: string; className?: string }) {
   return (
     <div className={`flex flex-col items-center justify-center gap-3 ${className}`.trim()}>
-      <img src={illustration("state-loading")} width={64} height={64} alt="" className="animate-mascot-breathe" />
+      <img src={illustration("state-loading")} width={64} height={64} alt="" />
       <div className="text-ui text-[var(--muted)]">{label}</div>
     </div>
   );

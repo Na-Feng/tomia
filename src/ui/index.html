@@ -48,21 +48,6 @@
       #boot-splash img {
         width: 64px;
         height: 64px;
-        animation: boot-float 2.4s ease-in-out infinite;
-      }
-      @keyframes boot-float {
-        0%,
-        100% {
-          transform: translateY(0);
-        }
-        50% {
-          transform: translateY(-3px);
-        }
-      }
-      @media (prefers-reduced-motion: reduce) {
-        #boot-splash img {
-          animation: none;
-        }
       }
     </style>
   </head>

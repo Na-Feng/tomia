@@ -60,7 +60,7 @@ export function UpdateModal({ fallbackVersion }: { fallbackVersion?: string }) {
               width={72}
               height={72}
               alt=""
-              className={`shrink-0 select-none ${view.phase === "available" || view.phase === "downloaded" ? "animate-mascot-float" : view.phase === "downloading" ? "animate-mascot-breathe" : ""}`}
+              className="shrink-0 select-none"
             />
             <div className="min-w-0 flex-1 space-y-1.5">
               <div className="flex flex-wrap items-center gap-2">
