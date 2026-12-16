@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, statSync } from "node:fs";
 import path, { resolve } from "node:path";
 
 export function isWithinDirectory(root: string, candidate: string, platform: NodeJS.Platform = process.platform): boolean {
@@ -59,4 +59,57 @@ export function terminateProcessTree(pid: number, signal: NodeJS.Signals = "SIGT
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
   }
+}
+
+export interface PreparedSpawn {
+  command: string;
+  args: string[];
+  shell: boolean;
+  envPatch?: Record<string, string>;
+}
+
+export interface PrepareSpawnOptions {
+  platform?: NodeJS.Platform;
+  env?: NodeJS.ProcessEnv;
+  isFile?: (filePath: string) => boolean;
+  readText?: (filePath: string) => string;
+}
+
+function defaultIsFile(filePath: string): boolean {
+  try { return existsSync(filePath) && statSync(filePath).isFile(); } catch { return false; }
+}
+
+function findNodeExecutableWin32(env: NodeJS.ProcessEnv, isFile: (filePath: string) => boolean): string | undefined {
+  const rawPath = Object.entries(env).find(([key]) => key.toLowerCase() === "path")?.[1] ?? "";
+  for (const dir of rawPath.split(";")) {
+    const trimmed = dir.trim();
+    if (!trimmed) continue;
+    const candidate = path.win32.join(trimmed, "node.exe");
+    if (isFile(candidate)) return candidate;
+  }
+  return undefined;
+}
+
+export function prepareSpawnCommand(command: string, args: string[], options: PrepareSpawnOptions = {}): PreparedSpawn {
+  const platform = options.platform ?? process.platform;
+  if (platform !== "win32" || !/\.(?:cmd|bat)$/i.test(command)) {
+    return { command, args, shell: false };
+  }
+  const isFile = options.isFile ?? defaultIsFile;
+  const readText = options.readText ?? ((filePath: string) => readFileSync(filePath, "utf8"));
+  if (isFile(command)) {
+    try {
+      const content = readText(command);
+      const match = /"%~?dp0%?\\?([^"\r\n]+\.(?:js|mjs|cjs))"/i.exec(content);
+      if (match?.[1]) {
+        const scriptPath = path.win32.resolve(path.win32.dirname(command), match[1]);
+        if (isFile(scriptPath)) {
+          const nodeExe = findNodeExecutableWin32(options.env ?? process.env, isFile);
+          if (nodeExe) return { command: nodeExe, args: [scriptPath, ...args], shell: false };
+          return { command: process.execPath, args: [scriptPath, ...args], shell: false, envPatch: { ELECTRON_RUN_AS_NODE: "1" } };
+        }
+      }
+    } catch { /* fall back to shell execution for non-standard batch scripts */ }
+  }
+  return { command, args, shell: true };
 }

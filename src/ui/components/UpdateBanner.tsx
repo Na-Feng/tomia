@@ -14,7 +14,7 @@ export function useResolvedUpdateView(fallbackVersion?: string): UpdateView {
   const state = useUpdateState();
   const bridge = getDesktopBridge();
   return deriveUpdateView(state, {
-    fallbackVersion: bridge?.appVersion ?? fallbackVersion ?? "0.0.2",
+    fallbackVersion: bridge?.appVersion ?? fallbackVersion ?? "0.0.3",
     hasDesktopBridge: Boolean(bridge),
   });
 }

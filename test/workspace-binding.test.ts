@@ -3,10 +3,10 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
-import { browseLocalDirectories, inspectWorkspaceDirectory, listWorkspaceChanges, listWorkspaceFiles, readWorkspaceFile, validateWorkspaceDirectory } from "../src/workspace.js";
+import { browseLocalDirectories, inspectWorkspaceDirectory, isEphemeralWorkspacePath, listWorkspaceChanges, listWorkspaceFiles, readWorkspaceFile, validateWorkspaceDirectory } from "../src/workspace.js";
 import { runCommand } from "../src/git.js";
 import { TomiaDaemon } from "../src/daemon-runtime.js";
-import type { ThreadRecord } from "../src/types.js";
+import type { BoundWorkspace, ThreadRecord } from "../src/types.js";
 import { cleanup, makeRepo, testRoot } from "./helpers.js";
 
 after(cleanup);
@@ -107,4 +107,55 @@ test("listWorkspaceFiles matches git ls-files in repos and falls back to walking
 
   const unmatched = await listWorkspaceFiles(plainDir, "zzz-no-match");
   assert.equal(unmatched.length, 0);
+});
+
+test("browseLocalDirectories hides build/dependency noise by default and sorts git repos first", async () => {
+  const dir = resolve(testRoot, `ws-browse-clean-${randomUUID().slice(0, 8)}`);
+  mkdirSync(resolve(dir, "node_modules"), { recursive: true });
+  mkdirSync(resolve(dir, "dist"), { recursive: true });
+  mkdirSync(resolve(dir, ".hidden"), { recursive: true });
+  mkdirSync(resolve(dir, "alpha-plain"), { recursive: true });
+  mkdirSync(resolve(dir, "zeta-repo/.git"), { recursive: true });
+
+  const clean = browseLocalDirectories(dir, false, dir);
+  assert.deepEqual(clean.entries.map((e) => e.name), ["zeta-repo", "alpha-plain"]);
+  assert.equal(clean.entries[0]?.is_git, true);
+  assert.ok(clean.home.length > 0);
+
+  const all = browseLocalDirectories(dir, true, dir);
+  assert.ok(all.entries.some((e) => e.name === "node_modules"));
+  assert.ok(all.entries.some((e) => e.name === "dist"));
+  assert.ok(all.entries.some((e) => e.name === ".hidden"));
+
+  assert.equal(isEphemeralWorkspacePath("/tmp/some-run"), true);
+  assert.equal(isEphemeralWorkspacePath("/Users/alice/project/.tmp/test-123"), true);
+  assert.equal(isEphemeralWorkspacePath("/Users/alice/project/.tomia/runtime/chats/th-1"), true);
+  assert.equal(isEphemeralWorkspacePath("/Users/alice/dev/tomia"), false);
+});
+
+test("workspace.recent prunes missing or ephemeral entries and workspace.recent.remove deletes records", async () => {
+  const root = await makeRepo("ws-recent-prune");
+  const daemon = new TomiaDaemon(root);
+  await daemon.start();
+  try {
+    const rpc = <T>(method: string, params: Record<string, unknown> = {}) => daemon.router.handle(method, params) as Promise<T>;
+    daemon.db.put("workspace", "/definitely/missing/dir-1", {
+      path: "/definitely/missing/dir-1", name: "dir-1", is_git: false, last_used_at: "2026-12-10T00:00:00Z",
+    });
+    const ephemeral = resolve(testRoot, `ws-ephemeral-${randomUUID().slice(0, 8)}`);
+    mkdirSync(ephemeral, { recursive: true });
+    daemon.db.put("workspace", ephemeral, {
+      path: ephemeral, name: "ephemeral", is_git: false, last_used_at: "2026-12-11T00:00:00Z",
+    });
+
+    const recent = await rpc<BoundWorkspace[]>("workspace.recent");
+    assert.deepEqual(recent.map((item) => item.path), [root]);
+    assert.equal(daemon.db.get("workspace", "/definitely/missing/dir-1"), undefined);
+    assert.equal(daemon.db.get("workspace", ephemeral), undefined);
+
+    const afterRemove = await rpc<BoundWorkspace[]>("workspace.recent.remove", { path: "/nonexistent/path" });
+    assert.deepEqual(afterRemove.map((item) => item.path), [root]);
+  } finally {
+    await daemon.stop();
+  }
 });

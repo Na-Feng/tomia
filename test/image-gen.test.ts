@@ -6,6 +6,7 @@ import { resolve } from "node:path";
 import { ArtifactStore } from "../src/artifacts.js";
 import { ApprovalManager, isNonMutatingImageTool, isReadOnlyToolName } from "../src/approvals.js";
 import { ClaudeCodeAdapter } from "../src/adapters/claude-code.js";
+import { handleCodexServerRequest } from "../src/adapters/codex.js";
 import { PiAdapter, selectPiToolNames } from "../src/adapters/pi.js";
 import { AsyncQueue } from "../src/adapters/util.js";
 import { loadConfigOrDefault } from "../src/config.js";
@@ -501,6 +502,57 @@ test("Permissions, Pi tools, Claude preTool, prompts, and tool metadata support 
     assert.equal(extractToolStartMeta("mcp__tomia__list_image_models", {}, root).summary, "查询可用生图模型");
     assert.equal(extractToolStartMeta("generate_image", { prompt: "赛博朋克猫" }, root).summary, "生成图片: 赛博朋克猫");
     assert.equal(extractToolStartMeta("generate_image", { prompt: "换雪山背景", mode: "edit" }, root).summary, "编辑图片: 换雪山背景");
+  } finally {
+    db.close();
+  }
+});
+
+test("Codex MCP generate_image elicitation auto-approves in auto mode and for non-mutating calls, and prompts cleanly in ask mode with save_path", async () => {
+  const root = await makeRepo("img-codex-approval");
+  const { db, config } = makeHarness(root);
+  try {
+    const autoWorker = putWorker(db, root, { id: "w-auto", role: "interactive", read_only: false, permission_mode: "auto" });
+    const askWorker = putWorker(db, root, { id: "w-ask", role: "interactive", read_only: false, permission_mode: "ask" });
+    const roWorker = putWorker(db, root, { id: "w-ro", role: "interactive", read_only: true, permission_mode: "ask" });
+    const pendingKinds: string[] = [];
+    const approvals = new ApprovalManager(db, config.policy, {
+      worker: (id) => db.get<WorkerRecord>("worker", id),
+      enqueueLeadMessage: () => undefined,
+      onPending: (record) => { pendingKinds.push(record.kind); },
+      onDecision: () => undefined,
+    }, () => undefined);
+
+    const requestFor = (workerId: string, tool: string, toolParams: Record<string, unknown>) =>
+      handleCodexServerRequest(
+        (requestId, kind, detail) => approvals.request(workerId, { requestId, kind, detail }),
+        "mcpServer/elicitation/request",
+        {
+          threadId: "thr-1",
+          turnId: "turn-1",
+          serverName: "tomia",
+          mode: "form",
+          message: `Allow the tomia MCP server to run tool "${tool}"?`,
+          requestedSchema: { type: "object", properties: {} },
+          _meta: { codex_approval_kind: "mcp_tool_call", tool_params: toolParams },
+        },
+      );
+
+    assert.deepEqual(await requestFor(autoWorker.id, "generate_image", { prompt: "icon" }), { action: "accept", content: {} });
+    assert.deepEqual(await requestFor(autoWorker.id, "generate_image", { prompt: "icon", save_path: "icon.png" }), { action: "accept", content: {} });
+    assert.deepEqual(await requestFor(askWorker.id, "generate_image", { prompt: "icon" }), { action: "accept", content: {} });
+    assert.deepEqual(await requestFor(roWorker.id, "generate_image", { prompt: "icon" }), { action: "accept", content: {} });
+    assert.deepEqual(await requestFor(roWorker.id, "list_image_models", {}), { action: "accept", content: {} });
+    assert.deepEqual(await requestFor(roWorker.id, "generate_image", { prompt: "icon", save_path: "icon.png" }), { action: "decline" });
+    assert.equal(approvals.pending().length, 0);
+
+    const pendingAsk = requestFor(askWorker.id, "generate_image", { prompt: "icon", save_path: "icon.png" });
+    await new Promise((r) => setTimeout(r, 10));
+    const pending = approvals.pending();
+    assert.equal(pending.length, 1);
+    assert.equal(pending[0]?.kind, "permission");
+    assert.deepEqual(pendingKinds, ["permission"]);
+    approvals.decide(pending[0]!.id, { approved: true }, "web");
+    assert.deepEqual(await pendingAsk, { action: "accept", content: {} });
   } finally {
     db.close();
   }

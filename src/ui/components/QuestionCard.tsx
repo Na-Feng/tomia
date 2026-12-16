@@ -76,6 +76,11 @@ function AnsweredCard({ item, approvalId, approvalState, detail }: { item: Threa
           {detail.url && <div className="truncate font-mono text-xs text-[var(--muted)]">{detail.url}</div>}
           <div className="text-xs font-medium text-[var(--ok)]">已完成外部授权</div>
         </div>
+      ) : detail.questions.length === 0 ? (
+        <div className="space-y-1">
+          {detail.description && <div className="text-xs text-[var(--muted)]">{detail.description}</div>}
+          <div className="text-xs font-medium text-[var(--ok)]">已确认</div>
+        </div>
       ) : (
         <div className="space-y-2">
           {detail.questions.map((field) => (
@@ -326,7 +331,29 @@ function PendingCard({ approvalId, detail }: { approvalId: string; detail: Norma
             <span className="font-mono text-2xs text-[var(--muted)]">{field.options?.length || field.kind === "boolean" ? "1-9 速选 · " : ""}{singleText ? "Enter 提交" : `${MOD_KEY}Enter 提交`}</span>
           </div>
         </>
-      ) : null}
+      ) : (
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={() => void decide(true, { answers: {}, status: "answered" })}
+              className="h-8 rounded-lg bg-[var(--brand)] px-3 font-medium text-[var(--on-solid)] transition-[transform,opacity,background-color] duration-120 hover:opacity-95 active:scale-[0.97] cursor-pointer disabled:opacity-50"
+            >
+              确认
+            </button>
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={() => void decide(false, { answers: {}, status: "skipped" })}
+              className="h-8 rounded-lg border border-[var(--border-strong)] bg-[var(--panel)] px-3 font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer disabled:opacity-50"
+            >
+              取消
+            </button>
+          </div>
+          <span className="font-mono text-2xs text-[var(--muted)]">{MOD_KEY}Enter 确认</span>
+        </div>
+      )}
 
       {actionError && <div className="text-xs text-[var(--err)]">{actionError}</div>}
       </div>

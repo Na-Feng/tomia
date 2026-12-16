@@ -29,6 +29,9 @@ test("resolveDesktopEnv passes win32 through and merges login shell or fallback 
   const win32 = resolveDesktopEnv({ PATH: "C:\\windows", HOME: "C:\\Users\\me", EXTRA: "x" }, "win32");
   assert.deepEqual(win32, { PATH: "C:\\windows", HOME: "C:\\Users\\me", EXTRA: "x" });
 
+  const win32WithCliDirs = resolveDesktopEnv({ Path: "C:\\windows", USERPROFILE: "C:\\Users\\me", APPDATA: "C:\\Users\\me\\AppData\\Roaming" }, "win32");
+  assert.equal(win32WithCliDirs.Path, "C:\\windows;C:\\Users\\me\\.local\\bin;C:\\Users\\me\\AppData\\Roaming\\npm");
+
   const seen: Array<{ shell: string; args: string[]; timeout: number }> = [];
   const merged = resolveDesktopEnv({ PATH: "/base", HOME: "/home/base", SHELL: "/bin/zsh" }, "darwin", (shell, args, timeoutMs) => {
     seen.push({ shell, args, timeout: timeoutMs });

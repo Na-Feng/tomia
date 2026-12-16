@@ -1,7 +1,7 @@
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { delimiter, resolve } from "node:path";
 import type { ContentBlock, CreateElicitationRequest, CreateElicitationResponse } from "@agentclientprotocol/sdk";
+import { findSystemBinary } from "./engine-binaries.js";
 import { buildElicitationResponse, normalizeElicitationToQuestion } from "./question-shared.js";
 import type { EngineEvent, SessionSpec, TurnInput, Usage } from "../types.js";
 import type { AsyncQueue } from "./util.js";
@@ -36,13 +36,7 @@ export interface AcpEventState {
 }
 
 export function resolveAgyBinary(customBinary?: string, home = homedir()): string {
-  if (customBinary?.trim()) return customBinary.trim();
-  for (const dir of process.env.PATH?.split(delimiter) ?? []) {
-    if (dir && existsSync(resolve(dir, "agy"))) return "agy";
-  }
-  const local = resolve(home, ".local/bin/agy");
-  if (existsSync(local)) return local;
-  return "agy";
+  return findSystemBinary("agy", customBinary, { home }) ?? (customBinary?.trim() || "agy");
 }
 
 export function buildAcpPrompt(input: TurnInput, appendSchema = false): ContentBlock[] {

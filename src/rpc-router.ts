@@ -39,7 +39,7 @@ const execFileAsync = promisify(execFile);
 const IDEMPOTENT_METHODS = new Set([
   "run.create", "thread.send", "approval.decide", "task.retry", "task.skip",
   "queue.update", "queue.cancel", "queue.merge", "queue.move", "workspace.merge",
-  "providers.save", "settings.engines.save", "collab.start",
+  "workspace.recent.remove", "providers.save", "settings.engines.save", "collab.start",
 ]);
 
 export interface RpcRouterContext {
@@ -293,6 +293,7 @@ export class RpcRouter {
     if (method === "fs.pick") return pickNativeDirectory();
     if (method === "workspace.inspect") return inspectWorkspaceDirectory(required(params.path));
     if (method === "workspace.recent") return ctx.threads.recentWorkspaces();
+    if (method === "workspace.recent.remove") return ctx.threads.removeRecentWorkspace(required(params.path));
     if (method === "thread.list") return ctx.threads.list(Boolean(params.include_archived));
     if (method === "thread.get") {
       const detail = ctx.threads.get(required(params.thread_id));

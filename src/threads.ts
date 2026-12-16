@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync, statSync } from "node:fs";
 import { basename } from "node:path";
 import { errorMessage } from "./log.js";
 import { assertEngineProviderSource } from "./session-routing.js";
 import { projectPath } from "./isolation.js";
 import { createWorktree, isGitRepository, removeWorktree, tryCurrentCommit } from "./git.js";
-import { validateWorkspaceDirectory } from "./workspace.js";
+import { isEphemeralWorkspacePath, isForbiddenWorkspacePath, validateWorkspaceDirectory } from "./workspace.js";
 import { resolveMagpieBaseUrl, resolveMagpieConfigDir } from "./discovery.js";
 import { executeDirectImageTurn, isKnownImageModelId, isMagpieImageModel, storeBase64Image } from "./image-gen.js";
 import { isCustomImageModel } from "./image-service.js";
@@ -86,16 +86,42 @@ export class ThreadManager {
 
   async recentWorkspaces(): Promise<BoundWorkspace[]> {
     const saved = this.options.db.list<BoundWorkspace>("workspace");
-    if (!saved.some((item) => item.path === this.options.paths.project)) {
+    const valid: BoundWorkspace[] = [];
+    for (const item of saved) {
+      if (item.path === this.options.paths.project) {
+        valid.push(item);
+        continue;
+      }
+      let ok = false;
+      try { ok = existsSync(item.path) && statSync(item.path).isDirectory(); } catch { ok = false; }
+      if (!ok || isForbiddenWorkspacePath(item.path) || isEphemeralWorkspacePath(item.path)) {
+        this.options.db.delete("workspace", item.path);
+        continue;
+      }
+      valid.push(item);
+    }
+    if (!valid.some((item) => item.path === this.options.paths.project)) {
       const isGit = await isGitRepository(this.options.paths.project);
-      saved.push({
+      valid.push({
         path: this.options.paths.project,
         name: basename(this.options.paths.project) || this.options.paths.project,
         is_git: isGit,
         last_used_at: new Date(0).toISOString(),
       });
     }
-    return saved.sort((a, b) => b.last_used_at.localeCompare(a.last_used_at));
+    return valid.sort((a, b) => b.last_used_at.localeCompare(a.last_used_at));
+  }
+
+  async removeRecentWorkspace(rawPath: string): Promise<BoundWorkspace[]> {
+    const trimmed = rawPath.trim();
+    if (trimmed) {
+      this.options.db.delete("workspace", trimmed);
+      try {
+        const real = realpathSync(trimmed);
+        if (real !== trimmed) this.options.db.delete("workspace", real);
+      } catch { /* ignore */ }
+    }
+    return this.recentWorkspaces();
   }
 
   get(id: string): { thread: ThreadRecord; items: ThreadItemRecord[]; pending_approvals: ApprovalRecord[]; queued_messages: QueuedMessageSummary[] } {
@@ -190,7 +216,7 @@ export class ThreadManager {
       created_at: now, updated_at: now,
     };
     this.options.db.transaction(() => {
-      if (projectRoot) {
+      if (projectRoot && (projectRoot === this.options.paths.project || !isEphemeralWorkspacePath(projectRoot))) {
         const bound: BoundWorkspace = { path: projectRoot, name: basename(projectRoot) || projectRoot, is_git: isGit, last_used_at: now };
         this.options.db.put("workspace", bound.path, bound);
       }

@@ -15,7 +15,7 @@ import { PipelineStoreController } from "./pipelineStore";
 import { useStoreSelector } from "./storeHooks";
 import type { ModelSelection } from "./components/ModelSelector";
 export { shallowEqual, subscribeNowTick, useMediaQuery, useNowTick } from "./storeHooks";
-import { applyDomTheme, formatRpcError, loadInspectorOpen, loadPreferences, loadSavedDraftModel, loadSavedTheme, resolveOptimisticDraftWorkspace, threadConfigureInput, upsertById } from "./storeTypes";
+import { applyDomTheme, formatRpcError, loadInspectorOpen, loadPreferences, loadSavedDraftModel, loadSavedTheme, resolveInitialDraftModel, resolveOptimisticDraftWorkspace, threadConfigureInput, upsertById } from "./storeTypes";
 import type {
   BootstrapResult, DirectoryBrowseResult, DraftModelSpec, StreamStats, ThemeMode, ThreadConfigureInput, ThreadCreateInput, UserPreferences, WorkerQueueMessage, WorkspaceInspectResult, WorkbenchState,
 } from "./storeTypes";
@@ -192,13 +192,7 @@ class WorkbenchStore {
     try {
       const discovery = await rpc<DiscoverySnapshot>("providers.discover", { force_refresh: forceRefresh });
       const hasSaved = typeof localStorage !== "undefined" && Boolean(localStorage.getItem("tomia.draftModel"));
-      let nextDraft = this.state.draftModel;
-      if (!hasSaved && nextDraft.engine !== "antigravity" && discovery.magpie.status === "online") {
-        const groupOne = discovery.magpie.models.find((m) => m.id === "group/one") ?? discovery.magpie.models.find((m) => m.is_routing_group);
-        if (groupOne) {
-          nextDraft = { ...nextDraft, provider_source: "magpie", provider_id: groupOne.provider_id, magpie_base_url: discovery.magpie.base_url, model: groupOne.id };
-        }
-      }
+      const nextDraft = hasSaved ? this.state.draftModel : resolveInitialDraftModel(this.state.draftModel, discovery);
       this.set({ discovery, discoveryLoading: false, draftModel: nextDraft });
     } catch {
       this.set({ discoveryLoading: false });
@@ -541,6 +535,16 @@ class WorkbenchStore {
     if (desktop !== undefined) return desktop;
     const res = await rpc<{ path: string | null }>("fs.pick");
     return res.path;
+  }
+
+  async refreshRecentWorkspaces(): Promise<void> {
+    const recentWorkspaces = await rpc<BoundWorkspace[]>("workspace.recent").catch(() => this.state.recentWorkspaces);
+    this.set({ recentWorkspaces });
+  }
+
+  async removeRecentWorkspace(path: string): Promise<void> {
+    const recentWorkspaces = await rpc<BoundWorkspace[]>("workspace.recent.remove", { path });
+    this.set({ recentWorkspaces });
   }
 
   async selectThread(threadId: string): Promise<void> {

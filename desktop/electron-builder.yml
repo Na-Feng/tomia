@@ -1,5 +1,6 @@
 appId: dev.tomia.desktop
 productName: Tomia
+compression: maximum
 publish:
   - provider: github
     owner: Na-Feng

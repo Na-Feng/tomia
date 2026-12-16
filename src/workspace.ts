@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { basename, dirname, resolve, win32 } from "node:path";
 import { commitAll, currentBranch, currentCommit, git, isGitRepository, runCommand } from "./git.js";
 import { detectImageMime, MAX_IMAGE_BYTES } from "./artifacts.js";
@@ -154,20 +154,40 @@ export async function inspectWorkspaceDirectory(rawPath: string, home = homedir(
   }
 }
 
+const BROWSE_SKIP_DIRS = new Set(["node_modules", "dist", "build", "target", "__pycache__", "vendor", "coverage", "out", "venv"]);
+
+export function isEphemeralWorkspacePath(rawPath: string, tmp = tmpdir()): boolean {
+  const norm = (value: string) => value.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+  const target = norm(rawPath);
+  if (!target) return false;
+  if (/(^|\/)\.tmp(\/|$)|(^|\/)\.tomia\/runtime(\/|$)/.test(target)) return true;
+  const prefixes = new Set(["/tmp", "/private/tmp", "/var/folders", "/private/var/folders", norm(tmp)]);
+  try {
+    if (existsSync(tmp)) prefixes.add(norm(realpathSync(tmp)));
+  } catch { /* ignore */ }
+  for (const prefix of prefixes) {
+    if (!prefix) continue;
+    if (target === prefix || target.startsWith(`${prefix}/`)) return true;
+  }
+  return false;
+}
+
 export function browseLocalDirectories(rawPath?: string, showHidden = false, home = homedir()): {
   current: string;
   parent: string | null;
+  home: string;
   entries: Array<{ name: string; path: string; is_git: boolean }>;
 } {
   const expanded = rawPath?.trim() ? expandHomePath(rawPath, home) : home;
   if (!existsSync(expanded)) throw new Error(`目录不存在: ${expanded}`);
   const current = realpathSync(expanded);
   if (!statSync(current).isDirectory()) throw new Error(`路径不是目录: ${current}`);
+  const realHome = existsSync(home) ? realpathSync(home) : home;
   const parentPath = dirname(current);
   const parent = parentPath !== current ? parentPath : null;
   const entries: Array<{ name: string; path: string; is_git: boolean }> = [];
   for (const dirent of readdirSync(current, { withFileTypes: true })) {
-    if (!showHidden && dirent.name.startsWith(".")) continue;
+    if (!showHidden && (dirent.name.startsWith(".") || BROWSE_SKIP_DIRS.has(dirent.name))) continue;
     const full = resolve(current, dirent.name);
     let isDir = dirent.isDirectory();
     if (!isDir && dirent.isSymbolicLink()) {
@@ -180,8 +200,8 @@ export function browseLocalDirectories(rawPath?: string, showHidden = false, hom
     entries.push({ name: dirent.name, path: realChild, is_git: existsSync(resolve(realChild, ".git")) });
     if (entries.length >= 200) break;
   }
-  entries.sort((a, b) => a.name.localeCompare(b.name));
-  return { current, parent, entries };
+  entries.sort((a, b) => Number(b.is_git) - Number(a.is_git) || a.name.localeCompare(b.name));
+  return { current, parent, home: realHome, entries };
 }
 
 export async function listWorkspaceFiles(cwd: string, query = ""): Promise<string[]> {

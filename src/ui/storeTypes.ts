@@ -172,6 +172,7 @@ export interface WorkspaceInspectResult {
 export interface DirectoryBrowseResult {
   current: string;
   parent: string | null;
+  home?: string;
   entries: Array<{ name: string; path: string; is_git: boolean }>;
 }
 
@@ -238,6 +239,25 @@ export function loadSavedDraftModel(): DraftModelSpec {
     if (raw) return JSON.parse(raw) as DraftModelSpec;
   } catch { /* ignore */ }
   return { engine: (localStorage.getItem("tomia.engine") as EngineName) || "codex", provider_source: "native" };
+}
+
+export function resolveInitialDraftModel(current: DraftModelSpec, discovery: DiscoverySnapshot): DraftModelSpec {
+  const isUsable = (engineId: EngineName) => {
+    const info = discovery.engines.find((e) => e.engine === engineId);
+    return Boolean(info?.installed && info.version_compatible !== false);
+  };
+  let next = current;
+  if (!isUsable(next.engine)) {
+    const fallback = (["codex", "claude-code", "pi"] as const).find(isUsable);
+    if (fallback) next = { ...next, engine: fallback };
+  }
+  if (next.engine !== "antigravity" && discovery.magpie.status === "online") {
+    const groupOne = discovery.magpie.models.find((m) => m.id === "group/one") ?? discovery.magpie.models.find((m) => m.is_routing_group);
+    if (groupOne) {
+      next = { ...next, provider_source: "magpie", provider_id: groupOne.provider_id, magpie_base_url: discovery.magpie.base_url, model: groupOne.id };
+    }
+  }
+  return next;
 }
 
 export function formatRpcError(error: unknown): string {

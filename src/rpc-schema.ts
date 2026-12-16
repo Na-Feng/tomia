@@ -86,6 +86,7 @@ const schemas: Record<string, z.ZodType> = {
   "workspace.files": z.object({ thread_id: id.optional(), query: z.string().optional() }),
   "workspace.inspect": z.object({ path: id }),
   "workspace.recent": z.object({}),
+  "workspace.recent.remove": z.object({ path: id }),
   "ping": z.object({}),
   "daemon.shutdown": z.object({}),
 

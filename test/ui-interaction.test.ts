@@ -18,6 +18,10 @@ import {
 import { resolveOptimisticDraftWorkspace } from "../src/ui/storeTypes.js";
 import { applyDurableEvent, reconcileThreadsList, refreshThreadsListOp, type StoreEventsHost } from "../src/ui/storeEvents.js";
 import { resolvePopoverPlacement } from "../src/ui/popoverPlacement.js";
+import {
+  abbreviateHomePath, buildBreadcrumbs, filterDirectoryEntries, filterRecentWorkspaces,
+  formatParentLocation, isDirectPathInput,
+} from "../src/ui/directoryPickerUtils.js";
 
 function makeItem(seq: number, kind: ThreadItemRecord["kind"], data: Record<string, unknown>): ThreadItemRecord {
   return { seq, thread_id: "th-1", kind, data, created_at: new Date(seq * 1000).toISOString() };
@@ -317,4 +321,42 @@ test("buildEventNotification covers approval, failure and collaboration completi
   });
   assert.equal(buildEventNotification(event("collab.failed_delivery", { thread_id: "th-6" }), "交付会话")?.title, "Tomia 多角色协作失败");
   assert.equal(buildEventNotification(event("thread.item", { thread_id: "th-1" }), "迁移构建"), undefined);
+});
+
+test("directoryPickerUtils formats compact home paths, breadcrumbs and filters cleanly", () => {
+  const home = "/Users/chenzz";
+  assert.equal(abbreviateHomePath("/Users/chenzz/dev/project/tomia", home), "~/dev/project/tomia");
+  assert.equal(abbreviateHomePath("/Users/chenzz", home), "~");
+  assert.equal(abbreviateHomePath("/opt/apps/demo", home), "/opt/apps/demo");
+
+  assert.equal(formatParentLocation("/Users/chenzz/dev/project/tomia", home), "~/dev/project");
+  assert.equal(formatParentLocation("/Users/chenzz/tomia", home), "~");
+  assert.equal(formatParentLocation("/opt", home), "/");
+
+  assert.deepEqual(buildBreadcrumbs("/Users/chenzz/dev/tomia", home), [
+    { label: "~", path: "/Users/chenzz" },
+    { label: "dev", path: "/Users/chenzz/dev" },
+    { label: "tomia", path: "/Users/chenzz/dev/tomia" },
+  ]);
+  assert.deepEqual(buildBreadcrumbs("/opt/work", home), [
+    { label: "/", path: "/" },
+    { label: "opt", path: "/opt" },
+    { label: "work", path: "/opt/work" },
+  ]);
+
+  assert.equal(isDirectPathInput("~/dev/app"), true);
+  assert.equal(isDirectPathInput("/Users/chenzz"), true);
+  assert.equal(isDirectPathInput("C:\\work\\app"), true);
+  assert.equal(isDirectPathInput("tomia"), false);
+
+  const recents = [
+    { path: "/Users/chenzz/dev/tomia", name: "tomia", is_git: true, last_used_at: "2026-12-10T00:00:00Z" },
+    { path: "/Users/chenzz/work/api", name: "api-server", is_git: true, last_used_at: "2026-12-09T00:00:00Z" },
+  ];
+  assert.deepEqual(filterRecentWorkspaces(recents, "API").map((r) => r.name), ["api-server"]);
+  assert.deepEqual(
+    filterDirectoryEntries([{ name: "desktop" }, { name: "landing" }], "land").map((e) => e.name),
+    ["landing"],
+  );
+  assert.equal(filterDirectoryEntries([{ name: "desktop" }, { name: "landing" }], "~/dev").length, 2);
 });

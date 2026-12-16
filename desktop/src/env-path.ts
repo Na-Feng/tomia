@@ -30,7 +30,14 @@ export function resolveDesktopEnv(
   execShell: ShellEnvExecutor = defaultShellEnvExecutor,
 ): Record<string, string> {
   const base = stringEnv(baseEnv);
-  if (platform === "win32") return base;
+  if (platform === "win32") {
+    const extras: string[] = [];
+    if (base.USERPROFILE) extras.push(`${base.USERPROFILE}\\.local\\bin`);
+    if (base.APPDATA) extras.push(`${base.APPDATA}\\npm`);
+    if (extras.length === 0) return base;
+    const pathKey = Object.keys(base).find((key) => key.toLowerCase() === "path") ?? "PATH";
+    return { ...base, [pathKey]: mergeUniquePath(base[pathKey], extras, ";") };
+  }
   const shell = base.SHELL || (platform === "darwin" ? "/bin/zsh" : "/bin/sh");
   const merged = { ...base };
   try {

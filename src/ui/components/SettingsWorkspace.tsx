@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import {
-  IconShieldLock, IconArrowLeft, IconCollab, IconFusion, IconPlug, IconWorkflow, IconSearch, IconSettings, IconShortcut, IconSpinner,
+  IconShieldLock, IconArrowLeft, IconCheck, IconCollab, IconCopy, IconFusion, IconPlug, IconRefresh, IconWorkflow, IconSearch, IconSettings, IconShortcut, IconSpinner,
   IconMoon, IconSun, IconDesktop, IconTools, IconMention, iconForBrand, type Icon,
 } from "../icons";
 import { engineBrandSlug } from "../../brands";
@@ -379,6 +379,7 @@ function EnginesTab({ registerGuard }: { registerGuard?: (handle: SettingsGuardH
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string>();
   const [error, setError] = useState<string>();
+  const [copiedEngine, setCopiedEngine] = useState<string | null>(null);
   const formRef = useRef(form);
   const envRef = useRef(envText);
   const savedRef = useRef(state.discovery?.engine_settings ?? {});
@@ -438,9 +439,30 @@ function EnginesTab({ registerGuard }: { registerGuard?: (handle: SettingsGuardH
     setForm((current) => ({ ...current, ...patch }));
   }
 
+  function copyEngineCommand(engineId: string, command: string) {
+    void navigator.clipboard?.writeText(command).then(() => {
+      setCopiedEngine(engineId);
+      window.setTimeout(() => setCopiedEngine((current) => current === engineId ? null : current), 1500);
+    }).catch(() => undefined);
+  }
+
   return (
     <div>
-      <SettingsPageHeader title="引擎" description="查看本机 Agent 引擎探测结果并配置自定义启动路径与 ACP 进程参数。" />
+      <SettingsPageHeader
+        title="引擎"
+        description="查看本机 Agent 引擎探测结果并配置自定义启动路径与 ACP 进程参数。"
+        action={
+          <button
+            type="button"
+            disabled={state.discoveryLoading}
+            onClick={() => void store.loadDiscovery(true)}
+            className="flex h-8 items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--panel)] px-3 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] disabled:opacity-50 cursor-pointer"
+          >
+            <IconRefresh size={12} className={state.discoveryLoading ? "animate-spin" : ""} />
+            <span>{state.discoveryLoading ? "探测中…" : "重新探测"}</span>
+          </button>
+        }
+      />
       <div className="space-y-5">
         <SettingsSection title="本机探测状态">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-4">
@@ -448,6 +470,10 @@ function EnginesTab({ registerGuard }: { registerGuard?: (handle: SettingsGuardH
               const slug = engineBrandSlug(engine.engine);
               const EngineIcon = slug ? iconForBrand(slug) : undefined;
               const protocol = engine.engine === "antigravity" ? "Antigravity ACP" : engine.engine === "claude-code" ? "Anthropic Messages" : engine.engine === "codex" ? "OpenAI Responses / Chat" : engine.engine === "pi" ? "三种协议均可" : "ACP 进程协议";
+              const outdated = engine.installed && engine.version_compatible === false;
+              const guideCommand = outdated
+                ? (engine.install_hint?.upgrade_command ?? engine.install_hint?.command)
+                : (!engine.installed ? engine.install_hint?.command : undefined);
               return (
                 <div key={engine.engine} className="rounded-xl border border-[var(--border)] bg-[var(--panel-alt)]/65 px-3 py-3">
                   <div className="flex items-center justify-between gap-2">
@@ -458,11 +484,40 @@ function EnginesTab({ registerGuard }: { registerGuard?: (handle: SettingsGuardH
                     <span className="font-mono text-xs text-[var(--muted)]">{engine.version ?? "—"}</span>
                   </div>
                   <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs">
-                    <span className={`flex items-center gap-1 ${engine.installed ? "text-[var(--text-secondary)]" : "text-[var(--warn)]"}`}><span className={`h-1.5 w-1.5 rounded-full ${engine.installed ? "bg-[var(--ok)]" : "bg-[var(--warn)]"}`} />{engine.installed ? "已安装" : "未安装"}</span>
+                    <span className={`flex items-center gap-1 ${engine.installed && !outdated ? "text-[var(--text-secondary)]" : "text-[var(--warn)]"}`}>
+                      <span className={`h-1.5 w-1.5 rounded-full ${engine.installed && !outdated ? "bg-[var(--ok)]" : "bg-[var(--warn)]"}`} />
+                      {!engine.installed ? "未安装" : outdated ? `版本过旧 (需 >= ${engine.min_version})` : "已安装"}
+                    </span>
                     <span className={`flex items-center gap-1 ${engine.native_authenticated ? "text-[var(--text-secondary)]" : "text-[var(--warn)]"}`}><span className={`h-1.5 w-1.5 rounded-full ${engine.native_authenticated ? "bg-[var(--ok)]" : "bg-[var(--warn)]"}`} />{engine.native_authenticated ? "原生已登录" : "原生未登录"}</span>
                     <span className="text-[var(--muted)]">{protocol}</span>
                     {engine.subscription_tier && <span className="text-[var(--text-secondary)]">{engine.subscription_tier}</span>}
                   </div>
+                  {engine.resolved_path && (
+                    <div title={engine.resolved_path} className="mt-1.5 truncate font-mono text-2xs text-[var(--muted)]">
+                      {engine.resolved_path}
+                    </div>
+                  )}
+                  {guideCommand && (
+                    <div className="mt-2 space-y-1.5 rounded-lg border border-[var(--border)] bg-[var(--code-bg)] px-2.5 py-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap font-mono text-2xs text-[var(--text)] select-text">{guideCommand}</code>
+                        <button
+                          type="button"
+                          onClick={() => copyEngineCommand(engine.engine, guideCommand)}
+                          className="flex h-6 shrink-0 items-center gap-1 rounded border border-[var(--border)] bg-[var(--panel)] px-2 text-2xs text-[var(--text-secondary)] hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
+                        >
+                          {copiedEngine === engine.engine ? <IconCheck size={12} className="text-[var(--ok)]" /> : <IconCopy size={12} />}
+                          <span>{copiedEngine === engine.engine ? "已复制" : "复制"}</span>
+                        </button>
+                      </div>
+                      {engine.install_hint?.docs_url && (
+                        <div className="flex items-center justify-between text-2xs text-[var(--muted)]">
+                          <span>{outdated ? "升级完成后点击右上角「重新探测」" : "安装完成后点击右上角「重新探测」"}</span>
+                          <a href={engine.install_hint.docs_url} target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-[var(--text)]">文档</a>
+                        </div>
+                      )}
+                    </div>
+                  )}
                   {engine.auth_hint && !engine.native_authenticated && <div className="mt-1 text-xs text-[var(--muted)]">{engine.auth_hint}</div>}
                 </div>
               );
@@ -471,10 +526,10 @@ function EnginesTab({ registerGuard }: { registerGuard?: (handle: SettingsGuardH
         </SettingsSection>
 
         <SettingsSection title="引擎高级配置">
-          <SettingsRow label="Claude 二进制路径" description="留空时使用系统 PATH 探测">
+          <SettingsRow label="Claude 二进制路径" description="留空时自动探测系统 PATH 与常见安装目录">
             <input value={form.claude_binary ?? ""} onChange={(event) => patchForm({ claude_binary: event.target.value })} placeholder="claude" className="h-8 w-56 rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] px-3 font-mono text-xs focus:border-[var(--border-strong)] focus:outline-none" />
           </SettingsRow>
-          <SettingsRow label="Codex 二进制路径" description="留空时使用系统 PATH 探测">
+          <SettingsRow label="Codex 二进制路径" description="留空时自动探测系统 PATH 与常见安装目录">
             <input value={form.codex_binary ?? ""} onChange={(event) => patchForm({ codex_binary: event.target.value })} placeholder="codex" className="h-8 w-56 rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] px-3 font-mono text-xs focus:border-[var(--border-strong)] focus:outline-none" />
           </SettingsRow>
           <SettingsRow label="Antigravity 二进制路径" description="留空时自动探测 PATH 与 ~/.local/bin/agy">

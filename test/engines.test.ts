@@ -5,6 +5,9 @@ import { mapAcpUsage } from "../src/adapters/acp.js";
 import { applyPiEvent, mapPiUsage, PiAdapter, type PiState } from "../src/adapters/pi.js";
 import { applyClaudeSdkMessage, buildClaudeAccessOptions, claudeContextUsage, ClaudeCodeAdapter, extractPostCompactSummary, formatClaudeCompactCommand, handleClaudeCanUseTool, type ClaudeMessageState } from "../src/adapters/claude-code.js";
 import { applyCodexNotification, CodexAdapter, handleCodexServerRequest } from "../src/adapters/codex.js";
+import { compareSemver, ENGINE_MIN_VERSIONS, engineInstallHint, findSystemBinary, isVersionCompatible, parseSemver, resolveClaudeBinary, resolveCodexBinary } from "../src/adapters/engine-binaries.js";
+import { prepareSpawnCommand } from "../src/platform.js";
+import { resolveInitialDraftModel } from "../src/ui/storeTypes.js";
 import { ACP_CLIENT_CAPABILITIES, applyAcpSessionUpdate, handleAcpElicitation, type AcpEventState } from "../src/adapters/acp-shared.js";
 import { buildPiAskUserTool } from "../src/adapters/pi.js";
 import {
@@ -32,7 +35,9 @@ test("all engine adapters report capabilities without model calls", async () => 
   assert.equal(agy?.imageInput, true);
   const codex = await adapters.get("codex")?.capabilities();
   assert.ok(codex);
-  assert.match(String(codex.detected_version), /codex-cli/);
+  assert.equal(codex.resume, true);
+  assert.equal(codex.tested_version, "codex-cli 0.172.0");
+  if (codex.detected_version !== undefined) assert.equal(typeof codex.detected_version, "string");
 });
 
 test("adapters map official context occupancy fields into usage", () => {
@@ -382,13 +387,14 @@ test("handleCodexServerRequest maps elicitation requests in form and url modes",
     elicitationId: "el-1", mode: "form",
     requestedSchema: { type: "object", properties: { agree: { type: "boolean" } }, required: ["agree"] },
   };
-  const asked: Array<{ requestId: string; detail: unknown }> = [];
-  const ask = (decision: unknown) => async (requestId: string, _kind: "permission" | "question", detail: unknown) => {
-    asked.push({ requestId, detail });
+  const asked: Array<{ requestId: string; kind: string; detail: unknown }> = [];
+  const ask = (decision: unknown) => async (requestId: string, kind: "permission" | "question", detail: unknown) => {
+    asked.push({ requestId, kind, detail });
     return decision;
   };
   const result = await handleCodexServerRequest(ask({ approved: true, value: { answers: { agree: { value: true } }, status: "answered" } }), "mcpServer/elicitation/request", formParams);
   assert.equal(asked[0]?.requestId, "el-1");
+  assert.equal(asked[0]?.kind, "question");
   const detail = asked[0]?.detail as NormalizedQuestionDetail;
   assert.equal(detail.source, "elicitation");
   assert.deepEqual(result, { action: "accept", content: { agree: true } });
@@ -397,6 +403,49 @@ test("handleCodexServerRequest maps elicitation requests in form and url modes",
   assert.deepEqual(url, { action: "accept" });
   const declined = await handleCodexServerRequest(ask({ approved: false }), "mcpServer/elicitation/request", formParams);
   assert.deepEqual(declined, { action: "decline" });
+});
+
+test("handleCodexServerRequest routes Codex MCP tool-call elicitations as permission approvals", async () => {
+  const asked: Array<{ requestId: string; kind: string; detail: Record<string, unknown> }> = [];
+  const ask = (decision: unknown) => async (requestId: string, kind: "permission" | "question", detail: unknown) => {
+    asked.push({ requestId, kind, detail: detail as Record<string, unknown> });
+    return decision;
+  };
+  const params = {
+    threadId: "thr-1",
+    turnId: "turn-1",
+    serverName: "tomia",
+    mode: "form",
+    message: 'Allow the tomia MCP server to run tool "generate_image"?',
+    requestedSchema: { type: "object", properties: {} },
+    _meta: {
+      codex_approval_kind: "mcp_tool_call",
+      persist: ["session", "always"],
+      tool_description: "Generate a new image",
+      tool_params: { prompt: "app icon", save_path: "assets/icon.png" },
+    },
+  };
+
+  const accepted = await handleCodexServerRequest(ask({ approved: true }), "mcpServer/elicitation/request", params);
+  assert.deepEqual(accepted, { action: "accept", content: {} });
+  assert.equal(asked[0]?.kind, "permission");
+  assert.equal(asked[0]?.detail.tool, "mcp__tomia__generate_image");
+  assert.equal(asked[0]?.detail.question, params.message);
+  assert.deepEqual(asked[0]?.detail.input, { prompt: "app icon", save_path: "assets/icon.png" });
+
+  const declined = await handleCodexServerRequest(ask({ approved: false }), "mcpServer/elicitation/request", params);
+  assert.deepEqual(declined, { action: "decline" });
+
+  asked.length = 0;
+  const fallbackAccepted = await handleCodexServerRequest(ask({ approved: true }), "mcpServer/elicitation/request", {
+    serverName: "tomia",
+    mode: "form",
+    message: 'Allow the tomia MCP server to run tool "generate_image"?',
+    requestedSchema: { type: "object", properties: {} },
+  });
+  assert.deepEqual(fallbackAccepted, { action: "accept", content: {} });
+  assert.equal(asked[0]?.kind, "permission");
+  assert.equal(asked[0]?.detail.tool, "mcp__tomia__generate_image");
 });
 
 test("ACP client capabilities and elicitation round-trip follow the question contract", async () => {
@@ -693,4 +742,141 @@ test("pi updateConfig hot-swaps effort and access with tool gating but rejects m
   assert.equal(await adapter.updateConfig!({ sessionId: "s1" }, { access: "write" }), true);
   assert.deepEqual(toolSets.at(-1), ["read", "bash", "edit", "write", "grep", "find", "ls", "artifact_get", "ask_user"]);
   assert.equal(await adapter.updateConfig!({ sessionId: "s1" }, { model: "m2" }), false);
+});
+
+test("findSystemBinary resolves POSIX and Windows binaries across PATH and standard install dirs", () => {
+  const posixFiles = new Set(["/home/u/.local/bin/claude", "/custom/bin/my-codex"]);
+  const posixOpts = {
+    platform: "darwin" as const,
+    home: "/home/u",
+    env: { PATH: "/usr/bin:/bin" },
+    isFile: (p: string) => posixFiles.has(p),
+  };
+  assert.equal(findSystemBinary("claude", undefined, posixOpts), "/home/u/.local/bin/claude");
+  assert.equal(findSystemBinary("codex", "/custom/bin/my-codex", posixOpts), "/custom/bin/my-codex");
+  assert.equal(findSystemBinary("codex", "/custom/bin/missing", posixOpts), undefined);
+  assert.equal(resolveCodexBinary(undefined, posixOpts), "codex");
+  assert.equal(resolveClaudeBinary(undefined, posixOpts), "/home/u/.local/bin/claude");
+
+  const winFiles = new Set([
+    "C:\\Users\\me\\.local\\bin\\claude.exe",
+    "C:\\Users\\me\\AppData\\Roaming\\npm\\codex.cmd",
+    "C:\\Tools\\codex.exe",
+    "C:\\Tools\\codex.cmd",
+  ]);
+  const winOpts = {
+    platform: "win32" as const,
+    home: "C:\\Users\\me",
+    env: { Path: "C:\\Windows\\System32", USERPROFILE: "C:\\Users\\me", APPDATA: "C:\\Users\\me\\AppData\\Roaming" },
+    isFile: (p: string) => winFiles.has(p),
+  };
+  assert.equal(findSystemBinary("claude", undefined, winOpts), "C:\\Users\\me\\.local\\bin\\claude.exe");
+  assert.equal(findSystemBinary("codex", undefined, winOpts), "C:\\Users\\me\\AppData\\Roaming\\npm\\codex.cmd");
+  assert.equal(
+    findSystemBinary("codex", undefined, { ...winOpts, env: { ...winOpts.env, Path: "C:\\Tools" } }),
+    "C:\\Tools\\codex.exe",
+  );
+});
+
+test("prepareSpawnCommand unwraps Windows npm cmd shims without shell injection", () => {
+  const cmdPath = "C:\\Users\\me\\AppData\\Roaming\\npm\\codex.cmd";
+  const jsPath = "C:\\Users\\me\\AppData\\Roaming\\npm\\node_modules\\@openai\\codex\\bin\\codex.js";
+  const shim = `@ECHO off\r\n"%_prog%"  "%dp0%\\node_modules\\@openai\\codex\\bin\\codex.js" %*\r\n`;
+
+  const withNode = prepareSpawnCommand(cmdPath, ["app-server", "--stdio"], {
+    platform: "win32",
+    env: { Path: "C:\\Program Files\\nodejs" },
+    isFile: (p) => p === cmdPath || p === jsPath || p === "C:\\Program Files\\nodejs\\node.exe",
+    readText: () => shim,
+  });
+  assert.deepEqual(withNode, {
+    command: "C:\\Program Files\\nodejs\\node.exe",
+    args: [jsPath, "app-server", "--stdio"],
+    shell: false,
+  });
+
+  const withoutNode = prepareSpawnCommand(cmdPath, ["--version"], {
+    platform: "win32",
+    env: { Path: "C:\\Windows" },
+    isFile: (p) => p === cmdPath || p === jsPath,
+    readText: () => shim,
+  });
+  assert.equal(withoutNode.shell, false);
+  assert.equal(withoutNode.command, process.execPath);
+  assert.deepEqual(withoutNode.args, [jsPath, "--version"]);
+  assert.deepEqual(withoutNode.envPatch, { ELECTRON_RUN_AS_NODE: "1" });
+
+  const plainBat = prepareSpawnCommand("C:\\Tools\\custom.bat", ["--version"], {
+    platform: "win32",
+    env: {},
+    isFile: (p) => p === "C:\\Tools\\custom.bat",
+    readText: () => "@echo off\r\necho custom 1.0.0\r\n",
+  });
+  assert.equal(plainBat.shell, true);
+
+  const exe = prepareSpawnCommand("C:\\Users\\me\\.local\\bin\\claude.exe", ["--version"], { platform: "win32" });
+  assert.deepEqual(exe, { command: "C:\\Users\\me\\.local\\bin\\claude.exe", args: ["--version"], shell: false });
+});
+
+test("semver parsing, version compatibility, and platform install hints work deterministically", () => {
+  assert.deepEqual(parseSemver("2.1.348 (Claude Code)"), [2, 1, 348]);
+  assert.deepEqual(parseSemver("codex-cli 0.167.0"), [0, 167, 0]);
+  assert.equal(parseSemver("custom-build"), undefined);
+  assert.ok(compareSemver([2, 1, 348], [2, 1, 261]) > 0);
+  assert.ok(compareSemver([2, 1, 200], [2, 1, 261]) < 0);
+
+  assert.equal(isVersionCompatible("2.1.348 (Claude Code)", ENGINE_MIN_VERSIONS["claude-code"]), true);
+  assert.equal(isVersionCompatible("2.1.200 (Claude Code)", ENGINE_MIN_VERSIONS["claude-code"]), false);
+  assert.equal(isVersionCompatible("codex-cli 0.167.0", ENGINE_MIN_VERSIONS.codex), true);
+  assert.equal(isVersionCompatible("codex-cli 0.90.0", ENGINE_MIN_VERSIONS.codex), false);
+  assert.equal(isVersionCompatible("custom-wrapper", ENGINE_MIN_VERSIONS.codex), true);
+  assert.equal(isVersionCompatible(undefined, ENGINE_MIN_VERSIONS.codex), false);
+
+  assert.match(engineInstallHint("claude-code", "win32")?.command ?? "", /install\.ps1/);
+  assert.match(engineInstallHint("claude-code", "darwin")?.command ?? "", /install\.sh/);
+  assert.equal(engineInstallHint("codex", "win32")?.command, "npm install -g @openai/codex");
+  assert.equal(engineInstallHint("pi", "darwin"), undefined);
+});
+
+test("adapters throw actionable errors when custom binary path does not exist", async () => {
+  const codex = new CodexAdapter();
+  const codexHandle = await codex.open({
+    sessionId: "missing-codex", workerId: "w1", role: "interactive", cwd: process.cwd(),
+    access: "write", sandbox: "L1", systemPrompt: "", env: {}, logDir: process.cwd(),
+    command: "/nonexistent/path/to/codex",
+  });
+  await assert.rejects(() => codex.sendTurn(codexHandle, { text: "hi", messageId: "m1" }), /未检测到 Codex CLI/);
+
+  const claude = new ClaudeCodeAdapter();
+  const claudeHandle = await claude.open({
+    sessionId: "missing-claude", workerId: "w2", role: "interactive", cwd: process.cwd(),
+    access: "write", sandbox: "L1", systemPrompt: "", env: {}, logDir: process.cwd(),
+    command: "/nonexistent/path/to/claude",
+  });
+  await assert.rejects(() => claude.sendTurn(claudeHandle, { text: "hi", messageId: "m2" }), /未检测到 Claude Code CLI/);
+});
+
+test("resolveInitialDraftModel falls back to installed compatible engine and embedded pi", () => {
+  const baseDiscovery = {
+    magpie: { status: "not_found" as const, base_url: "http://127.0.0.1:3425", configured_providers: [], models: [] },
+    detected_at: "2026-01-01T00:00:00.000Z",
+    engines: [
+      { engine: "codex" as const, installed: false, native_authenticated: false, capabilities: {} },
+      { engine: "claude-code" as const, installed: true, version_compatible: false, native_authenticated: true, capabilities: {} },
+      { engine: "pi" as const, installed: true, native_authenticated: false, capabilities: {} },
+    ],
+  };
+  const fellBackToPi = resolveInitialDraftModel({ engine: "codex", provider_source: "native" }, baseDiscovery);
+  assert.equal(fellBackToPi.engine, "pi");
+
+  const withCompatibleClaude = {
+    ...baseDiscovery,
+    engines: [
+      { engine: "codex" as const, installed: false, native_authenticated: false, capabilities: {} },
+      { engine: "claude-code" as const, installed: true, version_compatible: true, native_authenticated: true, capabilities: {} },
+      { engine: "pi" as const, installed: true, native_authenticated: false, capabilities: {} },
+    ],
+  };
+  const fellBackToClaude = resolveInitialDraftModel({ engine: "codex", provider_source: "native" }, withCompatibleClaude);
+  assert.equal(fellBackToClaude.engine, "claude-code");
 });

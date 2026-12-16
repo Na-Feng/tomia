@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { terminateProcessTree } from "./platform.js";
+import { prepareSpawnCommand, terminateProcessTree } from "./platform.js";
 
 export interface ProcessCommandResult {
   code: number;
@@ -30,7 +30,10 @@ export class ProcessSupervisor {
   }
 
   spawn(command: string, args: string[], cwd: string, env: Record<string, string> = {}): ChildProcess {
-    const child = spawn(command, args, { cwd, env: { ...process.env, ...env }, windowsHide: true, detached: process.platform !== "win32", stdio: ["pipe", "pipe", "pipe"] });
+    const mergedEnv = { ...process.env, ...env };
+    const prepared = prepareSpawnCommand(command, args, { env: mergedEnv });
+    const spawnEnv = prepared.envPatch ? { ...mergedEnv, ...prepared.envPatch } : mergedEnv;
+    const child = spawn(prepared.command, prepared.args, { cwd, env: spawnEnv, shell: prepared.shell, windowsHide: true, detached: process.platform !== "win32", stdio: ["pipe", "pipe", "pipe"] });
     if (child.pid) this.active.add(child.pid);
     const label = `${command} ${args.join(" ")}`.trim();
     this.logger?.("process.spawned", { pid: child.pid, label, cwd, managed: true });
@@ -65,7 +68,10 @@ export class ProcessSupervisor {
     const label = `${command} ${args.join(" ")}`.trim();
     const startedAt = Date.now();
     return new Promise((resolveResult, reject) => {
-      const child = spawn(command, args, { cwd, env: { ...process.env, ...env }, windowsHide: true, detached: process.platform !== "win32", stdio: ["ignore", "pipe", "pipe"] });
+      const mergedEnv = { ...process.env, ...env };
+      const prepared = prepareSpawnCommand(command, args, { env: mergedEnv });
+      const spawnEnv = prepared.envPatch ? { ...mergedEnv, ...prepared.envPatch } : mergedEnv;
+      const child = spawn(prepared.command, prepared.args, { cwd, env: spawnEnv, shell: prepared.shell, windowsHide: true, detached: process.platform !== "win32", stdio: ["ignore", "pipe", "pipe"] });
       if (child.pid) this.active.add(child.pid);
       this.logger?.("process.spawned", { pid: child.pid, label, cwd });
       let stdout = "";

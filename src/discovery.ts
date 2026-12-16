@@ -6,8 +6,9 @@ import { Readable, Writable } from "node:stream";
 import { promisify } from "node:util";
 import { client, methods, ndJsonStream } from "@agentclientprotocol/sdk";
 import { resolveAgyBinary } from "./adapters/acp-shared.js";
-import { resolveCodexBinary } from "./adapters/rpc.js";
+import { ENGINE_MIN_VERSIONS, engineInstallHint, findSystemBinary, isVersionCompatible } from "./adapters/engine-binaries.js";
 import { isKnownImageModelId } from "./image-gen.js";
+import { prepareSpawnCommand } from "./platform.js";
 import { TOMIA_VERSION } from "./version.js";
 import type { DiscoveredEngine, DiscoveredModel, DiscoverySnapshot, EngineAdapter, EngineName, EngineSettingsRecord, SafeCustomProvider } from "./types.js";
 
@@ -186,26 +187,44 @@ async function probeEngines(adapters: Map<string, EngineAdapter>, home: string, 
       try { capabilities = await adapter.capabilities(); } catch { capabilities = {}; }
     }
     if (engine === "codex") {
-      const version = await probeVersion(engineSettings?.codex_binary?.trim() || resolveCodexBinary());
+      const resolvedPath = findSystemBinary("codex", engineSettings?.codex_binary, { home });
+      const version = resolvedPath ? await probeVersion(resolvedPath) : undefined;
+      const minVersion = ENGINE_MIN_VERSIONS.codex;
+      const compatible = version ? isVersionCompatible(version, minVersion) : undefined;
+      const installHint = engineInstallHint("codex");
       const authExists = existsSync(resolve(home, ".codex/auth.json")) || Boolean(process.env.OPENAI_API_KEY);
       const toml = readTextFile(resolve(home, ".codex/config.toml"));
       const modelMatch = /^\s*model\s*=\s*"([^"]+)"/m.exec(toml);
       return {
-        engine, installed: Boolean(version), ...(version ? { version } : {}),
+        engine, installed: Boolean(version),
+        ...(version ? { version } : {}),
+        ...(resolvedPath && version ? { resolved_path: resolvedPath } : {}),
+        ...(minVersion ? { min_version: minVersion } : {}),
+        ...(compatible !== undefined ? { version_compatible: compatible } : {}),
+        ...(installHint ? { install_hint: installHint } : {}),
         native_authenticated: authExists || /^\s*model_provider\s*=/m.test(toml),
         ...(modelMatch?.[1] ? { native_default_model: modelMatch[1] } : {}),
         capabilities,
       };
     }
     if (engine === "claude-code") {
-      const version = await probeVersion(engineSettings?.claude_binary?.trim() || "claude");
+      const resolvedPath = findSystemBinary("claude", engineSettings?.claude_binary, { home });
+      const version = resolvedPath ? await probeVersion(resolvedPath) : undefined;
+      const minVersion = ENGINE_MIN_VERSIONS["claude-code"];
+      const compatible = version ? isVersionCompatible(version, minVersion) : undefined;
+      const installHint = engineInstallHint("claude-code");
       const settings = readJsonFile(resolve(home, ".claude/settings.json"));
       const envBlock = (settings?.env ?? {}) as Record<string, unknown>;
       const authExists = existsSync(resolve(home, ".claude/.credentials.json"))
         || Boolean(envBlock.ANTHROPIC_AUTH_TOKEN || envBlock.ANTHROPIC_API_KEY || process.env.ANTHROPIC_API_KEY);
       const model = typeof settings?.model === "string" ? settings.model : (typeof envBlock.ANTHROPIC_MODEL === "string" ? envBlock.ANTHROPIC_MODEL : undefined);
       return {
-        engine, installed: Boolean(version), ...(version ? { version } : {}),
+        engine, installed: Boolean(version),
+        ...(version ? { version } : {}),
+        ...(resolvedPath && version ? { resolved_path: resolvedPath } : {}),
+        ...(minVersion ? { min_version: minVersion } : {}),
+        ...(compatible !== undefined ? { version_compatible: compatible } : {}),
+        ...(installHint ? { install_hint: installHint } : {}),
         native_authenticated: authExists, ...(model ? { native_default_model: model } : {}),
         capabilities,
       };
@@ -403,9 +422,15 @@ async function probeAntigravityAcp(binary: string, home: string, runtimeDir?: st
 async function probeAntigravity(home: string, capabilities: Record<string, unknown>, engineSettings?: EngineSettingsRecord, runtimeDir?: string, forceRefresh?: boolean): Promise<DiscoveredEngine> {
   const customBinary = engineSettings?.agy_binary?.trim();
   const binary = resolveAgyBinary(customBinary, home);
+  const installHint = engineInstallHint("antigravity");
   const version = await probeVersion(binary);
   if (!version) {
-    return { engine: "antigravity", installed: false, native_authenticated: false, auth_hint: "未检测到 agy CLI，请先安装 Antigravity CLI", capabilities };
+    return {
+      engine: "antigravity", installed: false, native_authenticated: false,
+      auth_hint: "未检测到 agy CLI，请先安装 Antigravity CLI",
+      ...(installHint ? { install_hint: installHint } : {}),
+      capabilities,
+    };
   }
   const settings = readJsonFile(resolve(home, ".gemini/antigravity-cli/settings.json"));
   const settingsModel = typeof settings?.model === "string" && settings.model.trim() ? settings.model.trim() : undefined;
@@ -467,7 +492,9 @@ function buildAgyEngine(result: AgyProbeResult, version: string, settingsModel: 
 
 async function probeVersion(command: string): Promise<string | undefined> {
   try {
-    const { stdout } = await execFileAsync(command, ["--version"], { timeout: 3000 });
+    const prepared = prepareSpawnCommand(command, ["--version"]);
+    const env = prepared.envPatch ? { ...process.env, ...prepared.envPatch } : process.env;
+    const { stdout } = await execFileAsync(prepared.command, prepared.args, { timeout: 3000, env, shell: prepared.shell, windowsHide: true });
     return stdout.trim() || undefined;
   } catch {
     return undefined;

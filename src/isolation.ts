@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import type { Database } from "./db.js";
 import type { EnvironmentSpec, LeaseRecord, RoleSpec, SessionSpec } from "./types.js";
 import { runCommand } from "./git.js";
-import { isWithinDirectory, shellCommand, terminateProcessTree } from "./platform.js";
+import { isWithinDirectory, prepareSpawnCommand, shellCommand, terminateProcessTree } from "./platform.js";
 
 export class LeaseManager {
   private allocation = Promise.resolve();
@@ -104,7 +104,9 @@ export class ProcessGroups {
 
   spawn(key: string, command: string, args: string[], options: { cwd: string; env: Record<string, string | undefined>; sandbox: RoleSpec["sandbox"] }): ChildProcess {
     const wrapped = sandboxCommand({ sandbox: options.sandbox, cwd: options.cwd }, command, args);
-    const child = spawn(wrapped.command, wrapped.args, { cwd: options.cwd, env: options.env, detached: process.platform !== "win32", windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
+    const prepared = prepareSpawnCommand(wrapped.command, wrapped.args, { env: options.env });
+    const spawnEnv = prepared.envPatch ? { ...options.env, ...prepared.envPatch } : options.env;
+    const child = spawn(prepared.command, prepared.args, { cwd: options.cwd, env: spawnEnv, shell: prepared.shell, detached: process.platform !== "win32", windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
     if (!child.pid) throw new Error(`Failed to spawn ${command}`);
     this.groups.set(key, child);
     child.on("exit", () => this.groups.delete(key));

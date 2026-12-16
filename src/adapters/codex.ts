@@ -2,7 +2,8 @@ import type { ChildProcess } from "node:child_process";
 import type { EngineAdapter, EngineEvent, SessionHandle, SessionSpec, TurnInput, TurnReceipt, Usage } from "../types.js";
 import { errorMessage } from "../log.js";
 import { AsyncQueue } from "./util.js";
-import { RpcProcess, resolveCodexBinary } from "./rpc.js";
+import { RpcProcess } from "./rpc.js";
+import { findSystemBinary } from "./engine-binaries.js";
 import { processSupervisor } from "../process-supervisor.js";
 import { runCommand } from "../git.js";
 import { TOMIA_VERSION } from "../version.js";
@@ -27,9 +28,20 @@ export class CodexAdapter implements EngineAdapter {
   private readonly states = new Map<string, CodexState>();
 
   async capabilities(): Promise<Record<string, unknown>> {
-    const result = await runCommand(resolveCodexBinary(), ["--version"], process.cwd());
-    if (result.code !== 0) throw new Error(`Codex version check failed: ${result.stderr}`);
-    return { resume: true, interrupt: true, steer: "native", permissionCallback: true, compactionEvent: true, structuredOutput: true, nativeSandbox: true, imageInput: true, usageReporting: "tokens", detected_version: result.stdout.trim(), tested_version: "codex-cli 0.172.0" };
+    let detectedVersion: string | undefined;
+    const binary = findSystemBinary("codex");
+    if (binary) {
+      try {
+        const result = await runCommand(binary, ["--version"], process.cwd(), {}, 3000);
+        if (result.code === 0 && result.stdout.trim()) detectedVersion = result.stdout.trim();
+      } catch { /* codex binary unavailable */ }
+    }
+    return {
+      resume: true, interrupt: true, steer: "native", permissionCallback: true, compactionEvent: true,
+      structuredOutput: true, nativeSandbox: true, imageInput: true, usageReporting: "tokens",
+      ...(detectedVersion ? { detected_version: detectedVersion } : {}),
+      tested_version: "codex-cli 0.172.0",
+    };
   }
 
   async open(spec: SessionSpec): Promise<SessionHandle> {
@@ -135,7 +147,10 @@ export class CodexAdapter implements EngineAdapter {
 
   private async ensureProcess(state: CodexState): Promise<void> {
     if (state.rpc) return;
-    const binary = state.spec.command ?? resolveCodexBinary();
+    const binary = findSystemBinary("codex", state.spec.command);
+    if (!binary) {
+      throw new Error("未检测到 Codex CLI，请先运行 npm install -g @openai/codex 或在「设置 → 引擎」中指定路径");
+    }
     const args = state.spec.args ?? ["app-server", "--stdio"];
     const env = { ...state.spec.env, ...(state.spec.mcpToken ? { TOMIA_SESSION_TOKEN: state.spec.mcpToken } : {}) };
     const child = processSupervisor.spawn(binary, args, state.spec.cwd, env);
@@ -286,12 +301,61 @@ export async function handleCodexServerRequest(
     return buildCodexUserInputResponse(normalized, decision);
   }
   if (method === "mcpServer/elicitation/request") {
-    const requestId = String(detail.elicitationId ?? detail.itemId ?? `elicitation-${Date.now()}`);
+    const requestId = String(detail.elicitationId ?? detail.itemId ?? `elicitation-${Date.now()}-${Math.random().toString(16).slice(2)}`);
+    const mcpApproval = buildCodexMcpToolCallApproval(detail);
+    if (mcpApproval) {
+      const decision = await ask(requestId, "permission", { method, ...mcpApproval });
+      return isApproved(decision) ? { action: "accept", content: {} } : { action: "decline" };
+    }
     const normalized = normalizeElicitationToQuestion(detail);
     const decision = await ask(requestId, "question", normalized);
     return buildElicitationResponse(normalized, decision);
   }
   throw new Error(`Unsupported Codex server request: ${method}`);
+}
+
+const CODEX_MCP_TOOL_APPROVAL_RE = /^Allow the .+? MCP server to run tool "([^"]+)"\??$/i;
+const CODEX_MCP_RUN_TOOL_RE = /\brun tool "([^"]+)"/i;
+
+function isRecord(value: unknown): value is RecordValue {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function nonEmptyString(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
+}
+
+function hasEmptySchemaProperties(detail: RecordValue): boolean {
+  const schema = isRecord(detail.requestedSchema) ? detail.requestedSchema : undefined;
+  if (!schema) return true;
+  const props = isRecord(schema.properties) ? schema.properties : undefined;
+  return !props || Object.keys(props).length === 0;
+}
+
+function buildCodexMcpToolCallApproval(detail: RecordValue): RecordValue | undefined {
+  const meta = isRecord(detail._meta) ? detail._meta : undefined;
+  const message = nonEmptyString(detail.message);
+  const strictMatch = message ? CODEX_MCP_TOOL_APPROVAL_RE.exec(message)?.[1] : undefined;
+  const isToolApproval = meta?.codex_approval_kind === "mcp_tool_call"
+    || (detail.mode === "form" && hasEmptySchemaProperties(detail) && Boolean(strictMatch));
+  if (!isToolApproval) return undefined;
+  const serverName = nonEmptyString(detail.serverName);
+  const rawToolName = nonEmptyString(meta?.tool_name) ?? nonEmptyString(meta?.toolName)
+    ?? nonEmptyString(detail.toolName) ?? nonEmptyString(detail.tool)
+    ?? strictMatch ?? (message ? CODEX_MCP_RUN_TOOL_RE.exec(message)?.[1] : undefined);
+  const tool = serverName && rawToolName
+    ? `mcp__${serverName}__${rawToolName}`
+    : (rawToolName ?? (serverName ? `mcp__${serverName}` : "mcp_tool_call"));
+  const input = isRecord(meta?.tool_params) ? meta.tool_params : {};
+  const description = nonEmptyString(meta?.tool_description);
+  return {
+    tool,
+    input,
+    ...(serverName ? { serverName } : {}),
+    ...(rawToolName ? { toolName: rawToolName } : {}),
+    ...(message ? { question: message, message } : {}),
+    ...(description ? { description } : {}),
+  };
 }
 
 function isToolItem(item: RecordValue): boolean {

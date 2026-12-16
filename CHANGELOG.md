@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.3] - 2026-12-16
+
+### Added
+- Engine binary auto-discovery (`src/adapters/engine-binaries.ts`): searches `PATH` and common install directories (including Windows `%APPDATA%\npm`, `%USERPROFILE%\.local\bin`, `%LOCALAPPDATA%`), honors `PATHEXT` shims, and reports `resolved_path` / `min_version` / `version_compatible` / `install_hint` in discovery.
+- Windows `.cmd` / `.bat` shim launching via `prepareSpawnCommand` (`src/platform.ts`), resolving known npm shims to their underlying script through Node.
+- Settings → Engines: "重新探测" button, resolved binary path, outdated-version warning, and copyable install/upgrade command with docs link.
+- Model selector: blocking state for missing or outdated engines with copyable install/upgrade command and discovery loading indicator.
+- Question cards: approve/decline controls for zero-question approval requests (Codex MCP tool-call elicitations).
+- Directory picker: recent/browse views, home-relative breadcrumbs, search filtering, direct path input, and keyboard navigation.
+- Redesigned dark app icons (`desktop/build/icon.png` / `icon.ico` / `icon.icns`) with fully populated, transparent-cornered frames.
+
+### Changed
+- Codex adapter no longer fails capabilities probing when the CLI is absent, and maps `mcpServer/elicitation/request` MCP tool approvals to permission prompts.
+- Desktop Windows env PATH adds `%USERPROFILE%\.local\bin` and `%APPDATA%\npm`.
+- Desktop packaging uses `compression: maximum` and prunes sourcemaps, type declarations, `@types`, and platform-specific Claude SDK binaries from the staged server; `npm ci` skips optional dependencies.
+- Removed the bundled `@openai/codex` dependency; Codex CLI is now discovered from the system.
+
+### Fixed
+- Engine probing runs `.cmd`/`.bat` shims safely with a hidden Windows window and no shell injection.
+
 ## [0.0.2] - 2026-12-15
 
 ### Fixed

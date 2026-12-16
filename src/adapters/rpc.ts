@@ -1,7 +1,5 @@
-import { createRequire } from "node:module";
 import type { ChildProcess } from "node:child_process";
 import { createInterface } from "node:readline";
-import { dirname, resolve } from "node:path";
 import { processSupervisor } from "../process-supervisor.js";
 
 interface RpcMessage {
@@ -88,21 +86,4 @@ export class RpcProcess {
     this.pending.clear();
     this.onFailure(error);
   }
-}
-
-export function resolveCodexBinary(platform: NodeJS.Platform = process.platform, arch: NodeJS.Architecture = process.arch): string {
-  const require = createRequire(import.meta.url);
-  const key = `${platform}-${arch}`;
-  const entries: Record<string, { packageName: string; vendor: string; binary: string }> = {
-    "darwin-arm64": { packageName: "@openai/codex-darwin-arm64", vendor: "aarch64-apple-darwin", binary: "codex" },
-    "darwin-x64": { packageName: "@openai/codex-darwin-x64", vendor: "x86_64-apple-darwin", binary: "codex" },
-    "linux-x64": { packageName: "@openai/codex-linux-x64", vendor: "x86_64-unknown-linux-musl", binary: "codex" },
-    "linux-arm64": { packageName: "@openai/codex-linux-arm64", vendor: "aarch64-unknown-linux-musl", binary: "codex" },
-    "win32-x64": { packageName: "@openai/codex-win32-x64", vendor: "x86_64-pc-windows-msvc", binary: "codex.exe" },
-    "win32-arm64": { packageName: "@openai/codex-win32-arm64", vendor: "aarch64-pc-windows-msvc", binary: "codex.exe" },
-  };
-  const entry = entries[key];
-  if (!entry) throw new Error(`No bundled Codex binary for ${key}`);
-  const packagePath = require.resolve(`${entry.packageName}/package.json`);
-  return resolve(dirname(packagePath), "vendor", entry.vendor, "bin", entry.binary);
 }

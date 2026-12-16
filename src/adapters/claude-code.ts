@@ -9,6 +9,7 @@ import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import { AsyncQueue } from "./util.js";
+import { findSystemBinary } from "./engine-binaries.js";
 import { buildClaudeAskUserQuestionResponse, buildElicitationResponse, normalizeClaudeAskUserQuestion, normalizeElicitationToQuestion, normalizeGenericQuestion } from "./question-shared.js";
 
 export interface ClaudeMessageState {
@@ -151,10 +152,15 @@ export class ClaudeCodeAdapter implements EngineAdapter {
   private start(state: ClaudeState, input: TurnInput): void {
     resetClaudeMessageState(state);
     state.resumed = Boolean(state.spec.engineSessionRef);
+    const claudeBinary = findSystemBinary("claude", state.spec.command);
+    if (!claudeBinary) {
+      throw new Error("未检测到 Claude Code CLI，请先安装 Claude Code 或在「设置 → 引擎」中指定路径");
+    }
     const env = state.spec.mcpToolTimeoutSec && !state.spec.env.MCP_TOOL_TIMEOUT
       ? { ...state.spec.env, MCP_TOOL_TIMEOUT: String(state.spec.mcpToolTimeoutSec * 1000) }
       : state.spec.env;
     const options: Options = {
+      pathToClaudeCodeExecutable: claudeBinary,
       cwd: state.spec.cwd,
       env,
       ...(state.spec.model ? { model: state.spec.model } : {}),
@@ -174,7 +180,7 @@ export class ClaudeCodeAdapter implements EngineAdapter {
       ...(input.maxBudgetUsd ? { maxBudgetUsd: input.maxBudgetUsd } : {}),
       ...(state.spec.mcpUrl && state.spec.mcpToken ? { mcpServers: { tomia: { type: "http" as const, url: state.spec.mcpUrl, headers: { Authorization: `Bearer ${state.spec.mcpToken}` } } } } : {}),
       spawnClaudeCodeProcess: (spawn) => {
-        const child = this.processes.spawn(state.spec.sessionId, state.spec.command ?? spawn.command, spawn.args, { cwd: spawn.cwd ?? state.spec.cwd, env: spawn.env, sandbox: state.spec.sandbox });
+        const child = this.processes.spawn(state.spec.sessionId, spawn.command, spawn.args, { cwd: spawn.cwd ?? state.spec.cwd, env: spawn.env, sandbox: state.spec.sandbox });
         if (child.pid) state.spec.onProcess?.(child.pid);
         return child as unknown as SpawnedProcess;
       },

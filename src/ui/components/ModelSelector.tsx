@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { IconCheck, IconClose, IconImageOff, IconDesktop, IconPlug, IconRefresh, IconWorkflow, IconSearch, IconStar, iconForBrand } from "../icons";
+import { IconCheck, IconClose, IconCopy, IconImageOff, IconDesktop, IconPlug, IconRefresh, IconSettings, IconWarning, IconWorkflow, IconSearch, IconStar, iconForBrand } from "../icons";
 import { engineBrandSlug, modelBrandSlug, providerBrandSlug, type BrandSlug } from "../../brands";
 import { Tooltip } from "./Overlay";
 import { contextWindowTooltip, formatContextWindow } from "./ComposerStatus";
@@ -132,10 +132,12 @@ export function ModelSelector({
 }) {
   const pinnedModels = useWorkbenchSelector((s) => s.prefs.pinnedModels);
   const [filter, setFilter] = useState("");
+  const discoveryLoading = useWorkbenchSelector((s) => s.discoveryLoading);
   const [browseEngine, setBrowseEngine] = useState(value.engine);
   const [customModel, setCustomModel] = useState(() => value.provider_source === "native" ? (value.model ?? "") : "");
   const [customOpen, setCustomOpen] = useState(false);
   const [highlight, setHighlight] = useState(-1);
+  const [copiedCmd, setCopiedCmd] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
   const customInputRef = useRef<HTMLInputElement>(null);
   const didInitialScroll = useRef(false);
@@ -245,10 +247,16 @@ export function ModelSelector({
   const customNativeHaystack = ["指定其他原生模型", "自定义原生模型", "本机原生", customModel.trim()].join(" ").toLowerCase();
   const showCustomNative = canSpecifyNative && (!query || customNativeHaystack.includes(query) || customModel.trim().toLowerCase().includes(query));
   const antigravityLocked = browseEngine === "antigravity" && Boolean(engineInfo?.installed) && !engineInfo?.native_authenticated;
+  const engineMissing = Boolean(engineInfo && !engineInfo.installed);
+  const engineOutdated = Boolean(engineInfo?.installed && engineInfo.version_compatible === false);
+  const engineBlocked = engineMissing || engineOutdated;
   const compatibleCustomCount = rows.filter((row) => row.source === "custom").length;
-  const noUsableEngine = canRouteProviders && !engineInfo?.native_authenticated && compatibleCustomCount === 0 && magpie?.status !== "online";
+  const noUsableEngine = !engineBlocked && canRouteProviders && !engineInfo?.native_authenticated && compatibleCustomCount === 0 && magpie?.status !== "online";
   const browseDiffers = browseEngine !== value.engine;
   const browseLabel = ENGINE_LABELS[browseEngine] ?? browseEngine;
+  const installCommand = engineOutdated
+    ? (engineInfo?.install_hint?.upgrade_command ?? engineInfo?.install_hint?.command)
+    : engineInfo?.install_hint?.command;
 
   const selectedRow = value.engine === browseEngine ? rows.find((row) => row.source === "native" ? value.provider_source === "native" && value.model === row.model : row.source === value.provider_source && value.provider_id === row.providerId && row.model === value.model) : undefined;
   const defaultNativeRow = rows.find((row) => row.isDefault);
@@ -309,6 +317,7 @@ export function ModelSelector({
   }
 
   function activateKeyboardItem() {
+    if (engineBlocked) return;
     const item = keyboardItems[activeIndex >= 0 ? activeIndex : 0];
     if (!item) return;
     if (item.kind === "native") {
@@ -317,6 +326,13 @@ export function ModelSelector({
       return;
     }
     if (item.row) pickModel(selectionFor(item.row), true);
+  }
+
+  function copyInstallCommand(text: string) {
+    void navigator.clipboard?.writeText(text).then(() => {
+      setCopiedCmd(true);
+      window.setTimeout(() => setCopiedCmd(false), 1500);
+    }).catch(() => undefined);
   }
 
   function pickModel(next: ModelSelection, complete = false) {
@@ -363,9 +379,10 @@ export function ModelSelector({
     pickModel(nativeSelection(customModel.trim() || undefined), complete);
   }
 
-  function engineTooltip(item: { id: EngineName; label: string }, info: DiscoverySnapshot["engines"][number] | undefined, disabled: boolean, ready: boolean): string {
+  function engineTooltip(item: { id: EngineName; label: string }, info: DiscoverySnapshot["engines"][number] | undefined, missing: boolean, outdated: boolean, ready: boolean): string {
     const name = ENGINE_LABELS[item.id] ?? item.label;
-    if (disabled) return `${name} 未安装`;
+    if (missing) return `${name} 未安装 · 点击查看安装指引`;
+    if (outdated) return `${name} 版本过旧（需 >= ${info?.min_version}）· 点击查看升级指引`;
     if (item.id === "acp") {
       if (info?.installed && info.native_authenticated) return "ACP 自定义协议引擎 · 已就绪";
       if (info?.installed) return "ACP 自定义协议引擎 · 未配置启动命令";
@@ -433,26 +450,26 @@ export function ModelSelector({
       <div className="flex shrink-0 rounded-lg bg-[var(--panel-alt)] p-1 border border-[var(--border)]">
         {engineItems.map((item) => {
           const info = discovery?.engines.find((e) => e.engine === item.id);
-          const disabled = Boolean(info && !info.installed);
+          const missing = Boolean(info && !info.installed);
+          const outdated = Boolean(info?.installed && info.version_compatible === false);
           const customReady = customProviders.some((provider) => provider.enabled && provider.compatible_engines.includes(item.id) && provider.models.some((m) => m.enabled));
           const magpieReady = magpie?.status === "online" && ROUTABLE_ENGINES.has(item.id);
-          const ready = Boolean(info?.installed && (info.native_authenticated || (item.id !== "antigravity" && item.id !== "acp" && (customReady || magpieReady))));
+          const ready = Boolean(info?.installed && !outdated && (info.native_authenticated || (item.id !== "antigravity" && item.id !== "acp" && (customReady || magpieReady))));
           const active = browseEngine === item.id;
           const slug = engineBrandSlug(item.id);
           const EngineIcon = slug ? iconForBrand(slug) : undefined;
           return (
-            <Tooltip key={item.id} content={engineTooltip(item, info, disabled, ready)}>
+            <Tooltip key={item.id} content={engineTooltip(item, info, missing, outdated, ready)}>
               <button
                 type="button"
-                aria-disabled={disabled}
                 onClick={() => {
-                  if (disabled) return;
+                  setCopiedCmd(false);
                   setBrowseEngine(item.id);
                 }}
-                className={`flex h-7 min-w-0 flex-auto items-center justify-center gap-2 rounded-md px-2 text-xs font-medium transition-colors cursor-pointer aria-disabled:opacity-35 aria-disabled:cursor-not-allowed ${active ? "bg-[var(--panel)] text-[var(--text)] surface-card" : "text-[var(--muted)] hover:text-[var(--text)]"}`}
+                className={`flex h-7 min-w-0 flex-auto items-center justify-center gap-2 rounded-md px-2 text-xs font-medium transition-colors cursor-pointer ${active ? "bg-[var(--panel)] text-[var(--text)] surface-card" : missing || outdated ? "text-[var(--muted)]/70 hover:text-[var(--text)]" : "text-[var(--muted)] hover:text-[var(--text)]"}`}
               >
                 {EngineIcon && <EngineIcon size={12} className={`shrink-0 ${ready ? "text-[var(--text-secondary)]" : "text-[var(--muted)]"}`} />}
-                <span className={`h-1.5 w-1.5 rounded-full ${ready ? "bg-[var(--ok)]" : "bg-[var(--muted)]/40"}`} />
+                <span className={`h-1.5 w-1.5 rounded-full ${ready ? "bg-[var(--ok)]" : missing || outdated ? "bg-[var(--warn)]" : "bg-[var(--muted)]/40"}`} />
                 <span className="truncate">{item.label}</span>
               </button>
             </Tooltip>
@@ -460,6 +477,78 @@ export function ModelSelector({
         })}
       </div>
 
+      {engineBlocked ? (
+        <div className="space-y-3 rounded-lg border border-[var(--warn)]/35 bg-[var(--panel-alt)] p-4 text-xs">
+          <div className="flex items-start gap-2.5">
+            <IconWarning size={16} className="mt-0.5 shrink-0 text-[var(--warn)]" />
+            <div className="min-w-0 space-y-1">
+              <div className="text-ui font-medium text-[var(--text)]">
+                {engineOutdated ? `${browseLabel} 版本过旧` : `未检测到本机 ${browseLabel} CLI`}
+              </div>
+              <p className="leading-relaxed text-[var(--muted)]">
+                {engineOutdated
+                  ? `当前检测到 ${engineInfo?.version ?? "未知版本"}，Tomia 需要 ${engineInfo?.min_version} 及以上版本以保证协议兼容。`
+                  : `Tomia 复用你电脑上安装的 ${browseLabel} CLI，无需内置臃肿安装包。请先在终端安装，完成后点击「重新检测」。`}
+              </p>
+            </div>
+          </div>
+
+          {installCommand && (
+            <div className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--code-bg)] px-3 py-2">
+              <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap font-mono text-xs text-[var(--text)] select-text">{installCommand}</code>
+              <button
+                type="button"
+                onClick={() => copyInstallCommand(installCommand)}
+                className="flex h-6 shrink-0 items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--panel)] px-2 text-xs text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
+              >
+                {copiedCmd ? <IconCheck size={12} className="text-[var(--ok)]" /> : <IconCopy size={12} />}
+                <span>{copiedCmd ? "已复制" : "复制"}</span>
+              </button>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={discoveryLoading}
+              onClick={() => void store.loadDiscovery(true)}
+              className="flex h-7 items-center gap-1.5 rounded-md bg-[var(--accent)] px-2.5 font-medium text-[var(--on-solid)] transition-opacity hover:opacity-90 disabled:opacity-50 cursor-pointer"
+            >
+              <IconRefresh size={12} className={discoveryLoading ? "animate-spin" : ""} />
+              <span>{discoveryLoading ? "检测中…" : "重新检测"}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => { onSelectComplete?.(value); store.openSettings("engines"); }}
+              className="flex h-7 items-center gap-1.5 rounded-md bg-[var(--panel)] px-2.5 font-medium text-[var(--text-secondary)] ring-1 ring-[var(--border-strong)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
+            >
+              <IconSettings size={12} />
+              <span>手动指定路径</span>
+            </button>
+            {engineInfo?.install_hint?.docs_url && (
+              <a
+                href={engineInfo.install_hint.docs_url}
+                target="_blank"
+                rel="noreferrer"
+                className="ml-auto text-xs text-[var(--muted)] underline underline-offset-2 transition-colors hover:text-[var(--text)]"
+              >
+                官方安装文档
+              </a>
+            )}
+          </div>
+
+          {browseEngine !== "pi" && (
+            <div className="border-t border-[var(--border)] pt-2.5 text-xs text-[var(--muted)]">
+              暂不安装？可先切换到内置的
+              <button type="button" onClick={() => setBrowseEngine("pi")} className="mx-1 font-medium text-[var(--text)] underline underline-offset-2 hover:text-[var(--accent)] cursor-pointer">
+                Pi
+              </button>
+              引擎直接对话。
+            </div>
+          )}
+        </div>
+      ) : (
+      <>
       <div className="relative shrink-0">
         <IconSearch size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--muted)]" />
         <input
@@ -605,6 +694,8 @@ export function ModelSelector({
         <div className="shrink-0 rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] px-3 py-2">
           <EffortSlider value={displayedEffort} options={effortOptions} onChange={pickEffort} />
         </div>
+      )}
+      </>
       )}
     </div>
   );

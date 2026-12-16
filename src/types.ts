@@ -804,10 +804,20 @@ export interface DiscoveredModel {
   compatible_engines?: EngineName[];
 }
 
+export interface EngineInstallHint {
+  command: string;
+  upgrade_command?: string;
+  docs_url: string;
+}
+
 export interface DiscoveredEngine {
   engine: EngineName;
   installed: boolean;
   version?: string;
+  resolved_path?: string;
+  min_version?: string;
+  version_compatible?: boolean;
+  install_hint?: EngineInstallHint;
   native_authenticated: boolean;
   native_default_model?: string;
   native_models?: DiscoveredModel[];
