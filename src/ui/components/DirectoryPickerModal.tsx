@@ -6,7 +6,7 @@ import type { BoundWorkspace } from "../../types";
 import { store, useWorkbenchSelector, type DirectoryBrowseResult, type WorkspaceInspectResult } from "../store";
 import { isRemoteDesktop } from "../desktop";
 import {
-  buildBreadcrumbs, filterDirectoryEntries, filterRecentWorkspaces, formatParentLocation, isDirectPathInput,
+  buildBreadcrumbs, filterDirectoryEntries, filterRecentWorkspaces, formatParentLocation, isDirectPathInput, pathBaseName,
 } from "../directoryPickerUtils";
 import { Dialog, Tooltip } from "./Overlay";
 
@@ -170,7 +170,7 @@ function DirectoryPicker({
     }
   }
 
-  const currentFolderName = inspect?.name || listing?.current.split("/").filter(Boolean).at(-1) || "";
+  const currentFolderName = inspect?.name || (listing?.current ? pathBaseName(listing.current) : "");
 
   return (
     <div

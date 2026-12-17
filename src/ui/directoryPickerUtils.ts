@@ -14,6 +14,13 @@ function trimTrailingSlash(value: string): string {
   return value.replace(/\/+$/, "");
 }
 
+export function pathBaseName(rawPath: string): string {
+  const trimmed = rawPath.trim().replace(/[\\/]+$/, "");
+  if (!trimmed) return rawPath.trim();
+  if (/^[A-Za-z]:$/.test(trimmed)) return `${trimmed}\\`;
+  return trimmed.split(/[\\/]/).filter(Boolean).at(-1) ?? trimmed;
+}
+
 export function inferHomePrefix(fullPath: string, home?: string): string | undefined {
   if (home) return trimTrailingSlash(normalizeSlashes(home));
   const norm = normalizeSlashes(fullPath);

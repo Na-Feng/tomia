@@ -9,6 +9,7 @@ import { shallowEqual, store, useWorkbenchSelector } from "../store";
 import { groupAssistantRuns, isActiveAssistantStatus, assistantStatusMeta } from "../assistantTimeline";
 import { AssistantAvatar } from "./AssistantAvatar";
 import { getDesktopBridge } from "../desktop";
+import { pathBaseName } from "../directoryPickerUtils";
 import { dispatchComposerCommand } from "../composerBridge";
 import { deleteThread, exportThreadDownload, forkThread, listArchivedThreads, restoreThread } from "../threadActions";
 import { pushToast } from "../toast";
@@ -642,5 +643,5 @@ function ArchivedRow({ thread, onRestored, onDeleted }: { thread: ThreadRecord; 
 }
 
 function dirShortName(path: string): string {
-  return path.split("/").filter(Boolean).at(-1) ?? path;
+  return pathBaseName(path);
 }

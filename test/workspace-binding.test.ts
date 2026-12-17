@@ -1,9 +1,10 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
+import { homedir } from "node:os";
 import { resolve } from "node:path";
-import { browseLocalDirectories, inspectWorkspaceDirectory, isEphemeralWorkspacePath, listWorkspaceChanges, listWorkspaceFiles, readWorkspaceFile, validateWorkspaceDirectory } from "../src/workspace.js";
+import { browseLocalDirectories, inspectWorkspaceDirectory, isEphemeralWorkspacePath, isForbiddenWorkspacePath, listWorkspaceChanges, listWorkspaceFiles, readWorkspaceFile, validateWorkspaceDirectory } from "../src/workspace.js";
 import { runCommand } from "../src/git.js";
 import { TomiaDaemon } from "../src/daemon-runtime.js";
 import type { BoundWorkspace, ThreadRecord } from "../src/types.js";
@@ -14,28 +15,42 @@ after(cleanup);
 test("workspace validator rejects sensitive paths and directory browser detects git repos", async () => {
   const testHome = resolve(testRoot, `ws-home-${Date.now()}`);
   const sshDir = resolve(testHome, ".ssh");
+  const tomiaDir = resolve(testHome, ".tomia");
+  const runtimeDir = resolve(testHome, "app-runtime");
   const plainDir = resolve(testHome, "plain-app");
   const gitDir = await makeRepo("ws-browse-child");
   mkdirSync(sshDir, { recursive: true });
+  mkdirSync(tomiaDir, { recursive: true });
+  mkdirSync(runtimeDir, { recursive: true });
   mkdirSync(plainDir, { recursive: true });
 
   const systemDir = process.platform === "win32" ? (process.env.SystemRoot ?? "C:\\Windows") : "/etc";
   assert.throws(() => validateWorkspaceDirectory("/", testHome), /禁止绑定/);
   assert.throws(() => validateWorkspaceDirectory(systemDir, testHome), /禁止绑定/);
   assert.throws(() => validateWorkspaceDirectory("~/.ssh", testHome), /禁止绑定/);
+  assert.throws(() => validateWorkspaceDirectory("~/.tomia", testHome), /禁止绑定/);
+  assert.throws(() => validateWorkspaceDirectory(runtimeDir, testHome, runtimeDir), /禁止绑定 Tomia 运行数据目录/);
+  assert.match(isForbiddenWorkspacePath("C:\\Users\\alice\\.tomia", "C:\\Users\\alice", "win32") ?? "", /禁止绑定/);
+  assert.match(isForbiddenWorkspacePath("C:\\Users\\alice\\.tomia\\runtime", "C:\\Users\\alice", "win32") ?? "", /禁止绑定/);
 
-  const inspectedPlain = await inspectWorkspaceDirectory(plainDir, testHome);
+  const inspectedPlain = await inspectWorkspaceDirectory(plainDir, testHome, runtimeDir);
   assert.equal(inspectedPlain.valid, true);
   assert.equal(inspectedPlain.is_git, false);
+  const inspectedTomia = await inspectWorkspaceDirectory(tomiaDir, testHome, runtimeDir);
+  assert.equal(inspectedTomia.valid, false);
+  const inspectedRuntime = await inspectWorkspaceDirectory(runtimeDir, testHome, runtimeDir);
+  assert.equal(inspectedRuntime.valid, false);
 
   const inspectedGit = await inspectWorkspaceDirectory(gitDir, testHome);
   assert.equal(inspectedGit.valid, true);
   assert.equal(inspectedGit.is_git, true);
   assert.equal(inspectedGit.branch, "main");
 
-  const browsed = browseLocalDirectories(testHome, true, testHome);
+  const browsed = browseLocalDirectories(testHome, true, testHome, runtimeDir);
   assert.ok(browsed.entries.some((e) => e.name === "plain-app" && e.is_git === false));
   assert.ok(!browsed.entries.some((e) => e.name === ".ssh"));
+  assert.ok(!browsed.entries.some((e) => e.name === ".tomia"));
+  assert.ok(!browsed.entries.some((e) => e.name === "app-runtime"));
 });
 test("zero-commit git repos can create threads and list workspace changes", async () => {
   const root = resolve(testRoot, `ws-unborn-${randomUUID().slice(0, 8)}`);
@@ -155,6 +170,79 @@ test("workspace.recent prunes missing or ephemeral entries and workspace.recent.
 
     const afterRemove = await rpc<BoundWorkspace[]>("workspace.recent.remove", { path: "/nonexistent/path" });
     assert.deepEqual(afterRemove.map((item) => item.path), [root]);
+  } finally {
+    await daemon.stop();
+  }
+});
+
+test("desktopMode daemon does not bind inherited cwd as default project and prunes persisted sensitive/runtime workspaces", async () => {
+  const inheritedCwd = await makeRepo("ws-desktop-inherited");
+  const validProject = await makeRepo("ws-desktop-explicit");
+  const dataDir = resolve(testRoot, `ws-desktop-data-${randomUUID().slice(0, 8)}`);
+  const daemon = new TomiaDaemon(inheritedCwd, { dataDir, desktopMode: true });
+  await daemon.start();
+  try {
+    const rpc = <T>(method: string, params: Record<string, unknown> = {}) => daemon.router.handle(method, params) as Promise<T>;
+    const homeTomia = resolve(homedir(), ".tomia");
+    daemon.db.put("workspace", homeTomia, {
+      path: homeTomia, name: ".tomia", is_git: false, last_used_at: "2026-12-10T00:00:00Z",
+    });
+    daemon.db.put("workspace", dataDir, {
+      path: dataDir, name: "runtime", is_git: false, last_used_at: "2026-12-11T00:00:00Z",
+    });
+
+    const boot = await rpc<{ project: string; recent_workspaces: BoundWorkspace[]; pipeline_initialized: boolean }>("bootstrap");
+    assert.equal(boot.project, "");
+    assert.equal(boot.pipeline_initialized, false);
+    assert.deepEqual(boot.recent_workspaces, []);
+    assert.equal(daemon.db.get("workspace", homeTomia), undefined);
+    assert.equal(daemon.db.get("workspace", dataDir), undefined);
+
+    await assert.rejects(
+      rpc("thread.create", { engine: "codex", workspace_mode: "project" }),
+      /请先选择工作目录/,
+    );
+    const standalone = await rpc<ThreadRecord>("thread.create", { engine: "codex", workspace_mode: "none" });
+    assert.equal(standalone.workspace_mode, "none");
+
+    const explicit = await rpc<ThreadRecord>("thread.create", { engine: "codex", workspace_mode: "project", project_root: validProject });
+    assert.equal(explicit.project_root, validProject);
+
+    const draftChanges = await rpc<{ branch: string; files: unknown[] }>("workspace.changes");
+    assert.deepEqual(draftChanges, { branch: "", files: [] });
+    const draftFiles = await rpc<{ files: string[] }>("workspace.files");
+    assert.deepEqual(draftFiles, { files: [] });
+    const draftDiff = await rpc<{ diff: string }>("workspace.diff");
+    assert.deepEqual(draftDiff, { diff: "" });
+    const draftGitSources = await rpc<{ sources: unknown[] }>("context.git_sources");
+    assert.deepEqual(draftGitSources, { sources: [] });
+    const draftSkills = await rpc<unknown[]>("skills.list");
+    assert.deepEqual(draftSkills, []);
+    await assert.rejects(rpc("workspace.read_file", { path: "README.md" }), /请先选择工作目录/);
+    await assert.rejects(rpc("context.git_attach", { kind: "unstaged" }), /请先选择工作目录/);
+
+    const snapshot = await rpc<{ policy: Record<string, unknown> }>("policy.get");
+    await rpc("policy.save", { policy: snapshot.policy });
+    assert.equal(existsSync(resolve(dataDir, "policy.yaml")), true);
+    assert.equal(existsSync(resolve(inheritedCwd, ".tomia", "policy.yaml")), false);
+  } finally {
+    await daemon.stop();
+  }
+});
+
+test("CLI daemon still validates default project on thread.create and workspace.recent", async () => {
+  const forbiddenRoot = process.platform === "win32" ? (process.env.SystemRoot ?? "C:\\Windows") : "/etc";
+  const dataDir = resolve(testRoot, `ws-cli-forbidden-${randomUUID().slice(0, 8)}`);
+  const daemon = new TomiaDaemon(forbiddenRoot, { dataDir });
+  await daemon.start();
+  try {
+    const rpc = <T>(method: string, params: Record<string, unknown> = {}) => daemon.router.handle(method, params) as Promise<T>;
+    const recent = await rpc<BoundWorkspace[]>("workspace.recent");
+    assert.deepEqual(recent, []);
+    await assert.rejects(
+      rpc("thread.create", { engine: "codex", workspace_mode: "project" }),
+      /禁止绑定/,
+    );
   } finally {
     await daemon.stop();
   }

@@ -14,7 +14,7 @@ const SYSTEM_FORBIDDEN_PREFIXES = [
 ];
 
 const HOME_SENSITIVE_DIRS = [
-  ".ssh", ".gnupg", ".aws", ".kube", ".config/magpie", ".claude", ".codex", ".pi",
+  ".ssh", ".gnupg", ".aws", ".kube", ".config/magpie", ".claude", ".codex", ".pi", ".tomia",
 ];
 
 export function expandHomePath(rawPath: string, home = homedir()): string {
@@ -120,17 +120,25 @@ export function saveWorkspaceImage(cwd: string, relPath: string, bytes: Buffer):
   return relativeWithinDirectory(root, candidate);
 }
 
-export function validateWorkspaceDirectory(rawPath: string, home = homedir()): string {
+export function isRuntimeWorkspacePath(realPath: string, runtimeDir?: string): boolean {
+  if (!runtimeDir?.trim()) return false;
+  const target = existsSync(realPath) ? realpathSync(realPath) : resolve(realPath);
+  const runtime = existsSync(runtimeDir) ? realpathSync(runtimeDir) : resolve(runtimeDir);
+  return isWithinDirectory(runtime, target);
+}
+
+export function validateWorkspaceDirectory(rawPath: string, home = homedir(), runtimeDir?: string): string {
   const expanded = expandHomePath(rawPath, home);
   if (!existsSync(expanded)) throw new Error(`目录不存在: ${expanded}`);
   const real = realpathSync(expanded);
   if (!statSync(real).isDirectory()) throw new Error(`目标路径不是目录: ${real}`);
   const forbidden = isForbiddenWorkspacePath(real, home);
   if (forbidden) throw new Error(forbidden);
+  if (isRuntimeWorkspacePath(real, runtimeDir)) throw new Error(`禁止绑定 Tomia 运行数据目录: ${real}`);
   return real;
 }
 
-export async function inspectWorkspaceDirectory(rawPath: string, home = homedir()): Promise<{
+export async function inspectWorkspaceDirectory(rawPath: string, home = homedir(), runtimeDir?: string): Promise<{
   valid: boolean;
   path: string;
   name: string;
@@ -139,7 +147,7 @@ export async function inspectWorkspaceDirectory(rawPath: string, home = homedir(
   error?: string;
 }> {
   try {
-    const real = validateWorkspaceDirectory(rawPath, home);
+    const real = validateWorkspaceDirectory(rawPath, home, runtimeDir);
     const isGit = await isGitRepository(real);
     let branch: string | undefined;
     if (isGit) {
@@ -172,7 +180,7 @@ export function isEphemeralWorkspacePath(rawPath: string, tmp = tmpdir()): boole
   return false;
 }
 
-export function browseLocalDirectories(rawPath?: string, showHidden = false, home = homedir()): {
+export function browseLocalDirectories(rawPath?: string, showHidden = false, home = homedir(), runtimeDir?: string): {
   current: string;
   parent: string | null;
   home: string;
@@ -196,7 +204,7 @@ export function browseLocalDirectories(rawPath?: string, showHidden = false, hom
     if (!isDir) continue;
     let realChild = full;
     try { realChild = realpathSync(full); } catch { continue; }
-    if (isForbiddenWorkspacePath(realChild, home)) continue;
+    if (isForbiddenWorkspacePath(realChild, home) || isRuntimeWorkspacePath(realChild, runtimeDir)) continue;
     entries.push({ name: dirent.name, path: realChild, is_git: existsSync(resolve(realChild, ".git")) });
     if (entries.length >= 200) break;
   }

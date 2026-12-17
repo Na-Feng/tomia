@@ -15,7 +15,7 @@ import { PipelineStoreController } from "./pipelineStore";
 import { useStoreSelector } from "./storeHooks";
 import type { ModelSelection } from "./components/ModelSelector";
 export { shallowEqual, subscribeNowTick, useMediaQuery, useNowTick } from "./storeHooks";
-import { applyDomTheme, formatRpcError, loadInspectorOpen, loadPreferences, loadSavedDraftModel, loadSavedTheme, resolveInitialDraftModel, resolveOptimisticDraftWorkspace, threadConfigureInput, upsertById } from "./storeTypes";
+import { applyDomTheme, formatRpcError, loadInspectorOpen, loadPreferences, loadSavedDraftModel, loadSavedTheme, resolveBootstrapWorkspaceCandidates, resolveDraftStateWhenNoWorkspace, resolveInitialDraftModel, resolveNewThreadDraftPatch, threadConfigureInput, upsertById } from "./storeTypes";
 import type {
   BootstrapResult, DirectoryBrowseResult, DraftModelSpec, StreamStats, ThemeMode, ThreadConfigureInput, ThreadCreateInput, UserPreferences, WorkerQueueMessage, WorkspaceInspectResult, WorkbenchState,
 } from "./storeTypes";
@@ -159,12 +159,14 @@ class WorkbenchStore {
       });
       if (!this.state.collabConfig) void rpc<CollabConfig>("collab.config.get").then((collabConfig) => this.set({ collabConfig })).catch(() => undefined);
       if (!this.state.fusionConfig) void rpc<FusionConfig>("fusion.config.get").then((fusionConfig) => this.set({ fusionConfig })).catch(() => undefined);
-      if (!this.state.draftWorkspace) {
-        const defaultPath = data.recent_workspaces?.[0]?.path || data.project;
-        if (defaultPath) {
-          const inspected = await this.inspectWorkspace(defaultPath);
-          if (inspected.valid) this.set({ draftWorkspace: inspected });
+      if (!this.state.draftWorkspace?.valid) {
+        let resolved: WorkspaceInspectResult | null = null;
+        for (const candidate of resolveBootstrapWorkspaceCandidates(data)) {
+          const inspected = await this.inspectWorkspace(candidate);
+          if (inspected.valid) { resolved = inspected; break; }
         }
+        if (resolved) this.set({ draftWorkspace: resolved });
+        else this.set(resolveDraftStateWhenNoWorkspace(this.state.draftInteractionMode));
       }
       if (this.state.activeKind === "thread" && activeThreadId) {
         await Promise.all([this.loadThread(activeThreadId), this.refreshWorkspace(activeThreadId)]);
@@ -386,23 +388,12 @@ class WorkbenchStore {
   startNewThreadDraft(workspacePath?: string | null): void {
     const route: WorkbenchRoute = { view: "workbench", kind: "draft" };
     const content = this.state.inspector.content;
-    const standalone = workspacePath === null;
-    const nextWorkspace = typeof workspacePath === "string"
-      ? resolveOptimisticDraftWorkspace(workspacePath, this.state.draftWorkspace, this.state.recentWorkspaces)
-      : this.state.draftWorkspace;
-    const prefMode = this.state.prefs.defaultWorkspaceMode;
-    const nextDraftMode: WorkspaceMode = standalone ? "none" : typeof workspacePath === "string" ? (nextWorkspace?.is_git === false || prefMode === "none" ? "project" : prefMode) : (prefMode === "worktree" && nextWorkspace?.is_git === false ? "project" : prefMode);
-    const prefInteraction = this.state.prefs.defaultInteractionMode;
-    const nextInteraction = nextDraftMode === "none" && prefInteraction === "fusion" ? "code" : prefInteraction;
+    const draft = resolveNewThreadDraftPatch(workspacePath, this.state.draftWorkspace, this.state.recentWorkspaces, this.state.prefs);
     const reqId = ++this.draftWorkspaceSeq;
     this.set({
       route, lastWorkbenchRoute: route, selectedFile: null, diffText: "", changes: [], error: undefined,
       activeKind: "thread", activeThreadId: null, activeRunId: null, activeTaskId: null,
-      draftWorkspace: nextWorkspace,
-      draftInteractionMode: nextInteraction,
-      draftPermissionMode: this.state.prefs.defaultPermissionMode,
-      draftMode: nextDraftMode,
-      draftCollabOverrides: {},
+      ...draft, draftCollabOverrides: {},
       ...(content.kind === "collab_doc" ? { inspector: { ...this.state.inspector, content: { kind: "diff" } } } : {}),
     });
     syncBrowserUrl(route, "push");
@@ -410,7 +401,7 @@ class WorkbenchStore {
       void this.inspectWorkspace(workspacePath).then((inspected) => {
         if (this.draftWorkspaceSeq !== reqId) return;
         if (inspected.valid) this.setDraftWorkspace(inspected);
-        else this.set({ draftWorkspace: inspected, error: inspected.error ?? "工作目录不可用" });
+        else this.set({ draftWorkspace: null, error: inspected.error ?? "工作目录不可用" });
       }).catch((err: unknown) => {
         if (this.draftWorkspaceSeq !== reqId) return;
         this.set({ error: formatRpcError(err) });
@@ -614,6 +605,9 @@ class WorkbenchStore {
       const dm = this.state.draftModel;
       const ws = this.state.draftWorkspace;
       const standalone = this.state.draftMode === "none";
+      if (!standalone && !ws?.valid) {
+        throw new Error("请先选择工作目录，或切换为自由对话");
+      }
       const created = await this.createThread({
         engine: dm.engine, provider_source: dm.provider_source,
         ...(dm.provider_id ? { provider_id: dm.provider_id } : {}), ...(dm.magpie_base_url ? { magpie_base_url: dm.magpie_base_url } : {}),

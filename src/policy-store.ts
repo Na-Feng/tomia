@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { stringify } from "yaml";
 import type { Database } from "./db.js";
 import type { Logger } from "./log.js";
@@ -11,7 +11,13 @@ import type { ApprovalRule, ApprovalRuleMatchKind, ApprovalRuleScope, PolicySpec
 export class PolicyStore {
   private policy: PolicySpec;
 
-  constructor(private readonly db: Database, private readonly projectRoot: string, private readonly log: Logger, initialPolicy: PolicySpec) {
+  constructor(
+    private readonly db: Database,
+    private readonly projectRoot: string,
+    private readonly log: Logger,
+    initialPolicy: PolicySpec,
+    private readonly policyFileOverride?: string,
+  ) {
     this.policy = structuredClone(initialPolicy) as PolicySpec;
   }
 
@@ -26,8 +32,9 @@ export class PolicyStore {
   savePolicy(next: unknown): PolicySpec {
     const parsed = policySchema.parse(next) as PolicySpec;
     parseDuration(parsed.approval.human_timeout.after);
-    mkdirSync(resolve(this.projectRoot, ".tomia"), { recursive: true, mode: 0o700 });
-    writeFileSync(this.policyFile(), stringify(parsed), { mode: 0o600 });
+    const target = this.policyFile();
+    mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
+    writeFileSync(target, stringify(parsed), { mode: 0o600 });
     this.policy = parsed;
     this.log.info("policy.saved", { project_root: this.projectRoot });
     return this.getPolicy();
@@ -89,6 +96,6 @@ export class PolicyStore {
   }
 
   private policyFile(): string {
-    return resolve(this.projectRoot, ".tomia/policy.yaml");
+    return this.policyFileOverride ?? resolve(this.projectRoot, ".tomia/policy.yaml");
   }
 }

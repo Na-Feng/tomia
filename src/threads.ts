@@ -1,16 +1,16 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, realpathSync, statSync } from "node:fs";
+import { mkdirSync, realpathSync } from "node:fs";
 import { basename } from "node:path";
 import { errorMessage } from "./log.js";
 import { assertEngineProviderSource } from "./session-routing.js";
 import { projectPath } from "./isolation.js";
 import { createWorktree, isGitRepository, removeWorktree, tryCurrentCommit } from "./git.js";
-import { isEphemeralWorkspacePath, isForbiddenWorkspacePath, validateWorkspaceDirectory } from "./workspace.js";
+import { isEphemeralWorkspacePath } from "./workspace.js";
 import { resolveMagpieBaseUrl, resolveMagpieConfigDir } from "./discovery.js";
 import { executeDirectImageTurn, isKnownImageModelId, isMagpieImageModel, storeBase64Image } from "./image-gen.js";
 import { isCustomImageModel } from "./image-service.js";
 import { extractToolCompleteMeta, extractToolStartMeta } from "./tool-meta.js";
-import { buildInteractiveSessionSpec, buildTurnMetrics, closeRemainingTools as closeToolsUtil, flushAssistantSegment as flushAssistantUtil, flushThinkingSegment as flushThinkingUtil, formatConfigureNotice, analyzeConfigureSession, applyConfigureTarget, applyThreadUsageReport, configureCoreSame, resolveConfigureTarget, upsertConfigureNotice, usageAfterConfigureReset, loadPersistedThreadQueue, materializeFinalAssistantText, netTimestamp, normalizeCollabOverrides, normalizeThreadRecord, persistThreadQueue, previewJson, queueSummaries, removeOpenToolKey, resetActiveTurnState, emitContextGovernanceHints, tryHotUpdateActiveSession, prependModeReminder } from "./thread-utils.js";
+import { buildInteractiveSessionSpec, buildTurnMetrics, closeRemainingTools as closeToolsUtil, flushAssistantSegment as flushAssistantUtil, flushThinkingSegment as flushThinkingUtil, formatConfigureNotice, analyzeConfigureSession, applyConfigureTarget, applyThreadUsageReport, configureCoreSame, listRecentWorkspaces, resolveConfigureTarget, resolveThreadProjectRoot, safeDefaultProjectPath, upsertConfigureNotice, usageAfterConfigureReset, loadPersistedThreadQueue, materializeFinalAssistantText, netTimestamp, normalizeCollabOverrides, normalizeThreadRecord, persistThreadQueue, previewJson, queueSummaries, removeOpenToolKey, resetActiveTurnState, emitContextGovernanceHints, tryHotUpdateActiveSession, prependModeReminder } from "./thread-utils.js";
 import { normalizeFusionOverrides, sidekickProfileSignature } from "./fusion-config.js";
 import { ensureFusionUsage } from "./fusion.js";
 import { formatAttachmentsForPrompt } from "./attachments.js";
@@ -78,39 +78,20 @@ export class ThreadManager {
     }
   }
 
+  private hasDefaultProject(): boolean { return this.options.hasDefaultProject !== false; }
+
+  private fallbackProject(): string { return this.hasDefaultProject() ? this.options.paths.project : ""; }
+
   list(includeArchived = false): ThreadRecord[] {
+    const fallback = this.fallbackProject();
     return this.options.db.list<ThreadRecord>("thread")
       .filter((item) => includeArchived || item.status !== "ARCHIVED")
-      .map((item) => normalizeThreadRecord(item, this.options.paths.project))
+      .map((item) => normalizeThreadRecord(item, fallback))
       .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
   }
 
-  async recentWorkspaces(): Promise<BoundWorkspace[]> {
-    const saved = this.options.db.list<BoundWorkspace>("workspace");
-    const valid: BoundWorkspace[] = [];
-    for (const item of saved) {
-      if (item.path === this.options.paths.project) {
-        valid.push(item);
-        continue;
-      }
-      let ok = false;
-      try { ok = existsSync(item.path) && statSync(item.path).isDirectory(); } catch { ok = false; }
-      if (!ok || isForbiddenWorkspacePath(item.path) || isEphemeralWorkspacePath(item.path)) {
-        this.options.db.delete("workspace", item.path);
-        continue;
-      }
-      valid.push(item);
-    }
-    if (!valid.some((item) => item.path === this.options.paths.project)) {
-      const isGit = await isGitRepository(this.options.paths.project);
-      valid.push({
-        path: this.options.paths.project,
-        name: basename(this.options.paths.project) || this.options.paths.project,
-        is_git: isGit,
-        last_used_at: new Date(0).toISOString(),
-      });
-    }
-    return valid.sort((a, b) => b.last_used_at.localeCompare(a.last_used_at));
+  recentWorkspaces(): Promise<BoundWorkspace[]> {
+    return listRecentWorkspaces(this.options.db, this.options.paths, this.hasDefaultProject());
   }
 
   async removeRecentWorkspace(rawPath: string): Promise<BoundWorkspace[]> {
@@ -126,7 +107,7 @@ export class ThreadManager {
   }
 
   get(id: string): { thread: ThreadRecord; items: ThreadItemRecord[]; pending_approvals: ApprovalRecord[]; queued_messages: QueuedMessageSummary[] } {
-    const thread = normalizeThreadRecord(this.requireThread(id), this.options.paths.project);
+    const thread = normalizeThreadRecord(this.requireThread(id), this.fallbackProject());
     const items = this.options.db.listThreadItems(id);
     const pending = this.options.approvals.pending().filter((item) => item.worker_id === thread.worker_id || this.options.resolveWorkerThread?.(item.worker_id) === thread.id);
     const memoryQueue = this.imageAborts.has(id) ? this.imageQueues.get(id) : this.active.get(id)?.queue;
@@ -177,9 +158,7 @@ export class ThreadManager {
       cwd = projectPath(this.options.paths.runtime, `chats/${id}`);
       mkdirSync(cwd, { recursive: true, mode: 0o700 });
     } else {
-      projectRoot = input.project_root?.trim()
-        ? validateWorkspaceDirectory(input.project_root)
-        : this.options.paths.project;
+      projectRoot = resolveThreadProjectRoot(input.project_root, this.options.paths, this.hasDefaultProject());
       isGit = await isGitRepository(projectRoot);
       baseCommit = isGit ? (await tryCurrentCommit(projectRoot)) ?? "" : "";
       cwd = projectRoot;
@@ -216,8 +195,10 @@ export class ThreadManager {
       ...(fusionOverrides ? { fusion_overrides: fusionOverrides } : {}),
       created_at: now, updated_at: now,
     };
+    const defaultProject = safeDefaultProjectPath(this.options.paths, this.hasDefaultProject());
     this.options.db.transaction(() => {
-      if (projectRoot && (projectRoot === this.options.paths.project || !isEphemeralWorkspacePath(projectRoot))) {
+      const isDefaultProject = Boolean(projectRoot && defaultProject && (projectRoot === defaultProject || projectRoot === this.options.paths.project));
+      if (projectRoot && (isDefaultProject || !isEphemeralWorkspacePath(projectRoot))) {
         const bound: BoundWorkspace = { path: projectRoot, name: basename(projectRoot) || projectRoot, is_git: isGit, last_used_at: now };
         this.options.db.put("workspace", bound.path, bound);
       }
@@ -240,7 +221,7 @@ export class ThreadManager {
   }
 
   async configure(id: string, input: ThreadConfigureInput): Promise<{ thread: ThreadRecord; item?: ThreadItemRecord }> {
-    const thread = normalizeThreadRecord(this.requireThread(id), this.options.paths.project);
+    const thread = normalizeThreadRecord(this.requireThread(id), this.fallbackProject());
     if (thread.status === "ARCHIVED") throw new Error(`Thread is archived: ${id}`);
     const nextMode: ThreadInteractionMode = input.interaction_mode === "plan" || input.interaction_mode === "code" || input.interaction_mode === "collab" || input.interaction_mode === "fusion" ? input.interaction_mode : (thread.interaction_mode ?? "code");
     const fusionOverridesProvided = input.fusion_overrides !== undefined;
@@ -386,7 +367,7 @@ export class ThreadManager {
   }
 
   async switchModelAndRetry(id: string, input: Parameters<ThreadManager["configure"]>[1]): Promise<{ thread: ThreadRecord; item?: ThreadItemRecord }> {
-    const existing = normalizeThreadRecord(this.requireThread(id), this.options.paths.project);
+    const existing = normalizeThreadRecord(this.requireThread(id), this.fallbackProject());
     if (existing.status === "ARCHIVED") throw new Error(`Thread is archived: ${id}`);
     const activeBefore = this.active.get(id);
     if (activeBefore?.running || this.imageAborts.has(id) || ["RUNNING", "WAITING_APPROVAL", "WAITING_INPUT"].includes(existing.status)) {

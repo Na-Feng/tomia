@@ -155,6 +155,15 @@ export function loadConfig(root: string): { pipeline: PipelineSpec; policy: Poli
   return { pipeline, policy, environment };
 }
 
+export function loadDefaultConfig(policyPath?: string): { pipeline: PipelineSpec; policy: PolicySpec; environment: EnvironmentSpec; initialized: boolean } {
+  return {
+    pipeline: structuredClone(defaultPipeline),
+    policy: policySchema.parse((policyPath ? readYaml(policyPath) : undefined) ?? defaultPolicy),
+    environment: structuredClone(defaultEnvironment),
+    initialized: false,
+  };
+}
+
 export function loadConfigOrDefault(root: string): { pipeline: PipelineSpec; policy: PolicySpec; environment: EnvironmentSpec; initialized: boolean } {
   if (existsSync(resolve(root, ".tomia/pipeline.yaml"))) return { ...loadConfig(root), initialized: true };
   return {

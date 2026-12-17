@@ -2,7 +2,10 @@ import { writeFileSync, unlinkSync, existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { TomiaDaemon } from "./daemon-runtime.js";
 
-const daemon = new TomiaDaemon(process.cwd(), { onShutdownRequest: () => { void shutdown("rpc"); } });
+const daemon = new TomiaDaemon(process.cwd(), {
+  desktopMode: process.env.TOMIA_DESKTOP_MODE === "1",
+  onShutdownRequest: () => { void shutdown("rpc"); },
+});
 const pidFile = resolve(daemon.paths.runtime, "tomiad.pid");
 
 await daemon.start();

@@ -1,7 +1,11 @@
 import { randomUUID } from "node:crypto";
+import { existsSync, realpathSync, statSync } from "node:fs";
+import { basename } from "node:path";
 import { collabOverridesSchema } from "./collab-schemas.js";
 import type { Database } from "./db.js";
+import { isGitRepository } from "./git.js";
 import type { RuntimePaths } from "./paths.js";
+import { isEphemeralWorkspacePath, isForbiddenWorkspacePath, isRuntimeWorkspacePath, validateWorkspaceDirectory } from "./workspace.js";
 import type { ApprovalManager } from "./approvals.js";
 import type { ArtifactStore } from "./artifacts.js";
 import { buildFusionLeadSystemPrompt, IMAGE_GENERATION_GUIDANCE, RICH_MARKDOWN_OUTPUT_GUIDANCE } from "./fusion-prompts.js";
@@ -11,7 +15,7 @@ import type { Logger } from "./log.js";
 import { buildRoutedSessionSpec } from "./session-routing.js";
 import { computeCacheHitRate, nextLowCacheStreak, shouldAlertLowCache, shouldWarnHighContext, resolveUpstreamKey, UPSTREAM_SWITCH_COMPACT_TOKENS } from "./usage-metrics.js";
 import type {
-  AssistantTurnMetrics, CollabOverrides, ContextAttachment, DiscoverySnapshot, DiscoveredModel, EnvironmentSpec, FusionConfig, FusionDelegationInput,
+  AssistantTurnMetrics, BoundWorkspace, CollabOverrides, ContextAttachment, DiscoverySnapshot, DiscoveredModel, EnvironmentSpec, FusionConfig, FusionDelegationInput,
   FusionDelegationResult, FusionOverrides, ImageGenerationToolHandlers, QueuedMessageSummary, ResolvedImageAttachment, SessionHandle, EngineAdapter, EngineName,
   ImageAttachment, ProjectConfig, ProviderSource, SessionSpec, ThreadInteractionMode, ThreadItemRecord, ThreadPermissionMode, ThreadRecord, ThreadUsage, Usage, WorkerRecord,
 } from "./types.js";
@@ -30,6 +34,7 @@ export interface PendingMessage {
 
 export interface ThreadManagerOptions {
   paths: RuntimePaths;
+  hasDefaultProject?: boolean;
   db: Database;
   log: Logger;
   config: ProjectConfig;
@@ -540,4 +545,48 @@ export async function tryHotUpdateActiveSession(input: {
   const updated = await active.adapter.updateConfig(active.handle, input.patch);
   if (updated && input.prevMode !== input.nextMode) active.pendingModeReminder = input.nextMode === "plan" ? "plan" : "code";
   return updated;
+}
+
+export function safeDefaultProjectPath(paths: RuntimePaths, hasDefaultProject: boolean): string | undefined {
+  if (!hasDefaultProject) return undefined;
+  try { return validateWorkspaceDirectory(paths.project, undefined, paths.runtime); } catch { return undefined; }
+}
+
+export function resolveThreadProjectRoot(requestedRoot: string | undefined, paths: RuntimePaths, hasDefaultProject: boolean): string {
+  const trimmed = requestedRoot?.trim();
+  if (trimmed) return validateWorkspaceDirectory(trimmed, undefined, paths.runtime);
+  if (hasDefaultProject) return validateWorkspaceDirectory(paths.project, undefined, paths.runtime);
+  throw new Error("请先选择工作目录，或切换为自由对话");
+}
+
+export async function listRecentWorkspaces(db: Database, paths: RuntimePaths, hasDefaultProject: boolean): Promise<BoundWorkspace[]> {
+  const saved = db.list<BoundWorkspace>("workspace");
+  const defaultProject = safeDefaultProjectPath(paths, hasDefaultProject);
+  const valid: BoundWorkspace[] = [];
+  for (const item of saved) {
+    let ok = false;
+    let real = item.path;
+    try {
+      if (existsSync(item.path) && statSync(item.path).isDirectory()) {
+        real = realpathSync(item.path);
+        ok = true;
+      }
+    } catch { ok = false; }
+    const isDefault = Boolean(defaultProject && (item.path === defaultProject || real === defaultProject || item.path === paths.project));
+    const blocked = !ok || Boolean(isForbiddenWorkspacePath(real)) || isRuntimeWorkspacePath(real, paths.runtime) || (!isDefault && isEphemeralWorkspacePath(real));
+    if (blocked) {
+      db.delete("workspace", item.path);
+      continue;
+    }
+    valid.push(item);
+  }
+  if (defaultProject && !valid.some((item) => item.path === defaultProject || item.path === paths.project)) {
+    valid.push({
+      path: paths.project,
+      name: basename(paths.project) || paths.project,
+      is_git: await isGitRepository(defaultProject),
+      last_used_at: new Date(0).toISOString(),
+    });
+  }
+  return valid.sort((a, b) => b.last_used_at.localeCompare(a.last_used_at));
 }

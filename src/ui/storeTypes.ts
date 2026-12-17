@@ -5,6 +5,7 @@ import type {
 } from "../types.js";
 import type { AppRoute, InspectorDoc, WorkbenchRoute } from "./router.js";
 import type { ActiveKind } from "./storeNavigation.js";
+import { pathBaseName } from "./directoryPickerUtils.js";
 
 export type ThemeMode = "system" | "light" | "dark";
 
@@ -332,6 +333,45 @@ export function resolveOptimisticDraftWorkspace(
 ): WorkspaceInspectResult {
   if (current?.valid && current.path === workspacePath) return current;
   const matched = recent.find((item) => item.path === workspacePath);
-  const name = matched?.name || workspacePath.split("/").filter(Boolean).at(-1) || workspacePath;
+  const name = matched?.name || pathBaseName(workspacePath);
   return { valid: true, path: workspacePath, name, is_git: matched?.is_git ?? true };
+}
+
+export function resolveBootstrapWorkspaceCandidates(data: Pick<BootstrapResult, "recent_workspaces" | "project">): string[] {
+  const out: string[] = [];
+  for (const ws of data.recent_workspaces ?? []) {
+    if (ws.path && !out.includes(ws.path)) out.push(ws.path);
+  }
+  if (data.project && !out.includes(data.project)) out.push(data.project);
+  return out;
+}
+
+export function resolveDraftStateWhenNoWorkspace(
+  draftInteractionMode: ThreadInteractionMode,
+): { draftWorkspace: null; draftMode: WorkspaceMode; draftInteractionMode: ThreadInteractionMode } {
+  return {
+    draftWorkspace: null,
+    draftMode: "none",
+    draftInteractionMode: draftInteractionMode === "collab" || draftInteractionMode === "fusion" ? "code" : draftInteractionMode,
+  };
+}
+
+export function resolveNewThreadDraftPatch(
+  workspacePath: string | null | undefined,
+  current: WorkspaceInspectResult | null,
+  recent: BoundWorkspace[],
+  prefs: Pick<UserPreferences, "defaultWorkspaceMode" | "defaultInteractionMode" | "defaultPermissionMode">,
+): { draftWorkspace: WorkspaceInspectResult | null; draftMode: WorkspaceMode; draftInteractionMode: ThreadInteractionMode; draftPermissionMode: ThreadPermissionMode } {
+  const standalone = workspacePath === null;
+  const draftWorkspace = typeof workspacePath === "string"
+    ? resolveOptimisticDraftWorkspace(workspacePath, current, recent)
+    : (current?.valid ? current : null);
+  const prefMode = prefs.defaultWorkspaceMode;
+  const draftMode: WorkspaceMode = standalone
+    ? "none"
+    : typeof workspacePath === "string"
+      ? (draftWorkspace?.is_git === false || prefMode === "none" ? "project" : prefMode)
+      : (!draftWorkspace ? "none" : (prefMode === "worktree" && draftWorkspace.is_git === false ? "project" : prefMode));
+  const draftInteractionMode: ThreadInteractionMode = draftMode === "none" && prefs.defaultInteractionMode === "fusion" ? "code" : prefs.defaultInteractionMode;
+  return { draftWorkspace, draftMode, draftInteractionMode, draftPermissionMode: prefs.defaultPermissionMode };
 }

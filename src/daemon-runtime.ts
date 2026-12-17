@@ -1,8 +1,10 @@
 import { mkdirSync } from "node:fs";
+import { resolve } from "node:path";
 import { Database } from "./db.js";
 import { Logger, errorMessage } from "./log.js";
 import { runtimePaths, type RuntimePaths } from "./paths.js";
-import { loadConfigOrDefault } from "./config.js";
+import { loadConfigOrDefault, loadDefaultConfig } from "./config.js";
+import { PolicyStore } from "./policy-store.js";
 import { probeMagpie, resolveMagpieBaseUrl, resolveMagpieConfigDir } from "./discovery.js";
 import { Orchestrator } from "./orchestrator.js";
 import { ThreadManager } from "./threads.js";
@@ -62,8 +64,9 @@ export class TomiaDaemon {
   private readonly defaultEngine: EngineName;
   private readonly onShutdownRequest?: () => void;
 
-  constructor(projectRoot = process.cwd(), options?: { dataDir?: string; onShutdownRequest?: () => void }) {
+  constructor(projectRoot = process.cwd(), options?: { dataDir?: string; desktopMode?: boolean; onShutdownRequest?: () => void }) {
     this.onShutdownRequest = options?.onShutdownRequest;
+    const hasDefaultProject = !options?.desktopMode;
     this.paths = runtimePaths(projectRoot, options?.dataDir);
     for (const path of [this.paths.runtime, this.paths.artifacts, this.paths.worktrees, this.paths.logs]) mkdirSync(path, { recursive: true, mode: 0o700 });
     this.log = new Logger(this.paths.logs);
@@ -72,17 +75,22 @@ export class TomiaDaemon {
       onListenerError: (error, event) => this.log.error("db.event_listener.failed", { seq: event.seq, type: event.type, error: errorMessage(error) }),
     });
     this.events = new CommittedEventBus(this.db, (error, event) => this.log.error("event_bus.sink.failed", { seq: event.seq, type: event.type, error: errorMessage(error) }));
-    const config = loadConfigOrDefault(projectRoot);
+    const desktopPolicyFile = resolve(this.paths.runtime, "policy.yaml");
+    const config = hasDefaultProject ? loadConfigOrDefault(projectRoot) : loadDefaultConfig(desktopPolicyFile);
     this.buildId = daemonBuildId();
     this.adapters = createAdapters((uri, options) => this.orchestrator.readArtifact(uri, options));
     this.providers = new ProviderStore(this.db, this.paths.runtime);
     this.collabConfig = new CollabConfigStore(this.db, this.log);
     this.fusionConfig = new FusionConfigStore(this.db, this.log);
     this.defaultEngine = Object.values(config.pipeline.roles)[0]?.engine ?? "codex";
+    const policyStore = hasDefaultProject
+      ? undefined
+      : new PolicyStore(this.db, this.paths.runtime, this.log, config.policy, desktopPolicyFile);
     this.orchestrator = new Orchestrator({
       paths: this.paths, db: this.db, log: this.log, config,
       adapters: this.adapters, notify: postWebhook,
       providers: this.providers,
+      ...(policyStore ? { policyStore } : {}),
       stream: {
         onDelta: (payload) => this.web.emitDelta(payload),
         onThinkingDelta: (payload) => this.web.emitThinking(payload),
@@ -157,6 +165,7 @@ export class TomiaDaemon {
     });
     this.threads = new ThreadManager({
       paths: this.paths, db: this.db, log: this.log, config, adapters: this.adapters,
+      hasDefaultProject,
       artifacts: this.orchestrator.artifacts, approvals: this.orchestrator.approvals,
       onDelta: (payload) => this.web.emitDelta(payload),
       onThinkingDelta: (payload) => this.web.emitThinking(payload),
@@ -204,9 +213,9 @@ export class TomiaDaemon {
         if (method !== "ping" && method !== "daemon.shutdown") this.runtimeLifecycle.assertReady();
         return this.router.handle(method, params);
       },
-      resolveThreadCwd: (threadId) => threadId ? this.threads.get(threadId).thread.cwd : this.paths.project,
+      resolveThreadCwd: (threadId) => threadId ? this.threads.get(threadId).thread.cwd : (hasDefaultProject ? this.paths.project : ""),
     });
-    this.router = new RpcRouter({ paths: this.paths, db: this.db, log: this.log, orchestrator: this.orchestrator, pipeline: this.pipeline,
+    this.router = new RpcRouter({ paths: this.paths, hasDefaultProject, db: this.db, log: this.log, orchestrator: this.orchestrator, pipeline: this.pipeline,
       threads: this.threads, lifecycle: this.lifecycle, providers: this.providers, collab: this.collab,
       collabConfig: this.collabConfig, fusion: this.fusion, fusionConfig: this.fusionConfig, assistants: this.assistants, assistantRuns: this.assistantRuns, adapters: this.adapters,
       updater: this.updater, web: this.web, gateway: this.gateway, buildId: this.buildId, defaultEngine: this.defaultEngine,

@@ -2,6 +2,7 @@ import { lazy, Suspense, useRef, useState } from "react";
 import { IconBranch, IconChevronDown, IconChat, IconCheck, IconFolder, IconShieldAsk, IconShieldCheck } from "../icons";
 import type { FusionUsage, QueuedMessageSummary, ThreadPermissionMode, ThreadRecord, ThreadUsage } from "../../types";
 import { formatCacheUsageSummary as formatCacheUsageSummaryBase } from "../composerStatusUtils";
+import { pathBaseName } from "../directoryPickerUtils";
 import { formatTokenCount } from "../formatUtils";
 import { effortTooltip as buildEffortTooltip, formatEffortLabel as buildEffortLabel } from "../effortUtils";
 import { shallowEqual, store, useWorkbenchSelector } from "../store";
@@ -214,7 +215,6 @@ export function ComposerWorkspaceControls({ thread }: { thread: ThreadRecord | u
   const state = useWorkbenchSelector((s) => ({
     branch: s.branch,
     draftWorkspace: s.draftWorkspace,
-    project: s.project,
     draftMode: s.draftMode,
     draftInteractionMode: s.draftInteractionMode,
     recentWorkspaces: s.recentWorkspaces,
@@ -236,7 +236,7 @@ export function ComposerWorkspaceControls({ thread }: { thread: ThreadRecord | u
       );
     }
     const dirPath = thread.project_root || thread.cwd;
-    const dirName = dirPath.split("/").filter(Boolean).at(-1) || dirPath;
+    const dirName = pathBaseName(dirPath);
     const branch = thread.workspace_mode === "worktree" ? thread.branch : state.branch;
     const isCollab = (thread.interaction_mode ?? "code") === "collab";
     const modeLabel = isCollab ? "原地串行" : thread.workspace_mode === "worktree" ? "Worktree" : "本地";
@@ -273,11 +273,11 @@ export function ComposerWorkspaceControls({ thread }: { thread: ThreadRecord | u
     );
   }
 
-  const ws = state.draftWorkspace;
+  const ws = state.draftWorkspace?.valid ? state.draftWorkspace : null;
   const standalone = state.draftMode === "none";
-  const dirPath = ws?.path ?? state.project;
-  const dirName = ws?.name || dirPath.split("/").filter(Boolean).at(-1) || "选择目录";
-  const isGit = ws?.is_git !== false;
+  const dirPath = ws?.path ?? "";
+  const dirName = ws ? (ws.name || pathBaseName(ws.path)) : "选择目录";
+  const isGit = ws ? ws.is_git : false;
   const mode = standalone ? "none" : (isGit ? state.draftMode : "project");
   const branch = standalone ? undefined : ws?.branch;
   const isCollab = state.draftInteractionMode === "collab";
@@ -298,7 +298,7 @@ export function ComposerWorkspaceControls({ thread }: { thread: ThreadRecord | u
         </button>
       ) : (
         <>
-          <Tooltip content={`${dirPath}（点击更换目录）`}>
+          <Tooltip content={dirPath ? `${dirPath}（点击更换目录）` : "点击选择工作目录"}>
             <button
               type="button"
               aria-label="更换工作目录"
@@ -334,16 +334,16 @@ export function ComposerWorkspaceControls({ thread }: { thread: ThreadRecord | u
         className="w-52"
         items={[
           { key: "none", label: "自由对话", hint: "不绑定目录", icon: <IconChat size={14} />, checked: mode === "none", onSelect: () => store.setDraftMode("none") },
-          { key: "dir", label: "更换目录…", icon: <IconFolder size={14} />, onSelect: () => setPicking(true) },
-          { key: "project", label: "本地", hint: "直接修改目录", checked: mode === "project", onSelect: () => store.setDraftMode("project") },
-          { key: "worktree", label: "Worktree", hint: isCollab ? "协作模式严格串行原地执行，不创建 Worktree" : "独立分支隔离", icon: <IconBranch size={14} />, checked: mode === "worktree", disabled: !isGit || isCollab, onSelect: () => store.setDraftMode("worktree") },
+          { key: "dir", label: ws ? "更换目录…" : "选择目录…", icon: <IconFolder size={14} />, onSelect: () => setPicking(true) },
+          { key: "project", label: "本地", hint: "直接修改目录", checked: mode === "project", onSelect: () => { if (ws) store.setDraftMode("project"); else setPicking(true); } },
+          { key: "worktree", label: "Worktree", hint: isCollab ? "协作模式严格串行原地执行，不创建 Worktree" : "独立分支隔离", icon: <IconBranch size={14} />, checked: mode === "worktree", disabled: !ws || !isGit || isCollab, onSelect: () => store.setDraftMode("worktree") },
         ]}
       />
       {picking && (
         <Suspense fallback={null}>
           <DirectoryPickerModal
             open={picking}
-            initialPath={ws?.path ?? state.project}
+            initialPath={dirPath}
             recentWorkspaces={state.recentWorkspaces}
             onSelect={(res) => { store.setDraftWorkspace(res); setPicking(false); }}
             onClose={() => setPicking(false)}

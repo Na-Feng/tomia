@@ -1,5 +1,6 @@
 import type { ThreadItemRecord } from "../types.js";
 import { classifyTool, toRelativeWorkspacePath } from "../tool-meta.js";
+import { pathBaseName } from "./directoryPickerUtils.js";
 
 export type TimelineEntry = { type: "single"; item: ThreadItemRecord } | { type: "explore"; items: ThreadItemRecord[] };
 
@@ -32,7 +33,7 @@ export function groupTimelineEntries(items: ThreadItemRecord[]): TimelineEntry[]
 }
 
 function baseName(path: string): string {
-  return path.split("/").filter(Boolean).at(-1) ?? path;
+  return pathBaseName(path);
 }
 
 export function toolItemPath(item: ThreadItemRecord, cwd?: string): string {

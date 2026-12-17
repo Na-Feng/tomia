@@ -44,6 +44,7 @@ const IDEMPOTENT_METHODS = new Set([
 
 export interface RpcRouterContext {
   paths: RuntimePaths;
+  hasDefaultProject?: boolean;
   db: Database;
   log: Logger;
   orchestrator: Orchestrator;
@@ -92,10 +93,12 @@ export class RpcRouter {
 
   private async dispatch(method: string, params: Record<string, unknown>): Promise<unknown> {
     const ctx = this.ctx;
-    if (method === "ping") return { ok: true, project: ctx.paths.project, pid: process.pid, web: ctx.web.address, mcp: ctx.gateway.url() };
+    const hasDefaultProject = ctx.hasDefaultProject !== false;
+    const defaultProject = hasDefaultProject ? ctx.paths.project : "";
+    if (method === "ping") return { ok: true, project: defaultProject, pid: process.pid, web: ctx.web.address, mcp: ctx.gateway.url() };
     if (method === "daemon.shutdown") { setImmediate(() => ctx.requestShutdown()); return { ok: true }; }
-    if (method === "project.list") return [{ root: ctx.paths.project, socket: ctx.paths.socket }];
-    if (method === "project.open") return { root: ctx.paths.project, socket: ctx.paths.socket };
+    if (method === "project.list") return hasDefaultProject ? [{ root: ctx.paths.project, socket: ctx.paths.socket }] : [];
+    if (method === "project.open") return { root: defaultProject, socket: ctx.paths.socket };
     if (method === "events.subscribe") {
       const since = Number(params.since ?? ctx.db.latestSeq());
       return { since: ctx.db.latestSeq(), events: ctx.db.events(since, 5000) };
@@ -206,7 +209,7 @@ export class RpcRouter {
     if (method === "bootstrap") {
       const discovery = ctx.getDiscoveryCache();
       return {
-        project: ctx.paths.project,
+        project: defaultProject,
         threads: ctx.threads.list(),
         recent_workspaces: await ctx.threads.recentWorkspaces(),
         runs: ctx.orchestrator.runs(),
@@ -216,7 +219,7 @@ export class RpcRouter {
         latest_seq: ctx.db.latestSeq(),
         app_version: TOMIA_VERSION,
         daemon_build_id: ctx.buildId,
-        pipeline_initialized: existsSync(resolve(ctx.paths.project, ".tomia/pipeline.yaml")),
+        pipeline_initialized: hasDefaultProject && existsSync(resolve(ctx.paths.project, ".tomia/pipeline.yaml")),
         collab_config: ctx.collabConfig.get({ defaultEngine: ctx.defaultEngine, ...(discovery ? { discovery: discovery.data } : {}) }),
         fusion_config: ctx.fusionConfig.get({ defaultEngine: ctx.defaultEngine, ...(discovery ? { discovery: discovery.data } : {}) }),
         assistants: ctx.assistants.list(),
@@ -289,9 +292,9 @@ export class RpcRouter {
       ctx.setDiscoveryCache({ at: Date.now(), data });
       return data;
     }
-    if (method === "fs.browse") return browseLocalDirectories(maybeString(params.path), Boolean(params.show_hidden));
+    if (method === "fs.browse") return browseLocalDirectories(maybeString(params.path), Boolean(params.show_hidden), undefined, ctx.paths.runtime);
     if (method === "fs.pick") return pickNativeDirectory();
-    if (method === "workspace.inspect") return inspectWorkspaceDirectory(required(params.path));
+    if (method === "workspace.inspect") return inspectWorkspaceDirectory(required(params.path), undefined, ctx.paths.runtime);
     if (method === "workspace.recent") return ctx.threads.recentWorkspaces();
     if (method === "workspace.recent.remove") return ctx.threads.removeRecentWorkspace(required(params.path));
     if (method === "thread.list") return ctx.threads.list(Boolean(params.include_archived));
@@ -395,6 +398,7 @@ export class RpcRouter {
         if (thread.workspace_mode === "none") return [];
         return discoverWorkspaceSkills(thread.cwd, { force: Boolean(params.force) });
       }
+      if (!hasDefaultProject) return [];
       return discoverWorkspaceSkills(ctx.paths.project, { force: Boolean(params.force) });
     }
     if (method === "thread.switch_and_retry") {
@@ -474,12 +478,14 @@ export class RpcRouter {
         if (thread.workspace_mode === "none") return { sources: [] };
         return { sources: await listGitContextSources(thread.cwd) };
       }
+      if (!hasDefaultProject) return { sources: [] };
       return { sources: await listGitContextSources(ctx.paths.project) };
     }
     if (method === "context.git_attach") {
       const threadId = maybeString(params.thread_id);
       const thread = threadId ? ctx.threads.get(threadId).thread : undefined;
       if (thread?.workspace_mode === "none") throw new Error("自由对话模式未绑定工作目录");
+      if (!thread && !hasDefaultProject) throw new Error("请先选择工作目录");
       const cwd = thread ? thread.cwd : ctx.paths.project;
       const kind = params.kind === "staged" || params.kind === "commit" ? params.kind : "unstaged";
       return materializeGitContext(cwd, { kind, ...(typeof params.ref === "string" ? { ref: params.ref } : {}) }, ctx.orchestrator.artifacts);
@@ -492,12 +498,14 @@ export class RpcRouter {
         if (thread.workspace_mode === "none") return { files: [] };
         return { files: await listWorkspaceFiles(thread.cwd, maybeString(params.query)) };
       }
+      if (!hasDefaultProject) return { files: [] };
       return { files: await listWorkspaceFiles(ctx.paths.project, maybeString(params.query)) };
     }
     if (method === "workspace.read_file") {
       const threadId = maybeString(params.thread_id);
       const thread = threadId ? ctx.threads.get(threadId).thread : undefined;
       if (thread?.workspace_mode === "none") throw new Error("自由对话模式未绑定工作目录");
+      if (!thread && !hasDefaultProject) throw new Error("请先选择工作目录");
       const cwd = thread ? thread.cwd : ctx.paths.project;
       return readWorkspaceFile(cwd, required(params.path));
     }
@@ -507,6 +515,7 @@ export class RpcRouter {
         const { thread } = ctx.threads.get(threadId);
         return listWorkspaceChanges(thread.cwd, thread.base_commit, thread.workspace_mode);
       }
+      if (!hasDefaultProject) return { branch: "", files: [] };
       return listWorkspaceChanges(ctx.paths.project, "", "project");
     }
     if (method === "workspace.diff") {
@@ -516,6 +525,7 @@ export class RpcRouter {
         const { thread } = ctx.threads.get(threadId);
         return { diff: await getWorkspaceDiff(thread.cwd, thread.base_commit, thread.workspace_mode, file) };
       }
+      if (!hasDefaultProject) return { diff: "" };
       return { diff: await getWorkspaceDiff(ctx.paths.project, "", "project", file) };
     }
     if (method === "workspace.merge") {
@@ -547,7 +557,7 @@ export class RpcRouter {
     }
     const capabilities: Record<string, unknown> = {};
     for (const [name, adapter] of ctx.adapters) capabilities[name] = await adapter.capabilities();
-    return { daemon: "ok", version: TOMIA_VERSION, project: ctx.paths.project, db: ctx.paths.state, socket: ctx.paths.socket, web: ctx.web.address, engines, capabilities, pending_approvals: ctx.orchestrator.pendingApprovals().length, subprocesses: processSupervisor.activeCount(), schema_version: ctx.db.schemaVersion() };
+    return { daemon: "ok", version: TOMIA_VERSION, project: ctx.hasDefaultProject !== false ? ctx.paths.project : "", db: ctx.paths.state, socket: ctx.paths.socket, web: ctx.web.address, engines, capabilities, pending_approvals: ctx.orchestrator.pendingApprovals().length, subprocesses: processSupervisor.activeCount(), schema_version: ctx.db.schemaVersion() };
   }
 }
 

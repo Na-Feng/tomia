@@ -6,6 +6,8 @@ import {
 } from "../src/ui/effortUtils.js";
 import type { DiscoverySnapshot, ThreadUsage } from "../src/types.js";
 import { formatCacheUsageSummary, resolveComposerPlaceholder } from "../src/ui/composerStatusUtils.js";
+import { pathBaseName } from "../src/ui/directoryPickerUtils.js";
+import { resolveBootstrapWorkspaceCandidates, resolveDraftStateWhenNoWorkspace, resolveOptimisticDraftWorkspace } from "../src/ui/storeTypes.js";
 import { formatLiveElapsed, formatSmartDuration, formatTokenCount } from "../src/ui/formatUtils.js";
 import { composeUserMessageWithPastes, createPastedSnippet, parsePastedContentBlocks, shouldCollapsePaste, stripPastedMarkersForPlainText } from "../src/ui/pasteUtils.js";
 import { predictNextPrompt } from "../src/prompt-suggestion.js";
@@ -171,4 +173,36 @@ test("prompt suggestion predictor and Claude SDK prompt_suggestion event work ac
   const received: EngineEvent[] = [];
   for await (const ev of events) received.push(ev);
   assert.deepEqual(received, [{ type: "prompt.suggestion", suggestion: "Run the test suite now" }]);
+});
+
+test("pathBaseName and desktop draft workspace fallback handle Windows and empty project state", () => {
+  assert.equal(pathBaseName("/Users/alice/dev/tomia"), "tomia");
+  assert.equal(pathBaseName("/Users/alice/dev/tomia/"), "tomia");
+  assert.equal(pathBaseName("/"), "/");
+  assert.equal(pathBaseName("C:\\Users\\alice\\repo"), "repo");
+  assert.equal(pathBaseName("C:\\Users\\alice\\repo\\"), "repo");
+  assert.equal(pathBaseName("C:\\"), "C:\\");
+  assert.equal(pathBaseName("C:/"), "C:\\");
+  assert.equal(pathBaseName(""), "");
+
+  const optimistic = resolveOptimisticDraftWorkspace("C:\\Users\\alice\\my-app", null, []);
+  assert.equal(optimistic.name, "my-app");
+  assert.equal(optimistic.path, "C:\\Users\\alice\\my-app");
+
+  assert.deepEqual(resolveBootstrapWorkspaceCandidates({ project: "", recent_workspaces: [] }), []);
+  assert.deepEqual(
+    resolveBootstrapWorkspaceCandidates({
+      project: "/repo/default",
+      recent_workspaces: [
+        { path: "/repo/a", name: "a", is_git: true, last_used_at: "2026-12-10T00:00:00Z" },
+        { path: "/repo/default", name: "default", is_git: true, last_used_at: "2026-12-09T00:00:00Z" },
+      ],
+    }),
+    ["/repo/a", "/repo/default"],
+  );
+
+  assert.deepEqual(resolveDraftStateWhenNoWorkspace("code"), { draftWorkspace: null, draftMode: "none", draftInteractionMode: "code" });
+  assert.deepEqual(resolveDraftStateWhenNoWorkspace("plan"), { draftWorkspace: null, draftMode: "none", draftInteractionMode: "plan" });
+  assert.deepEqual(resolveDraftStateWhenNoWorkspace("fusion"), { draftWorkspace: null, draftMode: "none", draftInteractionMode: "code" });
+  assert.deepEqual(resolveDraftStateWhenNoWorkspace("collab"), { draftWorkspace: null, draftMode: "none", draftInteractionMode: "code" });
 });

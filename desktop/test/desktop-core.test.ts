@@ -99,6 +99,16 @@ test("LocalDaemonHost starts root daemon, checks authenticated status and stops 
     assert.equal(authorized.status, 200);
     await authorized.arrayBuffer();
 
+    const bootstrapRes = await fetch(`http://127.0.0.1:${info.port}/api/rpc`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-tomia-token": info.token },
+      body: JSON.stringify({ jsonrpc: "2.0", id: "boot", method: "bootstrap", params: {} }),
+    });
+    assert.equal(bootstrapRes.status, 200);
+    const bootstrapPayload = await bootstrapRes.json() as { result?: { project?: string; recent_workspaces?: unknown[] } };
+    assert.equal(bootstrapPayload.result?.project, "");
+    assert.deepEqual(bootstrapPayload.result?.recent_workspaces, []);
+
     await host.stop();
     assert.equal(host.state(), "idle");
     assert.equal(host.info(), undefined);

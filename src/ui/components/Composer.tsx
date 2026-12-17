@@ -51,6 +51,7 @@ export function Composer({
     activeThreadId: s.activeThreadId,
     thread: s.activeKind === "thread" && s.activeThreadId ? s.threads.find((t) => t.id === s.activeThreadId) : undefined,
     draftModel: s.draftModel,
+    draftWorkspace: s.draftWorkspace,
     draftMode: s.draftMode,
     draftInteractionMode: s.draftInteractionMode,
     discovery: s.discovery,
@@ -113,7 +114,7 @@ export function Composer({
     updateMentions, ensureGitSources, attachGitSource, grabUrl, insertMention, startMention, closeMentions, resetMentions,
   } = useComposerMentions({
     ...(thread ? { threadId: thread.id } : {}),
-    isStandalone: thread ? thread.workspace_mode === "none" : state.draftMode === "none",
+    isStandalone: thread ? thread.workspace_mode === "none" : (state.draftMode === "none" || !state.draftWorkspace?.valid),
     text,
     attachedFiles,
     contextAttachments,

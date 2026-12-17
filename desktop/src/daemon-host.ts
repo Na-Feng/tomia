@@ -120,11 +120,13 @@ export class LocalDaemonHost {
     this.setState("connecting");
     const execPath = this.options.execPath ?? process.execPath;
     const child = spawn(execPath, [this.options.serverEntry], {
+      cwd: this.options.dataDir,
       env: {
         ...process.env,
         ...this.options.env,
         ELECTRON_RUN_AS_NODE: "1",
         TOMIA_DATA_DIR: this.options.dataDir,
+        TOMIA_DESKTOP_MODE: "1",
         TOMIA_READY_STDOUT: "1",
       },
       detached: process.platform !== "win32",
