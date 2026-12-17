@@ -299,6 +299,18 @@ export function applyClaudeSdkMessage(state: ClaudeMessageState, message: SDKMes
   if (message.type === "system" && message.subtype === "init") {
     state.ref = message.session_id;
     state.events.push({ type: "session.opened", ref: state.ref });
+  } else if (message.type === "system" && message.subtype === "api_retry") {
+    const reason = message.no_response
+      ? `no response after ${Math.round(message.no_response.waited_ms / 1000)}s`
+      : String(message.error ?? "api_error");
+    state.events.push({
+      type: "turn.retrying",
+      attempt: message.attempt,
+      maxAttempts: message.max_retries,
+      retryDelayMs: message.retry_delay_ms,
+      ...(typeof message.error_status === "number" ? { errorStatus: message.error_status } : {}),
+      message: reason,
+    });
   } else if (message.type === "stream_event") {
     if (message.parent_tool_use_id === null && message.event.type === "content_block_delta") {
       const delta = message.event.delta;
@@ -378,7 +390,12 @@ export function applyClaudeSdkMessage(state: ClaudeMessageState, message: SDKMes
   } else if (message.type === "prompt_suggestion" && typeof message.suggestion === "string" && message.suggestion.trim()) {
     state.events.push({ type: "prompt.suggestion", suggestion: message.suggestion.trim() });
   } else if (message.type === "rate_limit_event" && message.rate_limit_info.status === "rejected") {
-    state.events.push({ type: "rate_limited", ...(message.rate_limit_info.resetsAt ? { resetAt: new Date(message.rate_limit_info.resetsAt).toISOString() } : {}) });
+    const rawReset = message.rate_limit_info.resetsAt;
+    const resetAt = typeof rawReset === "number" && Number.isFinite(rawReset)
+      ? new Date(rawReset < 1e12 ? rawReset * 1000 : rawReset).toISOString()
+      : undefined;
+    const reason = typeof message.rate_limit_info.rateLimitType === "string" ? message.rate_limit_info.rateLimitType : undefined;
+    state.events.push({ type: "rate_limited", ...(resetAt ? { resetAt } : {}), ...(reason ? { message: reason } : {}) });
   }
 }
 

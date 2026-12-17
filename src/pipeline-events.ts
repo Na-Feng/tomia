@@ -2,13 +2,14 @@ import { randomUUID } from "node:crypto";
 import type { Database } from "./db.js";
 import { extractToolCompleteMeta, extractToolStartMeta } from "./tool-meta.js";
 import { roundOf, taskStreamKey } from "./task-utils.js";
+import { buildRateLimitInfoFromEvent, buildRetryInfoFromEvent, normalizeRetryReason, type TurnPhasePayload } from "./turn-status.js";
 import type { ApprovalRecord, EngineEvent, GateReport, ReviewVerdict, StageSpec, TaskRecord, ThreadItemKind, ThreadItemRecord, WorkerRecord } from "./types.js";
 
 export interface PipelineStreamCallbacks {
   onDelta?: (payload: { thread_id: string; delta: string }) => void;
   onThinkingDelta?: (payload: { thread_id: string; delta: string; started_at: number }) => void;
   onToolOutput?: (payload: { thread_id: string; item_key: string; delta: string }) => void;
-  onPhase?: (payload: { thread_id: string; phase: "starting" | "thinking" | "compacting" | "generating_image" }) => void;
+  onPhase?: (payload: TurnPhasePayload) => void;
 }
 
 interface TurnState {
@@ -79,6 +80,14 @@ export class PipelineEventRecorder {
     }
     if (event.type === "turn.status") {
       this.callbacks.onPhase?.({ thread_id: state.streamKey, phase: event.phase });
+      return;
+    }
+    if (event.type === "turn.retrying") {
+      this.callbacks.onPhase?.({ thread_id: state.streamKey, phase: "retrying", retry: buildRetryInfoFromEvent(event) });
+      return;
+    }
+    if (event.type === "rate_limited") {
+      this.callbacks.onPhase?.({ thread_id: state.streamKey, phase: "rate_limited", retry: buildRateLimitInfoFromEvent(event) });
       return;
     }
     if (event.type === "reasoning.delta") {
@@ -163,6 +172,16 @@ export class PipelineEventRecorder {
       this.append(state, "notice", { kind: "error", message: `${event.kind}: ${event.message}` });
       this.turns.delete(worker.id);
     }
+  }
+
+  onQuotaWait(worker: WorkerRecord, resetAt?: string, reason?: string): void {
+    if (!worker.task_id) return;
+    const cleaned = normalizeRetryReason(reason);
+    this.callbacks.onPhase?.({
+      thread_id: taskStreamKey(worker.run_id, worker.task_id),
+      phase: "rate_limited",
+      retry: { ...(resetAt ? { retry_at: resetAt } : {}), ...(cleaned ? { reason: cleaned } : {}) },
+    });
   }
 
   onGateResult(task: TaskRecord, stage: StageSpec, report: GateReport, gateUri: string, diffUri?: string): void {

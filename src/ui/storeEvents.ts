@@ -58,7 +58,7 @@ export function applyDurableEvent(host: StoreEventsHost, event: EventRecord): vo
     host.startStreamStats(threadId);
     applyThreadPatch(host, threadId, { status: "RUNNING", error: undefined });
     host.set({
-      livePhaseByThread: { ...host.state.livePhaseByThread, [threadId]: "starting" },
+      livePhaseByThread: { ...host.state.livePhaseByThread, [threadId]: { phase: "starting" } },
       promptSuggestionByThread: { ...host.state.promptSuggestionByThread, [threadId]: undefined },
     });
   }
@@ -152,6 +152,9 @@ export function applyDurableEvent(host: StoreEventsHost, event: EventRecord): vo
         status: "ERROR",
         ...(typeof item.data.message === "string" ? { error: item.data.message } : {}),
       });
+      if (host.state.livePhaseByThread[threadId]) {
+        host.set({ livePhaseByThread: { ...host.state.livePhaseByThread, [threadId]: undefined } });
+      }
     }
     const threadKnown = host.state.threads.some((row) => row.id === threadId);
     if (!threadId.startsWith("ptask:") && (!threadKnown || item.kind === "user" || item.kind === "notice")) {

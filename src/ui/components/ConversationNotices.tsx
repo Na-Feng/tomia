@@ -1,6 +1,7 @@
 import { Suspense, lazy, useRef, useState } from "react";
 import { IconRefresh, IconRetry } from "../icons";
 import type { ThreadItemRecord, ThreadRecord } from "../../types";
+import { CONSECUTIVE_ERROR_SUGGEST_THRESHOLD } from "../../turn-status";
 import type { ModelSelection } from "./ModelSelector";
 import { store, useWorkbenchSelector } from "../store";
 import { Popover } from "./Overlay";
@@ -9,7 +10,7 @@ import { isTurnActive } from "./ComposerStatus";
 const FusionDelegateCard = lazy(() => import("./FusionDelegateCard").then((m) => ({ default: m.FusionDelegateCard })));
 const ModelSelector = lazy(() => import("./ModelSelector").then((m) => ({ default: m.ModelSelector })));
 
-function SwitchModelRetryButton({ thread, onError }: { thread: ThreadRecord; onError: (message: string) => void }) {
+function SwitchModelRetryButton({ thread, onError, highlight = false }: { thread: ThreadRecord; onError: (message: string) => void; highlight?: boolean }) {
   const discovery = useWorkbenchSelector((s) => s.discovery);
   const anchorRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
@@ -27,7 +28,11 @@ function SwitchModelRetryButton({ thread, onError }: { thread: ThreadRecord; onE
         ref={anchorRef}
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="flex h-7 items-center gap-1 rounded-lg border border-[var(--border-strong)] bg-[var(--panel)] px-2 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
+        className={`flex h-7 items-center gap-1 rounded-lg border px-2 text-xs font-medium transition-colors cursor-pointer ${
+          highlight
+            ? "border-[var(--warn)]/45 bg-[var(--warn-soft)] text-[var(--warn)] hover:bg-[var(--warn-soft)]/90"
+            : "border-[var(--border-strong)] bg-[var(--panel)] text-[var(--text-secondary)] hover:bg-[var(--hover)] hover:text-[var(--text)]"
+        }`}
       >
         <IconRefresh size={12} />
         <span>换模型续跑</span>
@@ -109,9 +114,30 @@ export function NoticeRow({
     );
   }
 
+  const retryAttempts = typeof item.data.retry_attempts === "number" ? item.data.retry_attempts : 0;
+  const consecutiveErrors = typeof item.data.consecutive_errors === "number" ? item.data.consecutive_errors : 0;
+  const errorModel = typeof item.data.model === "string" && item.data.model
+    ? item.data.model
+    : (typeof item.data.engine === "string" && item.data.engine ? item.data.engine : undefined);
+  const repeatedFailure = noticeKind === "error" && consecutiveErrors >= CONSECUTIVE_ERROR_SUGGEST_THRESHOLD;
+
   const noticeBody = (
     <>
       <div>{String(item.data.message ?? "")}</div>
+      {noticeKind === "error" && (retryAttempts > 0 || repeatedFailure) && (
+        <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs">
+          {retryAttempts > 0 && (
+            <span className="inline-flex items-center rounded-md border border-[var(--warn)]/30 bg-[var(--warn-soft)]/70 px-1.5 py-0.5 font-mono text-2xs text-[var(--warn)]">
+              引擎已自动重试 {retryAttempts} 次
+            </span>
+          )}
+          {repeatedFailure && (
+            <span className="rounded-md border border-[var(--warn)]/30 bg-[var(--warn-soft)]/60 px-2 py-0.5 text-[var(--warn)]">
+              当前模型{errorModel ? `（${errorModel}）` : ""}已连续失败 {consecutiveErrors} 次，建议切换模型续跑或检查接口配额。
+            </span>
+          )}
+        </div>
+      )}
       {noticeKind === "error" && (onRetry || (thread && !isTurnActive(thread))) && (
         <div className="mt-2 flex flex-wrap items-center gap-2">
           {onRetry && (
@@ -124,7 +150,7 @@ export function NoticeRow({
               <span>重试本轮</span>
             </button>
           )}
-          {thread && !isTurnActive(thread) && <SwitchModelRetryButton thread={thread} onError={setActionError} />}
+          {thread && !isTurnActive(thread) && <SwitchModelRetryButton thread={thread} onError={setActionError} highlight={repeatedFailure} />}
         </div>
       )}
       {noticeKind === "queued_recovered" && thread && !isTurnActive(thread) && (

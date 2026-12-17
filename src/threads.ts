@@ -10,7 +10,7 @@ import { resolveMagpieBaseUrl, resolveMagpieConfigDir } from "./discovery.js";
 import { executeDirectImageTurn, isKnownImageModelId, isMagpieImageModel, storeBase64Image } from "./image-gen.js";
 import { isCustomImageModel } from "./image-service.js";
 import { extractToolCompleteMeta, extractToolStartMeta } from "./tool-meta.js";
-import { buildInteractiveSessionSpec, buildTurnMetrics, closeRemainingTools as closeToolsUtil, flushAssistantSegment as flushAssistantUtil, flushThinkingSegment as flushThinkingUtil, formatConfigureNotice, analyzeConfigureSession, applyConfigureTarget, applyThreadUsageReport, configureCoreSame, listRecentWorkspaces, resolveConfigureTarget, resolveThreadProjectRoot, safeDefaultProjectPath, upsertConfigureNotice, usageAfterConfigureReset, loadPersistedThreadQueue, materializeFinalAssistantText, netTimestamp, normalizeCollabOverrides, normalizeThreadRecord, persistThreadQueue, previewJson, queueSummaries, removeOpenToolKey, resetActiveTurnState, emitContextGovernanceHints, tryHotUpdateActiveSession, prependModeReminder } from "./thread-utils.js";
+import { buildErrorNoticePayload, buildInteractiveSessionSpec, buildTurnMetrics, closeRemainingTools as closeToolsUtil, flushAssistantSegment as flushAssistantUtil, flushThinkingSegment as flushThinkingUtil, formatConfigureNotice, analyzeConfigureSession, applyConfigureTarget, applyThreadUsageReport, configureCoreSame, handleTransientEngineEvent, listRecentWorkspaces, resolveConfigureTarget, resolveThreadProjectRoot, safeDefaultProjectPath, upsertConfigureNotice, usageAfterConfigureReset, loadPersistedThreadQueue, materializeFinalAssistantText, netTimestamp, normalizeCollabOverrides, normalizeThreadRecord, persistThreadQueue, previewJson, queueSummaries, removeOpenToolKey, resetActiveTurnState, emitContextGovernanceHints, tryHotUpdateActiveSession, prependModeReminder } from "./thread-utils.js";
 import { normalizeFusionOverrides, sidekickProfileSignature } from "./fusion-config.js";
 import { ensureFusionUsage } from "./fusion.js";
 import { formatAttachmentsForPrompt } from "./attachments.js";
@@ -635,10 +635,16 @@ export class ThreadManager {
       return;
     }
     if (event.type === "turn.status") {
+      active.inRetry = false;
       this.options.onPhase?.({ thread_id: threadId, phase: event.phase });
       return;
     }
+    if (event.type === "turn.retrying" || event.type === "rate_limited" || event.type === "diagnostic") {
+      handleTransientEngineEvent(this.options, thread, active, event);
+      return;
+    }
     if (event.type === "reasoning.delta") {
+      active.inRetry = false;
       active.thinkingStartedAt ??= Date.now();
       active.thinkingText += event.text;
       this.options.onThinkingDelta?.({ thread_id: threadId, delta: event.text, started_at: active.thinkingStartedAt });
@@ -667,6 +673,7 @@ export class ThreadManager {
       return;
     }
     if (event.type === "message.delta") {
+      active.inRetry = false;
       flushThinkingUtil(this.options.db, threadId, active, thread.worker_id);
       const now = Date.now();
       if (active.firstDeltaAt === undefined) active.firstDeltaAt = netTimestamp(active, now);
@@ -677,6 +684,10 @@ export class ThreadManager {
       return;
     }
     if (event.type === "tool.started") {
+      if (active.inRetry) {
+        active.inRetry = false;
+        this.options.onPhase?.({ thread_id: threadId, phase: "thinking" });
+      }
       flushThinkingUtil(this.options.db, threadId, active, thread.worker_id);
       flushAssistantUtil(this.options.db, this.options.artifacts, threadId, active, thread.worker_id);
       const key = event.toolCallId ? `tool:${active.turnKey}:${event.toolCallId}` : `tool:${active.turnKey}:${++active.toolCounter}`;
@@ -783,11 +794,14 @@ export class ThreadManager {
       flushThinkingUtil(this.options.db, threadId, active, thread.worker_id);
       closeToolsUtil(this.options.db, threadId, active, "interrupted");
       active.running = false;
-      const item = this.options.db.appendThreadItem(threadId, "notice", { kind: "error", message: `${event.kind}: ${event.message}` });
+      active.inRetry = false;
+      const noticeData = buildErrorNoticePayload(this.options.db, thread, event.kind, event.message, active.retryCount ?? 0);
+      const item = this.options.db.appendThreadItem(threadId, "notice", noticeData);
       thread.status = "ERROR";
       thread.error = event.message;
       thread.updated_at = new Date().toISOString();
       this.saveThread(thread, "thread.item", { thread_id: threadId, item });
+      this.options.log.warn("thread.turn.failed", { thread_id: threadId, engine: thread.engine, model: thread.model, kind: event.kind, retry_attempts: active.retryCount ?? 0, consecutive_errors: noticeData.consecutive_errors, message: event.message });
       return;
     }
     if (event.type === "prompt.suggestion") {

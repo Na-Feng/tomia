@@ -1,4 +1,5 @@
 import type { ContextAttachment, EventRecord, ImageAttachment } from "../types.js";
+import type { TurnPhasePayload } from "../turn-status.js";
 
 export class UnauthorizedError extends Error {
   constructor() {
@@ -86,7 +87,7 @@ export interface StreamHandlers {
   onDelta: (payload: { thread_id: string; delta: string }) => void;
   onThinking: (payload: { thread_id: string; delta: string; started_at: number }) => void;
   onToolOutput: (payload: { thread_id: string; item_key: string; delta: string }) => void;
-  onPhase: (payload: { thread_id: string; phase: "starting" | "thinking" | "compacting" | "generating_image" }) => void;
+  onPhase: (payload: TurnPhasePayload) => void;
   onSuggestion: (payload: { thread_id: string; suggestion: string | null }) => void;
   onWorkspace: (payload: { thread_id: string }) => void;
   onResync: () => void;
@@ -141,7 +142,7 @@ export class EventStream {
       this.handlers.onToolOutput(payload);
     });
     es.addEventListener("phase", (ev) => {
-      const payload = JSON.parse((ev as MessageEvent).data) as { thread_id: string; phase: "starting" | "thinking" | "compacting" | "generating_image" };
+      const payload = JSON.parse((ev as MessageEvent).data) as TurnPhasePayload;
       this.handlers.onPhase(payload);
     });
     es.addEventListener("suggestion", (ev) => {

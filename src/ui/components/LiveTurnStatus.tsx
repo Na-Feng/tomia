@@ -1,4 +1,5 @@
 import type { ThreadItemRecord, ThreadRecord } from "../../types";
+import { formatLiveRetryStatus, type LivePhaseState } from "../../turn-status";
 import { classifyTool } from "../../tool-meta";
 import { TomiaMascot } from "./TomiaMascot";
 import { illustration, type IllustrationKey } from "../mascotAssets";
@@ -17,10 +18,11 @@ function netElapsedMs(stats: StreamStats | undefined, now: number, fallbackCreat
   return Number.isFinite(fallback) ? Math.max(0, now - fallback) : 0;
 }
 
-export function LiveTurnStatus({ thread, items, liveDelta, stats, phase }: { thread: ThreadRecord; items: ThreadItemRecord[]; liveDelta: string; stats: StreamStats | undefined; phase?: "starting" | "thinking" | "compacting" | "generating_image" }) {
+export function LiveTurnStatus({ thread, items, liveDelta, stats, phase }: { thread: ThreadRecord; items: ThreadItemRecord[]; liveDelta: string; stats: StreamStats | undefined; phase?: LivePhaseState }) {
   const waiting = thread.status === "WAITING_APPROVAL" || thread.status === "WAITING_INPUT";
+  const retrying = phase?.phase === "retrying" || phase?.phase === "rate_limited";
   const showElapsed = Boolean(stats) || thread.status === "RUNNING" || waiting;
-  const now = useNowTick(showElapsed && !waiting, 1000);
+  const now = useNowTick((showElapsed && !waiting) || retrying, 1000);
   const lastUser = [...items].reverse().find((row) => row.kind === "user");
   const elapsed = showElapsed ? formatLiveElapsed(netElapsedMs(stats, now, lastUser?.created_at)) : "";
 
@@ -44,6 +46,26 @@ export function LiveTurnStatus({ thread, items, liveDelta, stats, phase }: { thr
     );
   }
 
+  if (retrying && phase && !liveDelta) {
+    const retryView = formatLiveRetryStatus(phase, now);
+    return (
+      <div className="flex min-h-10 items-center gap-3 rounded-xl border border-[var(--warn)]/30 bg-[var(--warn-soft)]/65 px-3 py-2 text-ui text-[var(--warn)] surface-card">
+        <TomiaMascot name="alert" size={26} />
+        <div className="min-w-0 flex-1">
+          <div className="truncate font-medium">{retryView.title}</div>
+          {retryView.detail ? (
+            <div className="truncate text-xs opacity-80" title={retryView.detail}>{retryView.detail}</div>
+          ) : null}
+        </div>
+        {showElapsed && (
+          <span className="shrink-0 rounded-md bg-[var(--panel)]/70 px-2 py-1 font-mono text-2xs tabular-nums text-[var(--warn)]">
+            {elapsed}
+          </span>
+        )}
+      </div>
+    );
+  }
+
   const assistantLabel = assistantWorkLabel(groupAssistantRuns(items));
   const runningTool = assistantLabel ? undefined : [...items].reverse().find((row) => row.kind === "tool" && row.data.status === "running" && !row.data.actor);
   let toolStatus: string | undefined;
@@ -59,13 +81,14 @@ export function LiveTurnStatus({ thread, items, liveDelta, stats, phase }: { thr
     else if (category === "image") toolStatus = /list_image_models\b/i.test(name) ? "正在查询生图模型…" : "正在生成图片…";
     else toolStatus = `正在执行 ${target}…`;
   }
-  const status = liveDelta ? "生成回复…" : assistantLabel ?? toolStatus ?? (phase === "starting" ? "启动引擎会话…" : phase === "generating_image" ? "正在生成图片…" : phase === "compacting" ? "正在压缩上下文…" : "思考中…");
+  const phaseKind = phase?.phase;
+  const status = liveDelta ? "生成回复…" : assistantLabel ?? toolStatus ?? (phaseKind === "starting" ? "启动引擎会话…" : phaseKind === "generating_image" ? "正在生成图片…" : phaseKind === "compacting" ? "正在压缩上下文…" : "思考中…");
   const toolCategory = runningTool ? (typeof runningTool.data.category === "string" ? runningTool.data.category : classifyTool(String(runningTool.data.name ?? ""))) : undefined;
   const mascot: IllustrationKey = liveDelta
     ? "state-coding"
     : runningTool
       ? toolCategory === "image" ? "state-loading" : toolCategory === "read" || toolCategory === "search" ? "state-thinking" : "state-coding"
-      : phase === "starting" || phase === "compacting" || phase === "generating_image"
+      : phaseKind === "starting" || phaseKind === "compacting" || phaseKind === "generating_image"
         ? "state-loading"
         : "state-thinking";
   const rate = stats?.liveTokensPerSec ?? 0;

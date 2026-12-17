@@ -126,6 +126,18 @@ export function applyAcpSessionUpdate(state: AcpEventState, update: RecordValue)
     state.events.push({ type: "turn.status", phase: "compacting" });
   } else if (update.sessionUpdate === "compaction_update" && update.status === "completed") {
     state.events.push({ type: "context.compacted" });
+  } else if (update.sessionUpdate === "notice") {
+    const title = typeof update.title === "string" ? update.title.trim() : "";
+    const detail = typeof update.detail === "string" ? update.detail.trim() : "";
+    const message = title && detail ? `${title}: ${detail}` : (title || detail);
+    if (!message) return;
+    if (/\b(retry|retrying|rate[- ]?limit|429|529|overloaded)\b|重试|限流/i.test(message)) {
+      state.events.push({ type: "turn.retrying", message });
+    } else {
+      const severity = String(update.severity ?? "info").toLowerCase();
+      const level = severity === "error" ? "error" : severity === "warning" || severity === "warn" ? "warn" : "info";
+      state.events.push({ type: "diagnostic", level, message });
+    }
   }
 }
 

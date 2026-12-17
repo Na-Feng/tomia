@@ -3,6 +3,7 @@ import type {
   EventRecord, FusionConfig, FusionOverrides, GateReport, PipelineSpec, PolicySpec, ProviderPreset, ProviderSource, QueuedMessageSummary, RunRecord, TaskBrief, TaskRecord,
   ThreadInteractionMode, ThreadItemRecord, ThreadPermissionMode, ThreadRecord, WorkerRecord, WorkspaceFileChange, WorkspaceMode,
 } from "../types.js";
+import type { LivePhaseState } from "../turn-status.js";
 import type { AppRoute, InspectorDoc, WorkbenchRoute } from "./router.js";
 import type { ActiveKind } from "./storeNavigation.js";
 import { pathBaseName } from "./directoryPickerUtils.js";
@@ -43,7 +44,7 @@ export interface WorkbenchState {
   queuedByThread: Record<string, QueuedMessageSummary[]>;
   itemsByThread: Record<string, ThreadItemRecord[]>;
   liveDeltaByThread: Record<string, string>;
-  livePhaseByThread: Record<string, "starting" | "thinking" | "compacting" | "generating_image" | undefined>;
+  livePhaseByThread: Record<string, LivePhaseState | undefined>;
   liveThinkingByThread: Record<string, { text: string; startedAt: number } | undefined>;
   liveToolOutputByKey: Record<string, string>;
   promptSuggestionByThread: Record<string, string | undefined>;

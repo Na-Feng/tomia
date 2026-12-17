@@ -13,6 +13,7 @@ import { toRpcError } from "./rpc-schema.js";
 import type { Logger } from "./log.js";
 import type { Orchestrator } from "./orchestrator.js";
 import type { EventRecord } from "./types.js";
+import type { TurnPhasePayload } from "./turn-status.js";
 
 export interface WebConsoleOptions {
   orchestrator: Orchestrator;
@@ -117,7 +118,7 @@ export class WebConsole {
     }
   }
 
-  emitPhase(payload: { thread_id: string; phase: "starting" | "thinking" | "compacting" | "generating_image" }): void {
+  emitPhase(payload: TurnPhasePayload): void {
     const frame = `event: phase\ndata: ${JSON.stringify(payload)}\n\n`;
     for (const client of this.sseClients) {
       if (client.writable) client.write(frame);

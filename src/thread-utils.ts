@@ -14,6 +14,7 @@ import { isCustomImageModel } from "./image-service.js";
 import type { Logger } from "./log.js";
 import { buildRoutedSessionSpec } from "./session-routing.js";
 import { computeCacheHitRate, nextLowCacheStreak, shouldAlertLowCache, shouldWarnHighContext, resolveUpstreamKey, UPSTREAM_SWITCH_COMPACT_TOKENS } from "./usage-metrics.js";
+import { buildRateLimitInfoFromEvent, buildRetryInfoFromEvent, buildThreadModelKey, countTrailingModelErrors, type TurnPhasePayload } from "./turn-status.js";
 import type {
   AssistantTurnMetrics, BoundWorkspace, CollabOverrides, ContextAttachment, DiscoverySnapshot, DiscoveredModel, EnvironmentSpec, FusionConfig, FusionDelegationInput,
   FusionDelegationResult, FusionOverrides, ImageGenerationToolHandlers, QueuedMessageSummary, ResolvedImageAttachment, SessionHandle, EngineAdapter, EngineName,
@@ -44,7 +45,7 @@ export interface ThreadManagerOptions {
   onDelta?: (payload: { thread_id: string; delta: string }) => void;
   onThinkingDelta?: (payload: { thread_id: string; delta: string; started_at: number }) => void;
   onToolOutput?: (payload: { thread_id: string; item_key: string; delta: string }) => void;
-  onPhase?: (payload: { thread_id: string; phase: "starting" | "thinking" | "compacting" | "generating_image" }) => void;
+  onPhase?: (payload: TurnPhasePayload) => void;
   onSuggestion?: (payload: { thread_id: string; suggestion: string | null }) => void;
   onWorkspaceChanged?: (threadId: string) => void;
   providers?: ProviderStore;
@@ -102,6 +103,8 @@ export interface ActiveThread {
   lowCacheAlerted?: boolean;
   pendingModeReminder?: "code" | "plan";
   suppressCompactNotice?: number;
+  retryCount?: number;
+  inRetry?: boolean;
   lastActivityAt: number;
   queue: PendingMessage[];
 }
@@ -364,6 +367,53 @@ export function resetActiveTurnState(active: ActiveThread, turnKey: string): voi
   active.deltaChars = 0;
   active.turnUsage = undefined;
   active.images = [];
+  active.retryCount = 0;
+  active.inRetry = false;
+}
+
+export function buildErrorNoticePayload(
+  db: Database,
+  thread: ThreadRecord,
+  kind: string,
+  message: string,
+  retryAttempts = 0,
+): Record<string, unknown> {
+  const modelKey = buildThreadModelKey(thread);
+  const consecutiveErrors = countTrailingModelErrors(db.listThreadItems(thread.id), modelKey) + 1;
+  return {
+    kind: "error",
+    message: `${kind}: ${message}`,
+    error_kind: kind,
+    engine: thread.engine,
+    ...(thread.model ? { model: thread.model } : {}),
+    model_key: modelKey,
+    ...(retryAttempts > 0 ? { retry_attempts: retryAttempts } : {}),
+    consecutive_errors: consecutiveErrors,
+  };
+}
+
+export function handleTransientEngineEvent(
+  options: Pick<ThreadManagerOptions, "log" | "onPhase">,
+  thread: ThreadRecord,
+  active: ActiveThread,
+  event: Extract<import("./types.js").EngineEvent, { type: "turn.retrying" | "rate_limited" | "diagnostic" }>,
+): void {
+  if (event.type === "turn.retrying") {
+    active.retryCount = Math.max((active.retryCount ?? 0) + 1, event.attempt ?? 0);
+    active.inRetry = true;
+    const retry = buildRetryInfoFromEvent(event);
+    options.log.warn("thread.turn.retrying", { thread_id: thread.id, engine: thread.engine, model: thread.model, ...retry });
+    options.onPhase?.({ thread_id: thread.id, phase: "retrying", retry });
+    return;
+  }
+  if (event.type === "rate_limited") {
+    active.inRetry = true;
+    const retry = buildRateLimitInfoFromEvent(event);
+    options.log.warn("thread.rate_limited", { thread_id: thread.id, engine: thread.engine, model: thread.model, ...retry });
+    options.onPhase?.({ thread_id: thread.id, phase: "rate_limited", retry });
+    return;
+  }
+  options.log.write(event.level, "thread.diagnostic", { thread_id: thread.id, engine: thread.engine, message: event.message });
 }
 
 

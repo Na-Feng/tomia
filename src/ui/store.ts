@@ -818,6 +818,8 @@ class WorkbenchStore {
         const hasActiveTurn = statsEntries.length > 0 || Object.keys(this.state.liveDeltaByThread).some((k) => this.state.liveDeltaByThread[k]);
         if (!hasActiveTurn) return;
         if (statsEntries.some((s) => s.pauseStartedAt !== undefined)) return;
+        const activePhase = this.state.livePhaseByThread[activeId]?.phase;
+        if (activePhase === "retrying" || activePhase === "rate_limited") return;
         const now = Date.now();
         const silenceMs = now - this.lastStreamActivityAt;
         const streamDead = silenceMs > 12000;
@@ -834,8 +836,9 @@ class WorkbenchStore {
     }
   }
 
-  private onPhase(payload: { thread_id: string; phase: "starting" | "thinking" | "compacting" | "generating_image" }): void {
-    this.set({ livePhaseByThread: { ...this.state.livePhaseByThread, [payload.thread_id]: payload.phase } });
+  private onPhase(payload: import("../turn-status.js").TurnPhasePayload): void {
+    this.lastStreamActivityAt = Date.now();
+    this.set({ livePhaseByThread: { ...this.state.livePhaseByThread, [payload.thread_id]: { phase: payload.phase, ...(payload.retry ? { retry: payload.retry } : {}) } } });
   }
 
   private onThinking(payload: { thread_id: string; delta: string; started_at: number }): void {

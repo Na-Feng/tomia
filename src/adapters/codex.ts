@@ -13,6 +13,7 @@ interface CodexState {
   spec: SessionSpec;
   ref?: string;
   turnId?: string;
+  retryAttempt?: number;
   process?: ChildProcess;
   rpc?: RpcProcess;
   events: AsyncQueue<EngineEvent>;
@@ -216,18 +217,21 @@ export class CodexAdapter implements EngineAdapter {
   }
 }
 
-export function applyCodexNotification(state: { turnId?: string; text: string; events: AsyncQueue<EngineEvent> }, method: string, params: unknown): void {
+export function applyCodexNotification(state: { turnId?: string; retryAttempt?: number; text: string; events: AsyncQueue<EngineEvent> }, method: string, params: unknown): void {
     const value = params as RecordValue;
     if (method === "turn/started") {
       const turn = value.turn as RecordValue | undefined;
       state.turnId = String(turn?.id ?? value.turnId ?? "");
+      state.retryAttempt = 0;
       state.events.push({ type: "turn.started", turnId: state.turnId });
     } else if (method === "item/agentMessage/delta") {
       const delta = String(value.delta ?? "");
+      state.retryAttempt = 0;
       state.text += delta;
       state.events.push({ type: "message.delta", text: delta });
     } else if (method === "item/started") {
       const item = value.item as RecordValue;
+      state.retryAttempt = 0;
       if (isToolItem(item)) state.events.push({ type: "tool.started", name: String(item.type), input: item, ...(item.id ? { toolCallId: String(item.id) } : {}) });
     } else if (method === "item/reasoning/summaryTextDelta" || method === "item/reasoning/textDelta") {
       const delta = String(value.delta ?? "");
@@ -269,14 +273,49 @@ export function applyCodexNotification(state: { turnId?: string; text: string; e
       const turn = value.turn as RecordValue;
       const status = String(turn.status);
       state.turnId = undefined;
+      state.retryAttempt = 0;
       if (status === "completed") state.events.push({ type: "turn.completed", outcome: "done" });
       else if (status === "interrupted") state.events.push({ type: "turn.completed", outcome: "interrupted" });
-      else state.events.push({ type: "turn.failed", kind: "engine_error", message: JSON.stringify(turn.error ?? turn) });
+      else state.events.push({ type: "turn.failed", kind: "engine_error", message: extractCodexErrorDetail(turn.error ?? turn).message });
     } else if (method === "error") {
-      if (value.willRetry === true) state.events.push({ type: "diagnostic", level: "warn", message: `Codex will retry: ${JSON.stringify(value.error)}` });
-      else state.events.push({ type: "turn.failed", kind: "engine_error", message: JSON.stringify(value.error ?? value) });
+      const detail = extractCodexErrorDetail(value.error ?? value);
+      if (value.willRetry === true) {
+        state.retryAttempt = (state.retryAttempt ?? 0) + 1;
+        state.events.push({
+          type: "turn.retrying",
+          attempt: state.retryAttempt,
+          ...(detail.errorStatus !== undefined ? { errorStatus: detail.errorStatus } : {}),
+          message: detail.message,
+        });
+      } else {
+        state.retryAttempt = 0;
+        state.events.push({ type: "turn.failed", kind: "engine_error", message: detail.message });
+      }
     }
   }
+
+function extractCodexErrorDetail(error: unknown): { message: string; errorStatus?: number } {
+  if (typeof error === "string") return { message: error };
+  if (!isRecord(error)) return { message: String(error ?? "Codex error") };
+  const msg = nonEmptyString(error.message);
+  const extra = nonEmptyString(error.additionalDetails);
+  const message = msg && extra && !msg.includes(extra) ? `${msg} (${extra})` : (msg ?? extra ?? JSON.stringify(error));
+  const status = findHttpStatus(error.codexErrorInfo) ?? findHttpStatus(error);
+  return { message, ...(status !== undefined ? { errorStatus: status } : {}) };
+}
+
+function findHttpStatus(value: unknown): number | undefined {
+  if (!isRecord(value)) return undefined;
+  for (const key of ["httpStatusCode", "http_status_code", "statusCode", "status"]) {
+    const candidate = value[key];
+    if (typeof candidate === "number" && Number.isFinite(candidate) && candidate >= 100 && candidate < 600) return candidate;
+  }
+  for (const nested of Object.values(value)) {
+    const found = findHttpStatus(nested);
+    if (found !== undefined) return found;
+  }
+  return undefined;
+}
 
 export async function handleCodexServerRequest(
   ask: (requestId: string, kind: "permission" | "question", detail: unknown) => Promise<unknown>,

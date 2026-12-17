@@ -516,6 +516,8 @@ export class Orchestrator {
     this.recorder.onEngineEvent(current, event);
     if (event.type === "diagnostic") {
       this.options.log.write(event.level, "engine.diagnostic", { worker_id: current.id, message: event.message });
+    } else if (event.type === "turn.retrying") {
+      this.options.log.warn("engine.retrying", { worker_id: current.id, attempt: event.attempt, max_attempts: event.maxAttempts, retry_delay_ms: event.retryDelayMs, error_status: event.errorStatus, message: event.message });
     } else if (event.type === "session.opened") {
       current.session_ref = event.ref;
       this.saveWorker(current, "session.opened", { ref: event.ref });
@@ -669,6 +671,8 @@ export class Orchestrator {
     if (kind === "rate_limited" || kind === "quota_exhausted") {
       worker.status = "WAITING_QUOTA";
       this.saveWorker(worker, "worker.quota_wait", { kind, message });
+      const resetAt = this.quotaResets.get(worker.id);
+      this.recorder.onQuotaWait(worker, resetAt, message);
       this.scheduleQuotaRetry(worker);
       return;
     }

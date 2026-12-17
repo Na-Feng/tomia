@@ -923,7 +923,8 @@ export type EngineEvent =
   | { type: "context.compacted"; summary?: string }
   | { type: "approval.requested"; requestId: string; kind: string; detail: unknown }
   | { type: "question.asked"; requestId: string; detail: unknown }
-  | { type: "rate_limited"; resetAt?: string }
+  | { type: "rate_limited"; resetAt?: string; message?: string }
+  | { type: "turn.retrying"; attempt?: number; maxAttempts?: number; retryDelayMs?: number; errorStatus?: number; message?: string }
   | { type: "prompt.suggestion"; suggestion: string }
   | { type: "turn.completed"; outcome: "done" | "blocked" | "needs_input" | "interrupted" }
   | { type: "diagnostic"; level: "info" | "warn" | "error"; message: string }

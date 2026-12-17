@@ -351,7 +351,20 @@ export function applyPiEvent(state: PiState, event: { type: string } & RecordVal
     state.events.push({ type: "turn.status", phase: "compacting" });
   } else if (event.type === "compaction_end" && !event.aborted) {
     state.events.push({ type: "context.compacted" });
+  } else if (event.type === "auto_retry_start" || event.type === "summarization_retry_scheduled") {
+    const attempt = typeof event.attempt === "number" ? event.attempt : undefined;
+    const maxAttempts = typeof event.maxAttempts === "number" ? event.maxAttempts : undefined;
+    const retryDelayMs = typeof event.delayMs === "number" ? event.delayMs : undefined;
+    const message = typeof event.errorMessage === "string" && event.errorMessage.trim() ? event.errorMessage.trim() : undefined;
+    state.events.push({
+      type: "turn.retrying",
+      ...(attempt !== undefined ? { attempt } : {}),
+      ...(maxAttempts !== undefined ? { maxAttempts } : {}),
+      ...(retryDelayMs !== undefined ? { retryDelayMs } : {}),
+      ...(message ? { message } : {}),
+    });
   } else if (event.type === "agent_end") {
+    if (event.willRetry === true) return;
     state.turnSettled = true;
     const stats = state.session?.getSessionStats();
     const totals = { input: stats?.tokens.input ?? 0, output: stats?.tokens.output ?? 0, cacheRead: stats?.tokens.cacheRead ?? 0, cacheWrite: stats?.tokens.cacheWrite ?? 0 };
@@ -364,9 +377,13 @@ export function applyPiEvent(state: PiState, event: { type: string } & RecordVal
     if (state.report) state.events.push({ type: "message.completed", text: JSON.stringify(state.report), structured: state.report });
     const outcome = state.lastAssistantStopReason === "aborted" ? "interrupted" : state.report?.status === "blocked" ? "blocked" : state.report?.status === "needs_input" ? "needs_input" : "done";
     state.events.push({ type: "turn.completed", outcome });
-  } else if (event.type === "auto_retry_end" && event.success === false) {
-    state.turnSettled = true;
-    state.events.push({ type: "turn.failed", kind: "engine_error", message: String(event.finalError ?? "") });
+  } else if (event.type === "auto_retry_end") {
+    if (event.success === false) {
+      state.turnSettled = true;
+      state.events.push({ type: "turn.failed", kind: "engine_error", message: String(event.finalError || state.lastAssistantError || "Pi auto-retry failed") });
+    } else if (event.success === true) {
+      state.events.push({ type: "turn.status", phase: "thinking" });
+    }
   }
 }
 
