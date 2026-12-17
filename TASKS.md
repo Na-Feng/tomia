@@ -23,7 +23,7 @@
 ## 2. 已知未验证项（与 README 同步）
 
 ### 平台、桌面端与发布
-- [~] Windows（Named Pipe、NSIS 安装包、`icon.ico`、代码签名与 SmartScreen）与 Linux（AppImage / deb、权限与信号）实机全链路验收。
+- [~] Windows（Named Pipe、NSIS 安装包首启 daemon、`icon.ico`、代码签名与 SmartScreen）与 Linux（AppImage / deb、权限与信号）实机全链路验收。
 - [~] 推送 `v*` 标签触发 GitHub Actions 三端打包、GitHub Releases 线上热更新（`electron-updater`）与 Apple 公证签名安装链路。
 - [~] 真实远端 SSH 主机隧道（含断线重连）、HTTPS 反向代理（含远程默认禁 query token 与粘贴令牌登录）及操作系统钥匙串 `safeStorage` 真机加密。
 - [~] 桌面端 GUI 逐项人工验收：原生应用菜单、自定义托盘磨砂弹出面板与多屏/任务栏定位、系统通知点击回跳、多窗口连接管理器、打包后 Dock/任务栏/托盘图标。
@@ -37,6 +37,7 @@
 
 ### 工作台 UI 与浏览器交互
 - [~] 真实浏览器人工视觉与交互回归：高负载长流式/长表格帧率、Markdown/Shiki/Mermaid 主题切换与全屏导出/KaTeX 滚动、Diff 语法高亮与横向滚动、HTML/SVG 预览隔离真实 XSS 载荷、设置页亮暗主题与真实数据列表、多助手并发流式与头像裁剪上传、白猫插画全页面回归及 `prefers-reduced-motion` 低帧率表现。
+- [~] Git 工作流面板（暂存/取消暂存/丢弃、提交与提交历史、分支、Stash、Worktree、回合快照回退）、文件编辑与图片预览、诊断日志与诊断包导出面板的真实仓库人工验收。
 
 ### 沙盒、并发与故障恢复
 - [~] L2/L3 沙盒实机验证（Pi 进程内运行仅支持 L0/L1）。

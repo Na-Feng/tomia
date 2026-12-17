@@ -169,8 +169,34 @@ export function applyDurableEvent(host: StoreEventsHost, event: EventRecord): vo
   }
   if (event.type === "thread.deleted" && threadId) {
     host.threadsVersion += 1;
-    host.set({ threads: host.state.threads.filter((item) => item.id !== threadId) });
+    const wasArchived = event.payload.was_archived === true;
+    host.set({
+      threads: host.state.threads.filter((item) => item.id !== threadId),
+      archivedRevision: (host.state.archivedRevision ?? 0) + 1,
+      ...(wasArchived ? { archivedCount: Math.max(0, (host.state.archivedCount ?? 0) - 1) } : {}),
+    });
     if (host.state.activeThreadId === threadId) host.startNewThreadDraft();
+    return;
+  }
+  if (event.type === "thread.archived" && threadId) {
+    host.threadsVersion += 1;
+    const existed = host.state.threads.some((item) => item.id === threadId);
+    host.set({
+      ...(existed ? { threads: host.state.threads.filter((item) => item.id !== threadId), archivedCount: (host.state.archivedCount ?? 0) + 1 } : {}),
+      archivedRevision: (host.state.archivedRevision ?? 0) + 1,
+    });
+    if (host.state.activeThreadId === threadId) host.startNewThreadDraft();
+    host.scheduleThreadsRefresh();
+    return;
+  }
+  if (event.type === "thread.restored" && threadId) {
+    host.threadsVersion += 1;
+    const existed = host.state.threads.some((item) => item.id === threadId);
+    host.set({
+      ...(!existed ? { archivedCount: Math.max(0, (host.state.archivedCount ?? 0) - 1) } : {}),
+      archivedRevision: (host.state.archivedRevision ?? 0) + 1,
+    });
+    host.scheduleThreadsRefresh();
     return;
   }
   if (event.type === "thread.compacted" && threadId && host.state.livePhaseByThread[threadId]) {

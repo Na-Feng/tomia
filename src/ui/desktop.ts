@@ -20,6 +20,38 @@ export interface DesktopUpdateState {
   checkedAt?: string;
 }
 
+export interface DesktopDiagnosticsMeta {
+  appVersion: string;
+  isPackaged: boolean;
+  platform: string;
+  arch: string;
+  osRelease: string;
+  electronVersion: string;
+  nodeVersion: string;
+  connectionKind: DesktopConnectionKind;
+  desktopLogsDir: string;
+}
+
+export interface DesktopRendererErrorPayload {
+  source: "error_boundary" | "window_error" | "unhandled_rejection";
+  message: string;
+  stack?: string;
+  label?: string;
+  route?: string;
+  errorId?: string;
+}
+
+export interface DesktopExportDiagnosticsInput {
+  daemonFiles?: Array<{ name: string; content: string }>;
+  clientErrors?: Array<{ ts: string; errorId: string; source: string; message: string; label?: string; route?: string; stack?: string }>;
+}
+
+export interface DesktopExportDiagnosticsResult {
+  saved: boolean;
+  path?: string;
+  fileCount?: number;
+}
+
 export interface TomiaDesktopBridge {
   platform: string;
   appVersion?: string;
@@ -34,6 +66,10 @@ export interface TomiaDesktopBridge {
   onUpdateState?: (handler: (state: DesktopUpdateState) => void) => () => void;
   onOpenUpdateModal?: (handler: () => void) => () => void;
   setTheme?: (theme: "system" | "light" | "dark") => Promise<boolean>;
+  openLogsDir?: () => Promise<boolean>;
+  exportDiagnostics?: (input?: DesktopExportDiagnosticsInput) => Promise<DesktopExportDiagnosticsResult>;
+  reportRendererError?: (payload: DesktopRendererErrorPayload) => Promise<boolean>;
+  getDiagnosticsMeta?: () => Promise<DesktopDiagnosticsMeta | null>;
   notify: (payload: DesktopNotifyPayload) => Promise<boolean>;
   onFocusThread: (handler: (threadId: string) => void) => () => void;
   openConnectionManager: () => Promise<boolean>;

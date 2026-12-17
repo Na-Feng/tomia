@@ -101,3 +101,25 @@ export function filterDirectoryEntries<T extends { name: string }>(entries: T[],
   if (!needle || isDirectPathInput(needle)) return entries;
   return entries.filter((entry) => entry.name.toLowerCase().includes(needle));
 }
+
+export function disambiguateWorkspaceLabels(paths: string[]): Record<string, string> {
+  const bases = new Map<string, string[]>();
+  for (const raw of paths) {
+    const base = pathBaseName(raw);
+    const list = bases.get(base) ?? [];
+    list.push(raw);
+    bases.set(base, list);
+  }
+  const labels: Record<string, string> = {};
+  for (const raw of paths) {
+    const base = pathBaseName(raw);
+    const group = bases.get(base) ?? [];
+    if (group.length <= 1) {
+      labels[raw] = base;
+      continue;
+    }
+    const parts = raw.replace(/\\/g, "/").replace(/\/+$/, "").split("/").filter(Boolean);
+    labels[raw] = parts.length >= 2 ? `${parts[parts.length - 2]}/${parts[parts.length - 1]}` : base;
+  }
+  return labels;
+}

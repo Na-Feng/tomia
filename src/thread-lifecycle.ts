@@ -5,6 +5,7 @@ import type { Logger } from "./log.js";
 import type { RuntimePaths } from "./paths.js";
 import type { ThreadManager } from "./threads.js";
 import { removeWorktree } from "./git.js";
+import { deleteThreadTurnSnapshots } from "./git-turn-snapshot.js";
 import { isWithinDirectory } from "./platform.js";
 import { buildDeterministicCompactSummary } from "./thread-handoff.js";
 import type { ArtifactStore } from "./artifacts.js";
@@ -20,6 +21,7 @@ export interface ThreadLifecycleOptions {
   threads: ThreadManager;
   artifacts: ArtifactStore;
   isCollabRunning: (threadId: string) => boolean;
+  onThreadDeleted?: (threadId: string) => void;
 }
 
 function snippetAround(text: string, query: string, radius = 120): string {
@@ -149,10 +151,14 @@ export class ThreadLifecycleService {
     return thread;
   }
 
+  private isBusy(thread: ThreadRecord): boolean {
+    return ["RUNNING", "WAITING_APPROVAL", "WAITING_INPUT"].includes(thread.status) || this.options.isCollabRunning(thread.id);
+  }
+
   async deleteThread(threadId: string): Promise<{ ok: true; id: string }> {
     const thread = this.options.db.get<ThreadRecord>("thread", threadId);
     if (!thread) throw new Error(`Thread not found: ${threadId}`);
-    if (["RUNNING", "WAITING_APPROVAL", "WAITING_INPUT"].includes(thread.status) || this.options.isCollabRunning(threadId)) {
+    if (this.isBusy(thread)) {
       throw new Error("请先停止会话后再删除");
     }
     const repoRoot = thread.project_root || this.options.paths.project;
@@ -161,13 +167,14 @@ export class ThreadLifecycleService {
     }
     if (!thread.pipeline_task_id && thread.workspace_mode === "worktree" && thread.cwd && thread.cwd !== repoRoot && existsSync(thread.cwd)) {
       try {
-        await removeWorktree(repoRoot, thread.cwd);
+        await removeWorktree(repoRoot, thread.cwd, thread.branch ? { deleteBranch: thread.branch } : {});
       } catch (error) {
         this.options.log.warn("thread.delete.worktree_cleanup_failed", { thread_id: threadId, error: error instanceof Error ? error.message : String(error) });
       }
     }
     this.options.db.transaction(() => {
       this.options.db.deleteThreadItems(threadId);
+      deleteThreadTurnSnapshots(this.options.db, threadId);
       this.options.db.clearThreadQueue(threadId);
       for (const approval of this.options.db.list<{ id: string; worker_id?: string }>("approval")) {
         if (approval.worker_id === thread.worker_id || (thread.fusion_sidekick_worker_id && approval.worker_id === thread.fusion_sidekick_worker_id)) this.options.db.delete("approval", approval.id);
@@ -175,10 +182,71 @@ export class ThreadLifecycleService {
       this.options.db.delete("worker", thread.worker_id);
       if (thread.fusion_sidekick_worker_id) this.options.db.delete("worker", thread.fusion_sidekick_worker_id);
       this.options.db.delete("thread", threadId);
-      this.options.db.append("thread.deleted", { thread_id: threadId }, { worker_id: thread.worker_id });
+      this.options.db.append("thread.deleted", { thread_id: threadId, was_archived: thread.status === "ARCHIVED" }, { worker_id: thread.worker_id });
     });
+    this.options.onThreadDeleted?.(threadId);
     this.options.log.info("thread.deleted", { thread_id: threadId });
     return { ok: true, id: threadId };
+  }
+
+  async archiveThreadsBatch(threadIds: string[]): Promise<{ archived: string[]; skipped: Array<{ id: string; reason: string }> }> {
+    const unique = [...new Set(threadIds)];
+    const archived: string[] = [];
+    const skipped: Array<{ id: string; reason: string }> = [];
+    for (const id of unique) {
+      const thread = this.options.db.get<ThreadRecord>("thread", id);
+      if (!thread) { skipped.push({ id, reason: "会话不存在" }); continue; }
+      if (thread.status === "ARCHIVED") { skipped.push({ id, reason: "会话已归档" }); continue; }
+      if (this.isBusy(thread)) { skipped.push({ id, reason: "会话正在运行或等待确认" }); continue; }
+      try {
+        await this.options.threads.archive(id);
+        archived.push(id);
+      } catch (error) {
+        skipped.push({ id, reason: error instanceof Error ? error.message : String(error) });
+      }
+    }
+    this.options.log.info("thread.archived_batch", { requested: unique.length, archived_count: archived.length, skipped_count: skipped.length });
+    return { archived, skipped };
+  }
+
+  restoreThreadsBatch(threadIds: string[]): { restored: ThreadRecord[]; skipped: Array<{ id: string; reason: string }> } {
+    const unique = [...new Set(threadIds)];
+    const restored: ThreadRecord[] = [];
+    const skipped: Array<{ id: string; reason: string }> = [];
+    for (const id of unique) {
+      try {
+        restored.push(this.restore(id));
+      } catch (error) {
+        skipped.push({ id, reason: error instanceof Error ? error.message : String(error) });
+      }
+    }
+    this.options.log.info("thread.restored_batch", { requested: unique.length, restored_count: restored.length, skipped_count: skipped.length });
+    return { restored, skipped };
+  }
+
+  async deleteThreadsBatch(threadIds: string[]): Promise<{ deleted: string[]; skipped: Array<{ id: string; reason: string }> }> {
+    const unique = [...new Set(threadIds)];
+    const deleted: string[] = [];
+    const skipped: Array<{ id: string; reason: string }> = [];
+    for (const id of unique) {
+      try {
+        await this.deleteThread(id);
+        deleted.push(id);
+      } catch (error) {
+        skipped.push({ id, reason: error instanceof Error ? error.message : String(error) });
+      }
+    }
+    this.options.log.info("thread.deleted_batch", { requested: unique.length, deleted_count: deleted.length, skipped_count: skipped.length });
+    return { deleted, skipped };
+  }
+
+  async purgeArchivedThreads(): Promise<{ deleted: string[]; skipped: Array<{ id: string; reason: string }> }> {
+    const archivedIds = this.options.threads.list(true)
+      .filter((thread) => thread.status === "ARCHIVED")
+      .map((thread) => thread.id);
+    const result = await this.deleteThreadsBatch(archivedIds);
+    this.options.log.info("thread.archived_purged", { deleted_count: result.deleted.length, skipped_count: result.skipped.length });
+    return result;
   }
 
   async compact(input: { thread_id: string; focus?: string }): Promise<{ thread: ThreadRecord; item: ThreadItemRecord; native: true; artifact_uri?: string; summary?: string }> {

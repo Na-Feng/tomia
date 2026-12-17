@@ -48,6 +48,10 @@ contextBridge.exposeInMainWorld("tomiaDesktop", {
     return () => ipcRenderer.removeListener("desktop:open-update-modal", listener);
   },
   setTheme: (theme: "system" | "light" | "dark") => ipcRenderer.invoke("desktop:set-theme", theme),
+  openLogsDir: () => ipcRenderer.invoke("desktop:open-logs-dir"),
+  exportDiagnostics: (input?: unknown) => ipcRenderer.invoke("desktop:export-diagnostics", input),
+  reportRendererError: (payload: unknown) => ipcRenderer.invoke("desktop:report-renderer-error", payload),
+  getDiagnosticsMeta: () => ipcRenderer.invoke("desktop:get-diagnostics-meta"),
   notify: (payload: DesktopNotifyPayload) => ipcRenderer.invoke("desktop:notify", payload),
   onFocusThread: (handler: (threadId: string) => void) => {
     const listener = (_event: object, threadId: string) => handler(threadId);

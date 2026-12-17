@@ -1,14 +1,30 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { parseReadyLine, resolveServerEntry, LocalDaemonHost } from "../src/daemon-host.js";
+import { parseReadyLine, resolveReadyTimeoutMs, resolveServerEntry, LocalDaemonHost } from "../src/daemon-host.js";
+import { appendDesktopLog, serializeDesktopLogEntry } from "../src/desktop-log.js";
 import { mergeUniquePath, parseNullSeparatedEnv, resolveDesktopEnv } from "../src/env-path.js";
 import { defaultWindowSize, intersectsWorkArea, parseWindowState, readWindowStateFile, resolveWindowState, writeWindowStateFile } from "../src/window-state.js";
 
 function testTempDir(name: string): string {
   return resolve(process.cwd(), "..", ".tmp", `${name}-${process.pid}-${randomUUID().slice(0, 8)}`);
+}
+
+function processExists(pid: number): boolean {
+  if (process.platform === "win32") {
+    const result = spawnSync("tasklist", ["/FI", `PID eq ${pid}`, "/FO", "CSV", "/NH"], { encoding: "utf8", windowsHide: true });
+    return result.stdout.includes(`","${pid}",`);
+  }
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ESRCH") return false;
+    return true;
+  }
 }
 
 test("parseNullSeparatedEnv parses equals and newlines in values", () => {
@@ -71,6 +87,52 @@ test("resolveServerEntry finds packaged and development daemon entries", () => {
     assert.throws(() => resolveServerEntry({ isPackaged: true, resourcesPath: resolve(root, "missing"), appPath: resolve(root, "desktop") }), /not found/);
   } finally {
     rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("resolveReadyTimeoutMs uses a longer first-launch budget on Windows", () => {
+  assert.equal(resolveReadyTimeoutMs(undefined, "win32"), 60_000);
+  assert.equal(resolveReadyTimeoutMs(undefined, "darwin"), 15_000);
+  assert.equal(resolveReadyTimeoutMs(123, "win32"), 123);
+});
+
+test("desktop diagnostic log writes structured JSONL", () => {
+  const root = testTempDir("desktop-log");
+  try {
+    const file = resolve(root, "nested", "desktop.jsonl");
+    const serialized = serializeDesktopLogEntry("desktop.test", { alpha: 1 }, new Date("2026-01-02T03:04:05.000Z"));
+    assert.deepEqual(JSON.parse(serialized), { ts: "2026-01-02T03:04:05.000Z", event: "desktop.test", alpha: 1 });
+    appendDesktopLog(file, "daemon.state", { state: "error", error: "failed" });
+    const rows = readFileSync(file, "utf8").trim().split("\n").map((line) => JSON.parse(line) as Record<string, unknown>);
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0]!.event, "daemon.state");
+    assert.equal(rows[0]!.error, "failed");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("LocalDaemonHost terminates the timed-out daemon process tree", { timeout: 10_000 }, async () => {
+  const dataDir = testTempDir("desktop-host-cleanup");
+  mkdirSync(dataDir, { recursive: true });
+  const serverEntry = resolve(dataDir, "hang.js");
+  writeFileSync(serverEntry, "setInterval(() => {}, 1000);\n");
+  const host = new LocalDaemonHost({ serverEntry, dataDir, execPath: process.execPath, readyTimeoutMs: 100 });
+  try {
+    const error = await host.start().catch((err: unknown) => err) as Error;
+    const pid = Number(/pid=(\d+)/.exec(error.message)?.[1]);
+    assert.ok(pid > 0);
+    let exited = false;
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      if (!processExists(pid)) {
+        exited = true;
+        break;
+      }
+      await new Promise((resolveWait) => setTimeout(resolveWait, 100));
+    }
+    assert.equal(exited, true, `daemon process ${pid} survived startup failure cleanup`);
+  } finally {
+    rmSync(dataDir, { recursive: true, force: true });
   }
 });
 

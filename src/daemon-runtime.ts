@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { Database } from "./db.js";
 import { Logger, errorMessage } from "./log.js";
+import { readRedactedFileTail, resolveLogFilePath } from "./diagnostics.js";
 import { runtimePaths, type RuntimePaths } from "./paths.js";
 import { loadConfigOrDefault, loadDefaultConfig } from "./config.js";
 import { PolicyStore } from "./policy-store.js";
@@ -32,6 +33,7 @@ import { RecoveryCoordinator } from "./recovery.js";
 import { processSupervisor } from "./process-supervisor.js";
 import { CommandLog } from "./persistence/command-log.js";
 import { UpdateChecker } from "./update-check.js";
+import { GitWorkspaceWatcher } from "./git-watch.js";
 import type { AssistantRecord, DiscoverySnapshot, EngineAdapter, EngineName } from "./types.js";
 
 export class TomiaDaemon {
@@ -55,6 +57,7 @@ export class TomiaDaemon {
   private readonly gateway: McpGateway;
   private readonly imageService: ImageToolService;
   private readonly web: WebConsole;
+  private readonly gitWatch: GitWorkspaceWatcher;
   private readonly rpc: RpcServer;
   private readonly events: CommittedEventBus;
   readonly router: RpcRouter;
@@ -197,6 +200,7 @@ export class TomiaDaemon {
       paths: this.paths, db: this.db, log: this.log, threads: this.threads,
       artifacts: this.orchestrator.artifacts,
       isCollabRunning: (threadId) => this.collab.isRunning(threadId) || this.fusion.isDelegating(threadId),
+      onThreadDeleted: (threadId) => this.gitWatch.unwatchThread(threadId),
     });
     this.gateway = new McpGateway(this.orchestrator, this.log, {
       imageService: this.imageService,
@@ -207,6 +211,7 @@ export class TomiaDaemon {
         return this.fusion.delegate(thread.id, input, hooks);
       },
     });
+    this.gitWatch = new GitWorkspaceWatcher((threadId) => this.web.emitWorkspaceChanged(threadId), this.log);
     this.web = new WebConsole({
       orchestrator: this.orchestrator, db: this.db, events: this.events, log: this.log,
       handleRpc: async (method, params) => {
@@ -214,11 +219,17 @@ export class TomiaDaemon {
         return this.router.handle(method, params);
       },
       resolveThreadCwd: (threadId) => threadId ? this.threads.get(threadId).thread.cwd : (hasDefaultProject ? this.paths.project : ""),
+      getDiagnosticBundle: async () => this.router.handle("diagnostics.bundle", { include_doctor: true }) as Promise<{ filename: string; files: Array<{ name: string; content: string; truncated: boolean }> }>,
+      readLogTail: (fileName) => {
+        const filePath = resolveLogFilePath(this.paths.logs, fileName, this.paths.runtime);
+        const tail = readRedactedFileTail(filePath, 4 * 1024 * 1024);
+        return { name: fileName, content: tail.content, truncated: tail.truncated };
+      },
     });
     this.router = new RpcRouter({ paths: this.paths, hasDefaultProject, db: this.db, log: this.log, orchestrator: this.orchestrator, pipeline: this.pipeline,
       threads: this.threads, lifecycle: this.lifecycle, providers: this.providers, collab: this.collab,
       collabConfig: this.collabConfig, fusion: this.fusion, fusionConfig: this.fusionConfig, assistants: this.assistants, assistantRuns: this.assistantRuns, adapters: this.adapters,
-      updater: this.updater, web: this.web, gateway: this.gateway, buildId: this.buildId, defaultEngine: this.defaultEngine,
+      updater: this.updater, web: this.web, gitWatch: this.gitWatch, gateway: this.gateway, buildId: this.buildId, defaultEngine: this.defaultEngine,
       commandLog: new CommandLog(this.db),
       getDiscoveryCache: () => this.discoveryCache,
       setDiscoveryCache: (value) => { this.discoveryCache = value; },
@@ -243,6 +254,7 @@ export class TomiaDaemon {
         { name: "threads", recover: () => this.threads.recover() },
       ]),
       unsubscribeRpcEvents: () => this.unsubRpcEvents?.(),
+      closeGitWatch: () => this.gitWatch.close(),
       warmup: () => this.warmupMagpieDiscovery(),
     });
   }

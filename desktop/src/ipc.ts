@@ -1,5 +1,8 @@
 import { BrowserWindow, dialog, ipcMain, Notification, shell, type IpcMainInvokeEvent, type WebContents } from "electron";
-import type { DesktopNotifyPayload, DesktopThemeMode, DesktopUpdateState, WindowConnectionMeta } from "./types.js";
+import type {
+  DesktopDiagnosticsMeta, DesktopExportDiagnosticsInput, DesktopExportDiagnosticsResult,
+  DesktopNotifyPayload, DesktopRendererErrorPayload, DesktopThemeMode, DesktopUpdateState, WindowConnectionMeta,
+} from "./types.js";
 
 export interface DesktopIpcContext {
   connectionForSender(sender: WebContents): WindowConnectionMeta | undefined;
@@ -10,6 +13,10 @@ export interface DesktopIpcContext {
   downloadUpdate?: () => DesktopUpdateState | void | Promise<DesktopUpdateState | void>;
   installUpdate?: () => boolean;
   setTheme?: (theme: DesktopThemeMode) => void;
+  openLogsDir?: () => Promise<boolean> | boolean;
+  exportDiagnostics?: (sender: WebContents, input?: DesktopExportDiagnosticsInput) => Promise<DesktopExportDiagnosticsResult>;
+  reportRendererError?: (sender: WebContents, payload: DesktopRendererErrorPayload) => boolean;
+  getDiagnosticsMeta?: (sender: WebContents) => DesktopDiagnosticsMeta;
 }
 
 export function registerDesktopIpc(context: DesktopIpcContext): void {
@@ -85,6 +92,36 @@ export function registerDesktopIpc(context: DesktopIpcContext): void {
     context.setTheme?.(theme);
     return true;
   });
+
+  ipcMain.handle("desktop:open-logs-dir", async () => {
+    return await context.openLogsDir?.() ?? false;
+  });
+
+  ipcMain.handle("desktop:export-diagnostics", async (event, input) => {
+    if (!context.exportDiagnostics) return { saved: false };
+    return context.exportDiagnostics(event.sender, isExportInput(input) ? input : undefined);
+  });
+
+  ipcMain.handle("desktop:report-renderer-error", (event, payload) => {
+    if (!isRendererErrorPayload(payload)) return false;
+    return context.reportRendererError?.(event.sender, payload) ?? false;
+  });
+
+  ipcMain.handle("desktop:get-diagnostics-meta", (event) => {
+    return context.getDiagnosticsMeta?.(event.sender) ?? null;
+  });
+}
+
+function isRendererErrorPayload(value: unknown): value is DesktopRendererErrorPayload {
+  if (typeof value !== "object" || value === null) return false;
+  const record = value as Record<string, unknown>;
+  const source = record.source;
+  if (source !== "error_boundary" && source !== "window_error" && source !== "unhandled_rejection") return false;
+  return typeof record.message === "string" && record.message.trim().length > 0;
+}
+
+function isExportInput(value: unknown): value is DesktopExportDiagnosticsInput {
+  return typeof value === "object" && value !== null;
 }
 
 function requireLocalConnection(event: IpcMainInvokeEvent, context: DesktopIpcContext): WindowConnectionMeta {

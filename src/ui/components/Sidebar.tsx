@@ -1,20 +1,19 @@
 import { useMemo, useRef, useState } from "react";
 import {
-  IconAdd, IconArchive, IconChat, IconChevronDown, IconCopy, IconDone, IconFailed, IconFile, IconFolder, IconBranch, IconMore, IconNewThread, IconPause, IconPlay, IconRefresh, IconEdit, IconWorkflow, IconSearch, IconSettings, IconStop, IconTrash,
-  iconForBrand,
+  IconAdd, IconArchive, IconChat, IconChevronDown, IconCopy, IconDone, IconFailed, IconFile, IconFolder, IconBranch, IconMore, IconNewThread, IconPause, IconPlay, IconEdit, IconWorkflow, IconSearch, IconSettings, IconStop, IconTrash,
 } from "../icons";
-import { engineBrandSlug } from "../../brands";
-import type { CollabSummary, EngineName, RunRecord, TaskRecord, ThreadRecord } from "../../types";
+import type { CollabSummary, RunRecord, TaskRecord, ThreadRecord } from "../../types";
 import { shallowEqual, store, useWorkbenchSelector } from "../store";
 import { groupAssistantRuns, isActiveAssistantStatus, assistantStatusMeta } from "../assistantTimeline";
 import { AssistantAvatar } from "./AssistantAvatar";
 import { getDesktopBridge } from "../desktop";
-import { pathBaseName } from "../directoryPickerUtils";
+import { disambiguateWorkspaceLabels } from "../directoryPickerUtils";
 import { dispatchComposerCommand } from "../composerBridge";
-import { deleteThread, exportThreadDownload, forkThread, listArchivedThreads, restoreThread } from "../threadActions";
+import { archiveThreadsBatch, archiveThreadWithUndo, deleteThread, exportThreadDownload, forkThread, restoreThreadsBatch } from "../threadActions";
 import { pushToast } from "../toast";
 import { summarizeThreadAttention } from "../turnInsights";
-import { Collapse, CollapseCaret, MOD_KEY, Menu, Tooltip } from "./Overlay";
+import { ArchivedThreadsSection, EngineMark } from "./ArchivedThreadsSection";
+import { Collapse, CollapseCaret, Dialog, MOD_KEY, Menu, Tooltip, type AnchorPoint, type MenuItem } from "./Overlay";
 import { MascotEmpty, TomiaBrandMark } from "./TomiaMascot";
 import { SidebarUpdatePill, useResolvedUpdateView } from "./UpdateBanner";
 
@@ -42,8 +41,8 @@ export function Sidebar({ onCloseMobile, onOpenSettings, onPreloadSettings, onOp
   const [renameText, setRenameText] = useState("");
   const [collapsedDirs, setCollapsedDirs] = useState<Record<string, boolean>>({});
   const [runsOpen, setRunsOpen] = useState(true);
-  const [archivedOpen, setArchivedOpen] = useState(false);
-  const [archivedThreads, setArchivedThreads] = useState<ThreadRecord[] | null>(null);
+  const [removingWorkspace, setRemovingWorkspace] = useState<{ dirPath: string; label: string; threads: ThreadRecord[] } | null>(null);
+  const [removingBusy, setRemovingBusy] = useState(false);
   const [showAllRuns, setShowAllRuns] = useState(false);
   const [threadFilter, setThreadFilter] = useState<"all" | "active">("all");
   const desktop = getDesktopBridge();
@@ -64,6 +63,45 @@ export function Sidebar({ onCloseMobile, onOpenSettings, onPreloadSettings, onOp
     }
     return [...groups.entries()];
   }, [state.threads, state.project, effectiveFilter]);
+
+  const workspaceLabels = useMemo(
+    () => disambiguateWorkspaceLabels(groupedThreads.map(([dirPath]) => dirPath).filter((p) => p !== "__standalone__" && p !== "默认目录")),
+    [groupedThreads],
+  );
+
+  async function confirmRemoveWorkspace() {
+    const target = removingWorkspace;
+    if (!target) return;
+    setRemovingBusy(true);
+    try {
+      const idleIds = target.threads.filter((t) => !isThreadBusyStatus(t.status)).map((t) => t.id);
+      let archivedIds: string[] = [];
+      let skippedCount = 0;
+      if (idleIds.length > 0) {
+        const res = await archiveThreadsBatch(idleIds);
+        archivedIds = res.archived;
+        skippedCount = res.skipped.length;
+      }
+      if (target.dirPath !== "默认目录") {
+        await store.removeRecentWorkspace(target.dirPath).catch(() => undefined);
+      }
+      setRemovingWorkspace(null);
+      const runningCount = target.threads.length - idleIds.length + skippedCount;
+      const summary = archivedIds.length > 0
+        ? `已移除工作区「${target.label}」，归档 ${archivedIds.length} 条会话${runningCount > 0 ? `（${runningCount} 条运行中保留）` : ""}`
+        : `已从最近目录移除「${target.label}」${runningCount > 0 ? `（${runningCount} 条运行中会话保留）` : ""}`;
+      pushToast(summary, "ok", archivedIds.length > 0 ? 5000 : 2800, archivedIds.length > 0 ? {
+        label: "撤销",
+        onClick: () => void restoreThreadsBatch(archivedIds)
+          .then((r) => pushToast(`已恢复 ${r.restored.length} 条会话`, "ok"))
+          .catch((err: unknown) => pushToast(err instanceof Error ? err.message : "撤销失败", "err")),
+      } : undefined);
+    } catch (err: unknown) {
+      pushToast(err instanceof Error ? err.message : "移除工作区失败", "err");
+    } finally {
+      setRemovingBusy(false);
+    }
+  }
 
   function startNewThreadInDir(dirPath: string, list: ThreadRecord[]) {
     setCollapsedDirs((prev) => (prev[dirPath] ? { ...prev, [dirPath]: false } : prev));
@@ -91,7 +129,11 @@ export function Sidebar({ onCloseMobile, onOpenSettings, onPreloadSettings, onOp
     const trimmed = renameText.trim();
     setRenamingId(null);
     if (!trimmed || trimmed === thread.title) return;
-    await store.renameThread(thread.id, trimmed);
+    try {
+      await store.renameThread(thread.id, trimmed);
+    } catch (err: unknown) {
+      pushToast(err instanceof Error ? err.message : "重命名失败", "err");
+    }
   }
 
   return (
@@ -136,31 +178,19 @@ export function Sidebar({ onCloseMobile, onOpenSettings, onPreloadSettings, onOp
             {groupedThreads.map(([dirPath, list]) => {
               const open = !collapsedDirs[dirPath];
               const isStandalone = dirPath === "__standalone__";
-              const groupLabel = isStandalone ? "自由对话" : dirShortName(dirPath);
+              const groupLabel = isStandalone ? "自由对话" : (workspaceLabels[dirPath] ?? dirPath);
               return (
                 <div key={dirPath} className="space-y-1">
-                  <div className="group flex h-7 w-full items-center gap-1 rounded-md pl-2 pr-1 text-xs font-medium text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)]">
-                    <button
-                      type="button"
-                      onClick={() => setCollapsedDirs((prev) => ({ ...prev, [dirPath]: !prev[dirPath] }))}
-                      className="flex min-w-0 flex-1 items-center gap-2 text-left cursor-pointer"
-                    >
-                      <CollapseCaret open={open} />
-                      {isStandalone ? <IconChat size={14} className="shrink-0" /> : <IconFolder size={14} className="shrink-0" />}
-                      <span className="truncate" title={isStandalone ? "自由对话（未绑定目录）" : dirPath}>{groupLabel}</span>
-                    </button>
-                    <span className="shrink-0 text-2xs tabular-nums opacity-70">{list.length}</span>
-                    <Tooltip content={isStandalone ? "新建自由对话" : `在 ${groupLabel} 新建会话`}>
-                      <button
-                        type="button"
-                        aria-label={isStandalone ? "新建自由对话" : `在 ${groupLabel} 新建会话`}
-                        onClick={() => startNewThreadInDir(dirPath, list)}
-                        className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-[var(--muted)] opacity-70 transition group-hover:opacity-100 group-focus-within:opacity-100 hover:bg-[var(--panel-alt)] hover:text-[var(--text)] cursor-pointer"
-                      >
-                        <IconAdd size={12} />
-                      </button>
-                    </Tooltip>
-                  </div>
+                  <WorkspaceGroupHeader
+                    dirPath={dirPath}
+                    label={groupLabel}
+                    isStandalone={isStandalone}
+                    threads={list}
+                    open={open}
+                    onToggle={() => setCollapsedDirs((prev) => ({ ...prev, [dirPath]: !prev[dirPath] }))}
+                    onNewThread={() => startNewThreadInDir(dirPath, list)}
+                    onRequestRemove={() => setRemovingWorkspace({ dirPath, label: groupLabel, threads: list })}
+                  />
 
                   <Collapse open={open}>
                     <div className="space-y-1">
@@ -187,34 +217,7 @@ export function Sidebar({ onCloseMobile, onOpenSettings, onPreloadSettings, onOp
           </div>
         )}
 
-        <div className="border-t border-[var(--border)] pt-2">
-          <button
-            type="button"
-            onClick={() => {
-              const next = !archivedOpen;
-              setArchivedOpen(next);
-              if (next) void listArchivedThreads().then(setArchivedThreads).catch(() => setArchivedThreads([]));
-            }}
-            className="flex h-7 w-full items-center gap-1 px-2 text-xs font-medium text-[var(--muted)] transition-colors hover:text-[var(--text)] cursor-pointer"
-          >
-            <CollapseCaret open={archivedOpen} />
-            <IconArchive size={12} className="shrink-0" />
-            <span>已归档</span>
-          </button>
-          <Collapse open={archivedOpen}>
-            <div className="mt-1 space-y-1 px-1">
-              {archivedThreads === null ? (
-                <div className="px-2 py-1 text-xs text-[var(--muted)]">加载中…</div>
-              ) : archivedThreads.length === 0 ? (
-                <div className="px-2 py-1 text-xs text-[var(--muted)]">暂无已归档会话</div>
-              ) : (
-                archivedThreads.map((thread) => (
-                  <ArchivedRow key={thread.id} thread={thread} onRestored={() => void listArchivedThreads().then(setArchivedThreads).catch(() => undefined)} onDeleted={() => void listArchivedThreads().then(setArchivedThreads).catch(() => undefined)} />
-                ))
-              )}
-            </div>
-          </Collapse>
-        </div>
+        <ArchivedThreadsSection onCloseMobile={onCloseMobile} />
 
         <div className="border-t border-[var(--border)] pt-2">
           <div className="flex items-center justify-between px-2 py-1">
@@ -405,7 +408,191 @@ export function Sidebar({ onCloseMobile, onOpenSettings, onPreloadSettings, onOp
           </Tooltip>
         </div>
       </div>
+      <Dialog
+        open={removingWorkspace !== null}
+        onClose={() => { if (!removingBusy) setRemovingWorkspace(null); }}
+        label="移除工作区"
+        size="sm"
+        className="rounded-xl border border-[var(--border-strong)] p-5 surface-popover"
+      >
+        {removingWorkspace && (() => {
+          const idleCount = removingWorkspace.threads.filter((t) => !isThreadBusyStatus(t.status)).length;
+          const busyCount = removingWorkspace.threads.length - idleCount;
+          return (
+            <div className="space-y-3">
+              <div className="text-sm font-semibold text-[var(--text)]">移除工作区「{removingWorkspace.label}」？</div>
+              <p className="text-xs leading-relaxed text-[var(--muted)]">
+                仅从侧栏与最近目录移除，不会删除本地磁盘上的任何文件。
+                {idleCount > 0 ? `该目录下的 ${idleCount} 条空闲会话将移入「已归档」，可随时恢复。` : ""}
+                {busyCount > 0 ? ` 当前有 ${busyCount} 条运行中/待确认会话会被保留。` : ""}
+              </p>
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={removingBusy}
+                  onClick={() => setRemovingWorkspace(null)}
+                  className="h-8 rounded-lg border border-[var(--border)] px-3 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] disabled:opacity-40 cursor-pointer"
+                >
+                  取消
+                </button>
+                <button
+                  type="button"
+                  disabled={removingBusy}
+                  onClick={() => void confirmRemoveWorkspace()}
+                  className="h-8 rounded-lg bg-[var(--err)] px-3 text-xs font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50 cursor-pointer"
+                >
+                  {removingBusy ? "移除中…" : "确认移除"}
+                </button>
+              </div>
+            </div>
+          );
+        })()}
+      </Dialog>
     </aside>
+  );
+}
+
+function isThreadBusyStatus(status: ThreadRecord["status"]): boolean {
+  return status === "RUNNING" || status === "WAITING_APPROVAL" || status === "WAITING_INPUT";
+}
+
+function WorkspaceGroupHeader({
+  dirPath, label, isStandalone, threads, open, onToggle, onNewThread, onRequestRemove,
+}: {
+  dirPath: string;
+  label: string;
+  isStandalone: boolean;
+  threads: ThreadRecord[];
+  open: boolean;
+  onToggle: () => void;
+  onNewThread: () => void;
+  onRequestRemove: () => void;
+}) {
+  const moreRef = useRef<HTMLButtonElement>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [menuPoint, setMenuPoint] = useState<AnchorPoint | null>(null);
+  const [confirmArchive, setConfirmArchive] = useState(false);
+  const desktop = getDesktopBridge();
+  const canReveal = !isStandalone && dirPath !== "默认目录" && desktop?.connection.kind === "local" && Boolean(desktop.revealInFileManager);
+  const idleThreads = threads.filter((t) => !isThreadBusyStatus(t.status));
+
+  function closeMenu() {
+    setMenuOpen(false);
+    setMenuPoint(null);
+    setConfirmArchive(false);
+  }
+
+  function handleContextMenu(e: React.MouseEvent) {
+    e.preventDefault();
+    e.stopPropagation();
+    setConfirmArchive(false);
+    setMenuPoint({ x: e.clientX, y: e.clientY });
+    setMenuOpen(true);
+  }
+
+  async function archiveIdleInWorkspace() {
+    const ids = idleThreads.map((t) => t.id);
+    if (ids.length === 0) return;
+    try {
+      const res = await archiveThreadsBatch(ids);
+      if (res.archived.length > 0) {
+        const msg = res.skipped.length > 0 ? `已归档 ${res.archived.length} 条会话，${res.skipped.length} 条跳过` : `已归档「${label}」的 ${res.archived.length} 条会话`;
+        pushToast(msg, "ok", 5000, {
+          label: "撤销",
+          onClick: () => void restoreThreadsBatch(res.archived)
+            .then((r) => pushToast(`已恢复 ${r.restored.length} 条会话`, "ok"))
+            .catch((err: unknown) => pushToast(err instanceof Error ? err.message : "撤销失败", "err")),
+        });
+      } else if (res.skipped.length > 0) {
+        pushToast(res.skipped[0]?.reason || "没有可归档的空闲会话", "warn");
+      }
+    } catch (err: unknown) {
+      pushToast(err instanceof Error ? err.message : "批量归档失败", "err");
+    }
+  }
+
+  const menuItems: MenuItem[] = [
+    { key: "new", label: isStandalone ? "新建自由对话" : "在此目录新建会话", icon: <IconAdd size={14} />, onSelect: onNewThread },
+    ...(!isStandalone && dirPath !== "默认目录" ? [
+      {
+        key: "copy-path", label: "复制目录路径", icon: <IconCopy size={14} />,
+        onSelect: () => {
+          void navigator.clipboard?.writeText(dirPath)
+            .then(() => pushToast("已复制目录路径", "ok"))
+            .catch(() => pushToast("复制路径失败", "err"));
+        },
+      },
+    ] : []),
+    ...(canReveal ? [
+      {
+        key: "reveal", label: desktop?.platform === "darwin" ? "在访达中显示" : "在文件管理器中显示", icon: <IconFolder size={14} />,
+        onSelect: () => void desktop?.revealInFileManager?.(dirPath).catch(() => pushToast("打开目录失败", "err")),
+      },
+    ] : []),
+    confirmArchive
+      ? {
+          key: "archive-idle", label: `确认归档 ${idleThreads.length} 条空闲会话`, icon: <IconArchive size={14} />, danger: true, separator: true,
+          onSelect: () => void archiveIdleInWorkspace(),
+        }
+      : {
+          key: "archive-idle", label: "归档全部空闲会话", hint: idleThreads.length === 0 ? "均在运行" : `${idleThreads.length}`, icon: <IconArchive size={14} />, separator: true,
+          disabled: idleThreads.length === 0, keepOpen: true, onSelect: () => setConfirmArchive(true),
+        },
+    ...(!isStandalone ? [
+      { key: "remove-workspace", label: "移除工作区", icon: <IconTrash size={14} />, danger: true, onSelect: onRequestRemove },
+    ] : []),
+  ];
+
+  return (
+    <div
+      onContextMenu={handleContextMenu}
+      className="group flex h-7 w-full items-center gap-1 rounded-md pl-2 pr-1 text-xs font-medium text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)]"
+    >
+      <button
+        type="button"
+        onClick={onToggle}
+        className="flex min-w-0 flex-1 items-center gap-2 text-left cursor-pointer"
+      >
+        <CollapseCaret open={open} />
+        {isStandalone ? <IconChat size={14} className="shrink-0" /> : <IconFolder size={14} className="shrink-0" />}
+        <span className="truncate" title={isStandalone ? "自由对话（未绑定目录）" : dirPath}>{label}</span>
+      </button>
+      <span className="shrink-0 text-2xs tabular-nums opacity-70">{threads.length}</span>
+      <Tooltip content="工作区操作">
+        <button
+          ref={moreRef}
+          type="button"
+          aria-label={`${label} 工作区操作`}
+          onClick={(e) => {
+            e.stopPropagation();
+            if (menuOpen && !menuPoint) closeMenu();
+            else { setMenuPoint(null); setConfirmArchive(false); setMenuOpen(true); }
+          }}
+          className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-[var(--muted)] transition hover:bg-[var(--panel-alt)] hover:text-[var(--text)] cursor-pointer ${menuOpen ? "opacity-100" : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"}`}
+        >
+          <IconMore size={12} />
+        </button>
+      </Tooltip>
+      <Tooltip content={isStandalone ? "新建自由对话" : `在 ${label} 新建会话`}>
+        <button
+          type="button"
+          aria-label={isStandalone ? "新建自由对话" : `在 ${label} 新建会话`}
+          onClick={onNewThread}
+          className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-[var(--muted)] opacity-70 transition group-hover:opacity-100 group-focus-within:opacity-100 hover:bg-[var(--panel-alt)] hover:text-[var(--text)] cursor-pointer"
+        >
+          <IconAdd size={12} />
+        </button>
+      </Tooltip>
+      <Menu
+        open={menuOpen}
+        onClose={closeMenu}
+        anchorRef={moreRef}
+        anchorPoint={menuPoint}
+        align="end"
+        className="w-52"
+        items={menuItems}
+      />
+    </div>
   );
 }
 
@@ -443,17 +630,30 @@ function ThreadRow({
 }) {
   const moreRef = useRef<HTMLButtonElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [confirming, setConfirming] = useState(false);
+  const [menuPoint, setMenuPoint] = useState<AnchorPoint | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const busy = isThreadBusyStatus(thread.status);
   const rowBg = selected ? "color-mix(in srgb, var(--text) 9%, var(--sidebar))" : "color-mix(in srgb, var(--text) 5%, var(--sidebar))";
 
   function closeMenu() {
     setMenuOpen(false);
-    setConfirming(false);
+    setMenuPoint(null);
+    setConfirmDelete(false);
+  }
+
+  function handleContextMenu(e: React.MouseEvent) {
+    if (renaming) return;
+    e.preventDefault();
+    e.stopPropagation();
+    setConfirmDelete(false);
+    setMenuPoint({ x: e.clientX, y: e.clientY });
+    setMenuOpen(true);
   }
 
   return (
     <div
       onClick={onSelect}
+      onContextMenu={handleContextMenu}
       className={`group relative flex items-center gap-2 rounded-lg px-3 py-2 text-ui transition-colors cursor-pointer ${selected ? "surface-selected font-medium" : thread.status === "RUNNING" ? "text-[var(--text)] hover:bg-[var(--hover)]" : "text-[var(--text-secondary)] hover:bg-[var(--hover)]"}`}
     >
       <ThreadStatusIcon status={thread.status} collabSummary={thread.collab_summary} />
@@ -477,7 +677,7 @@ function ThreadRow({
               if (e.key === "Escape") onCancelRename();
             }}
             onClick={(e) => e.stopPropagation()}
-            className="w-full rounded-md border border-[var(--border-strong)] bg-[var(--panel)] px-2 py-1 text-ui focus:outline-none"
+            className="w-full select-text rounded-md border border-[var(--border-strong)] bg-[var(--panel)] px-2 py-1 text-ui focus:outline-none"
           />
         ) : (
           <div title={thread.title} className="truncate" onDoubleClick={(e) => { e.stopPropagation(); onStartRename(); }}>
@@ -514,7 +714,11 @@ function ThreadRow({
               ref={moreRef}
               type="button"
               aria-label="更多操作"
-              onClick={(e) => { e.stopPropagation(); if (menuOpen) closeMenu(); else setMenuOpen(true); }}
+              onClick={(e) => {
+                e.stopPropagation();
+                if (menuOpen && !menuPoint) closeMenu();
+                else { setMenuPoint(null); setConfirmDelete(false); setMenuOpen(true); }
+              }}
               className="flex h-7 w-7 items-center justify-center rounded-md text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
             >
               <IconMore size={16} />
@@ -527,29 +731,31 @@ function ThreadRow({
         open={menuOpen}
         onClose={closeMenu}
         anchorRef={moreRef}
+        anchorPoint={menuPoint}
         align="end"
         items={[
           { key: "rename", label: "重命名", icon: <IconEdit size={14} />, onSelect: onStartRename },
           { key: "fork", label: "分叉会话", icon: <IconBranch size={14} />, onSelect: () => void forkThread({ thread_id: thread.id }).then(() => pushToast("已分叉新会话", "ok")).catch((err: unknown) => pushToast(err instanceof Error ? err.message : "分叉失败", "err")) },
           { key: "export-md", label: "导出 Markdown", icon: <IconFile size={14} />, onSelect: () => void exportThreadDownload(thread.id, "markdown").then(() => pushToast("已导出 Markdown", "ok")).catch((err: unknown) => pushToast(err instanceof Error ? err.message : "导出失败", "err")) },
           { key: "export-json", label: "导出 JSON", icon: <IconCopy size={14} />, onSelect: () => void exportThreadDownload(thread.id, "json").then(() => pushToast("已导出 JSON", "ok")).catch((err: unknown) => pushToast(err instanceof Error ? err.message : "导出失败", "err")) },
-          confirming
-            ? { key: "archive", label: "确认归档", icon: <IconArchive size={14} />, danger: true, onSelect: () => void store.archiveThread(thread.id) }
-            : { key: "archive", label: "归档", icon: <IconArchive size={14} />, keepOpen: true, onSelect: () => setConfirming(true) },
+          {
+            key: "archive", label: "归档", icon: <IconArchive size={14} />, separator: true,
+            onSelect: () => void archiveThreadWithUndo(thread).catch((err: unknown) => pushToast(err instanceof Error ? err.message : "归档失败", "err")),
+          },
+          confirmDelete
+            ? {
+                key: "delete", label: "确认永久删除", icon: <IconTrash size={14} />, danger: true,
+                onSelect: () => void deleteThread(thread.id)
+                  .then(() => pushToast(`已永久删除「${thread.title}」`, "ok"))
+                  .catch((err: unknown) => pushToast(err instanceof Error ? err.message : "删除失败", "err")),
+              }
+            : {
+                key: "delete", label: "永久删除", hint: busy ? "运行中" : undefined, icon: <IconTrash size={14} />, danger: true, disabled: busy, keepOpen: true,
+                onSelect: () => setConfirmDelete(true),
+              },
         ]}
       />
     </div>
-  );
-}
-
-function EngineMark({ engine }: { engine: EngineName }) {
-  const slug = engineBrandSlug(engine);
-  const Icon = slug ? iconForBrand(slug) : undefined;
-  if (!Icon) return <span className="shrink-0">{engine}</span>;
-  return (
-    <span title={engine} className="inline-flex shrink-0 items-center">
-      <Icon size={12} />
-    </span>
   );
 }
 
@@ -581,67 +787,4 @@ function ThreadStatusIcon({ status, collabSummary }: { status: ThreadRecord["sta
   if (status === "IDLE" && collabSummary?.phase === "FAILED_DELIVERY") return <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--err)]" />;
   if (status === "IDLE" && collabSummary?.recoverable) return <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--warn)]" />;
   return null;
-}
-
-function ArchivedRow({ thread, onRestored, onDeleted }: { thread: ThreadRecord; onRestored: () => void; onDeleted: () => void }) {
-  const moreRef = useRef<HTMLButtonElement>(null);
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [confirming, setConfirming] = useState(false);
-  const [busy, setBusy] = useState(false);
-
-  function closeMenu() {
-    setMenuOpen(false);
-    setConfirming(false);
-  }
-
-  return (
-    <div className="group relative flex items-center gap-2 rounded-lg px-3 py-2 text-ui text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)]">
-      <IconArchive size={12} className="shrink-0 text-[var(--muted)]" />
-      <div className="min-w-0 flex-1">
-        <div className="truncate">{thread.title}</div>
-        <div className="flex min-w-0 items-center gap-2 truncate text-xs text-[var(--muted)]">
-          <EngineMark engine={thread.engine} />
-          {thread.model && <span className="truncate">{thread.model.replace(/^group\//, "")}</span>}
-        </div>
-      </div>
-      <button
-        ref={moreRef}
-        type="button"
-        aria-label="已归档会话操作"
-        disabled={busy}
-        onClick={(e) => { e.stopPropagation(); if (menuOpen) closeMenu(); else setMenuOpen(true); }}
-        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
-      >
-        <IconMore size={14} />
-      </button>
-      <Menu
-        open={menuOpen}
-        onClose={closeMenu}
-        anchorRef={moreRef}
-        align="end"
-        items={[
-          {
-            key: "restore", label: "恢复会话", icon: <IconRefresh size={14} />,
-            onSelect: () => {
-              setBusy(true);
-              void restoreThread(thread.id).then((restored) => store.selectThread(restored.id)).then(onRestored).catch((err: unknown) => console.error("restore failed", err)).finally(() => setBusy(false));
-            },
-          },
-          confirming
-            ? {
-                key: "delete", label: "确认永久删除", icon: <IconTrash size={14} />, danger: true,
-                onSelect: () => {
-                  setBusy(true);
-                  void deleteThread(thread.id).then(onDeleted).catch((err: unknown) => console.error("delete failed", err)).finally(() => setBusy(false));
-                },
-              }
-            : { key: "delete", label: "永久删除", icon: <IconTrash size={14} />, danger: true, keepOpen: true, onSelect: () => setConfirming(true) },
-        ]}
-      />
-    </div>
-  );
-}
-
-function dirShortName(path: string): string {
-  return pathBaseName(path);
 }

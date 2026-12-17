@@ -96,6 +96,9 @@ export const IconFolder = icon(stroke("M1.75 4.75a1.5 1.5 0 0 1 1.5-1.5h2.6l1.5 
 export const IconFile = icon(stroke("M9.25 1.75V5.5h3.75") + stroke("M3.25 3.25a1.5 1.5 0 0 1 1.5-1.5h4.5l3.75 3.75v7.25a1.5 1.5 0 0 1-1.5 1.5h-6.75a1.5 1.5 0 0 1-1.5-1.5z"));
 export const IconDiff = icon(`<rect x="1.75" y="2.75" width="12.5" height="10.5" rx="2"/>` + stroke("M4.25 8h3M5.75 6.5v3M10 6.5h1.75M10 9.5h1.75"));
 export const IconBranch = icon(`<circle cx="4.25" cy="3.5" r="1.75"/><circle cx="4.25" cy="12.5" r="1.75"/><circle cx="11.75" cy="5" r="1.75"/>` + stroke("M4.25 5.25v5.5M11.75 6.75c0 3-3 2.75-5.25 4"));
+export const IconHistory = icon(`<circle cx="8" cy="8" r="5.5"/>` + stroke("M8 4.75V8l2.25 1.5"));
+export const IconSplitView = icon(`<rect x="1.75" y="2.75" width="12.5" height="10.5" rx="2"/>` + stroke("M8 2.75v10.5"));
+export const IconUndo = icon(stroke("M3.25 6.5h6.5a3.25 3.25 0 1 1 0 6.5H6.5M5.75 4 3 6.5 5.75 9"));
 export const IconMerge = icon(`<circle cx="4" cy="3.25" r="1.75"/><circle cx="4" cy="12.75" r="1.75"/><circle cx="12" cy="8" r="1.75"/>` + stroke("M4 5v6M9 5.6C8 8 6.25 8.5 4.25 8.4"));
 export const IconTerminal = icon(stroke("M2.75 4.25 6 8l-3.25 3.75M8.25 12h5"));
 export const IconGlobe = icon(`<circle cx="8" cy="8" r="5.75"/>` + stroke("M2.4 8h11.2M8 2.25c1.6 1.6 2.4 3.5 2.4 5.75S9.6 12.15 8 13.75C6.4 12.15 5.6 10.25 5.6 8S6.4 3.85 8 2.25z"));

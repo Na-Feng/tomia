@@ -5,6 +5,7 @@ import { errorMessage } from "./log.js";
 import { assertEngineProviderSource } from "./session-routing.js";
 import { projectPath } from "./isolation.js";
 import { createWorktree, isGitRepository, removeWorktree, tryCurrentCommit } from "./git.js";
+import { captureWorkingTreeOid, recordTurnSnapshotPayload } from "./git-turn-snapshot.js";
 import { isEphemeralWorkspacePath } from "./workspace.js";
 import { resolveMagpieBaseUrl, resolveMagpieConfigDir } from "./discovery.js";
 import { executeDirectImageTurn, isKnownImageModelId, isMagpieImageModel, storeBase64Image } from "./image-gen.js";
@@ -574,6 +575,7 @@ export class ThreadManager {
     }
     for (const item of queueRest) if (!active.queue.some((q) => q.id === item.id)) active.queue.push(item);
     resetActiveTurnState(active, `assistant:${Date.now()}-${randomUUID().slice(0, 6)}`);
+    active.beforeTreeOid = thread.workspace_mode !== "none" && thread.cwd ? await captureWorkingTreeOid(thread.cwd, this.options.paths.runtime).catch(() => undefined) : undefined;
     thread.status = "RUNNING";
     thread.updated_at = new Date().toISOString();
     this.saveThread(thread, "thread.running");
@@ -817,14 +819,16 @@ export class ThreadManager {
       closeToolsUtil(this.options.db, threadId, active, event.outcome === "interrupted" ? "interrupted" : "done");
       flushAssistantUtil(this.options.db, this.options.artifacts, threadId, active, thread.worker_id);
       const metrics = buildTurnMetrics(thread, active);
+      const snapshotPayload = thread.workspace_mode !== "none" ? await recordTurnSnapshotPayload({ db: this.options.db, artifacts: this.options.artifacts, log: this.options.log, runtimeDir: this.options.paths.runtime, threadId, turnKey: active.lastAssistantKey || active.turnKey, cwd: thread.cwd, beforeTree: active.beforeTreeOid, workerId: thread.worker_id }) : {};
+      active.beforeTreeOid = undefined;
       if (active.lastAssistantKey) {
         const text = materializeFinalAssistantText(active.lastAssistantText ?? "", active, this.options.artifacts);
         const imagePayload = active.images.length ? { images: active.images } : {};
-        this.options.db.upsertThreadItemWithEvent(threadId, active.lastAssistantKey, "assistant", { text, completed: true, metrics, ...imagePayload }, { worker_id: thread.worker_id });
+        this.options.db.upsertThreadItemWithEvent(threadId, active.lastAssistantKey, "assistant", { text, completed: true, metrics, ...imagePayload, ...snapshotPayload }, { worker_id: thread.worker_id });
       } else if (active.text || active.images.length) {
         const text = materializeFinalAssistantText(active.text, active, this.options.artifacts);
         const imagePayload = active.images.length ? { images: active.images } : {};
-        this.options.db.upsertThreadItemWithEvent(threadId, active.turnKey, "assistant", { text, completed: true, metrics, ...imagePayload }, { worker_id: thread.worker_id });
+        this.options.db.upsertThreadItemWithEvent(threadId, active.turnKey, "assistant", { text, completed: true, metrics, ...imagePayload, ...snapshotPayload }, { worker_id: thread.worker_id });
       }
       active.running = false;
       thread.status = "IDLE";

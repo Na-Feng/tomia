@@ -24,7 +24,10 @@ export interface RpcErrorPayload {
 export function toRpcError(error: unknown): RpcErrorPayload {
   if (error instanceof RpcValidationError) return { code: error.code, message: error.message, data: { issues: error.issues } };
   const code = typeof error === "object" && error !== null && "code" in error && typeof error.code === "number" ? error.code : -32000;
-  return { code, message: error instanceof Error ? error.message : String(error) };
+  const data = typeof error === "object" && error !== null && "data" in error ? error.data : undefined;
+  return data !== undefined
+    ? { code, message: error instanceof Error ? error.message : String(error), data }
+    : { code, message: error instanceof Error ? error.message : String(error) };
 }
 
 const id = z.string().min(1);
@@ -37,6 +40,8 @@ const interaction = z.enum(["code", "plan", "fusion", "collab"]);
 const permission = z.enum(["ask", "auto"]);
 const delivery = z.enum(["queue", "steer", "interrupt"]);
 
+const hunkPatch = z.object({ path: id, hunk_index: z.number().int().min(0), diff_hash: id, ignore_whitespace: z.boolean().optional() });
+
 const schemas: Record<string, z.ZodType> = {
   "approval.list": z.object({}),
   "bootstrap": z.object({}),
@@ -45,6 +50,17 @@ const schemas: Record<string, z.ZodType> = {
   "context.git_sources": z.object({ thread_id: id.optional() }),
   "context.git_attach": z.object({ thread_id: id.optional(), kind: z.enum(["staged", "unstaged", "commit"]).optional(), ref: z.string().optional() }),
   "doctor": z.object({}),
+  "diagnostics.logs.list": z.object({ level: z.enum(["all", "debug", "info", "warn", "error"]).optional(), query: z.string().max(200).optional(), limit: z.number().int().min(1).max(1000).optional() }),
+  "diagnostics.log_level.set": z.object({ level: z.enum(["debug", "info", "warn", "error"]) }),
+  "diagnostics.client_error": z.object({
+    source: z.enum(["error_boundary", "window_error", "unhandled_rejection"]),
+    message: z.string().min(1).max(2000),
+    stack: z.string().max(4000).optional(),
+    label: z.string().max(120).optional(),
+    route: z.string().max(200).optional(),
+    error_id: z.string().max(64).optional(),
+  }),
+  "diagnostics.bundle": z.object({ include_doctor: z.boolean().optional() }),
   "events.subscribe": z.object({ since: z.number().optional() }),
   "fs.browse": z.object({ path: z.string().optional(), show_hidden: z.boolean().optional() }),
   "fs.pick": z.object({}),
@@ -82,8 +98,18 @@ const schemas: Record<string, z.ZodType> = {
   "update.check": z.object({ force: z.boolean().optional() }),
   "worker.list": z.object({ run_id: id.optional() }),
   "workspace.changes": z.object({ thread_id: id.optional() }),
-  "workspace.diff": z.object({ thread_id: id.optional(), file: z.string().optional() }),
+  "workspace.diff": z.object({ thread_id: id.optional(), file: z.string().optional(), source: z.enum(["staged", "unstaged", "branch", "auto"]).optional(), base_ref: z.string().optional(), ignore_whitespace: z.boolean().optional() }),
+  "workspace.branch_diff": z.object({ thread_id: id.optional(), base_ref: z.string().optional(), file: z.string().optional(), ignore_whitespace: z.boolean().optional() }),
+  "workspace.image_diff": z.object({ thread_id: id.optional(), path: id, old_path: z.string().optional(), source: z.enum(["staged", "unstaged", "branch", "commit"]).optional(), base_ref: z.string().optional(), commit: z.string().optional() }),
+  "workspace.branches": z.object({ thread_id: id.optional() }),
+  "workspace.stash_list": z.object({ thread_id: id.optional() }),
+  "workspace.worktrees": z.object({ thread_id: id.optional() }),
+  "workspace.generate_commit_message": z.object({ thread_id: id.optional() }),
+  "thread.turn_snapshots": z.object({ thread_id: id }),
   "workspace.files": z.object({ thread_id: id.optional(), query: z.string().optional() }),
+  "workspace.tree": z.object({ thread_id: id.optional(), dir: z.string().optional(), query: z.string().optional() }),
+  "workspace.commits": z.object({ thread_id: id.optional(), limit: z.number().int().min(1).max(100).optional(), skip: z.number().int().min(0).optional() }),
+  "workspace.commit_diff": z.object({ thread_id: id.optional(), hash: id, file: z.string().optional() }),
   "workspace.inspect": z.object({ path: id }),
   "workspace.recent": z.object({}),
   "workspace.recent.remove": z.object({ path: id }),
@@ -135,8 +161,12 @@ const schemas: Record<string, z.ZodType> = {
   "thread.queue.resume": z.object({ thread_id: id }),
   "thread.fork": z.object({ thread_id: id, up_to_seq: z.number().optional(), engine: engine.optional() }),
   "thread.restore": z.object({ thread_id: id }),
+  "thread.restore_batch": z.object({ thread_ids: z.array(id).min(1).max(200) }),
   "thread.delete": z.object({ thread_id: id }),
+  "thread.delete_batch": z.object({ thread_ids: z.array(id).min(1).max(200) }),
+  "thread.purge_archived": z.object({}),
   "thread.archive": z.object({ thread_id: id }),
+  "thread.archive_batch": z.object({ thread_ids: z.array(id).min(1).max(200) }),
   "thread.compact": z.object({ thread_id: id, focus: z.string().optional() }),
   "thread.handoff": z.object({ thread_id: id, focus: z.string().optional(), engine: engine.optional() }),
   "thread.send": z.object({ thread_id: id, text: z.string().optional(), delivery: delivery.optional(), images: z.array(z.unknown()).optional(), attachments: z.array(z.unknown()).optional(), assistants: z.array(id).min(1).max(5).optional() }),
@@ -148,7 +178,25 @@ const schemas: Record<string, z.ZodType> = {
   "fusion.config.save": loose,
   "context.fetch_url": z.object({ url: id }),
   "workspace.read_file": z.object({ thread_id: z.string().optional(), path: id }),
-  "workspace.merge": z.object({ thread_id: id }),
+  "workspace.write_file": z.object({ thread_id: id.optional(), path: id, content: text, expected_etag: z.string().optional(), force: z.boolean().optional(), line_ending: z.enum(["crlf", "lf", "none"]).optional() }),
+  "workspace.merge": z.object({ thread_id: id, keep_conflict: z.boolean().optional() }),
+  "workspace.merge_abort": z.object({ thread_id: id.optional() }),
+  "workspace.stage": z.object({ thread_id: id.optional(), paths: z.array(id).max(500).optional(), all: z.boolean().optional(), hunk: hunkPatch.optional() }),
+  "workspace.unstage": z.object({ thread_id: id.optional(), paths: z.array(id).max(500).optional(), all: z.boolean().optional(), hunk: hunkPatch.optional() }),
+  "workspace.discard": z.object({ thread_id: id.optional(), path: id.optional(), paths: z.array(id).max(500).optional(), all: z.boolean().optional(), unstaged_only: z.boolean().optional(), hunk: hunkPatch.optional() }).refine((v) => Boolean(v.path || v.paths?.length || v.all || v.hunk), { message: "path, paths, all, or hunk required" }),
+  "workspace.commit": z.object({ thread_id: id.optional(), message: id.max(4000), files: z.array(id).max(500).optional(), include_unstaged: z.boolean().optional() }),
+  "workspace.branch_create": z.object({ thread_id: id.optional(), name: id.max(200), start_point: z.string().max(200).optional(), checkout: z.boolean().optional() }),
+  "workspace.branch_checkout": z.object({ thread_id: id.optional(), name: id.max(200) }),
+  "workspace.branch_delete": z.object({ thread_id: id.optional(), name: id.max(200), force: z.boolean().optional() }),
+  "workspace.fetch": z.object({ thread_id: id.optional(), remote: z.string().max(200).optional() }),
+  "workspace.pull": z.object({ thread_id: id.optional(), rebase: z.boolean().optional() }),
+  "workspace.push": z.object({ thread_id: id.optional(), remote: z.string().max(200).optional(), set_upstream: z.boolean().optional(), confirm_force: z.object({ remote_ref: id.max(250), expected_oid: id.max(64) }).optional() }),
+  "workspace.stash_push": z.object({ thread_id: id.optional(), message: z.string().max(500).optional(), include_untracked: z.boolean().optional() }),
+  "workspace.stash_apply": z.object({ thread_id: id.optional(), ref: id }),
+  "workspace.stash_pop": z.object({ thread_id: id.optional(), ref: id }),
+  "workspace.stash_drop": z.object({ thread_id: id.optional(), ref: id }),
+  "workspace.worktree_prune": z.object({ thread_id: id.optional(), paths: z.array(id).max(200).optional(), prune_orphans: z.boolean().optional() }),
+  "thread.rewind_turn_changes": z.object({ snapshot_id: id, action: z.enum(["undo", "redo"]).optional() }),
   "assistant.save": z.object({
     id: z.string().optional(),
     name: z.string().trim().min(1).max(24),

@@ -1,3 +1,6 @@
+import { RpcError } from "../src/ui/api.js";
+import { buildConflictDiffLines, extractFileConflict, isEditorContentDirty, normalizeEditorText, resolveEditorLanguageId } from "../src/ui/editorLanguages.js";
+import { buildSplitDiffRows, parseUnifiedDiff } from "../src/ui/diffParse.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { EventRecord, ThreadItemRecord, ThreadRecord } from "../src/types.js";
@@ -19,7 +22,7 @@ import { resolveOptimisticDraftWorkspace } from "../src/ui/storeTypes.js";
 import { applyDurableEvent, reconcileThreadsList, refreshThreadsListOp, type StoreEventsHost } from "../src/ui/storeEvents.js";
 import { resolvePopoverPlacement } from "../src/ui/popoverPlacement.js";
 import {
-  abbreviateHomePath, buildBreadcrumbs, filterDirectoryEntries, filterRecentWorkspaces,
+  abbreviateHomePath, buildBreadcrumbs, disambiguateWorkspaceLabels, filterDirectoryEntries, filterRecentWorkspaces,
   formatParentLocation, isDirectPathInput,
 } from "../src/ui/directoryPickerUtils.js";
 
@@ -368,4 +371,121 @@ test("directoryPickerUtils formats compact home paths, breadcrumbs and filters c
     ["landing"],
   );
   assert.equal(filterDirectoryEntries([{ name: "desktop" }, { name: "landing" }], "~/dev").length, 2);
+
+  assert.deepEqual(
+    disambiguateWorkspaceLabels(["/Users/a/proj/web", "/Users/a/other/web", "/Users/a/tomia"]),
+    {
+      "/Users/a/proj/web": "proj/web",
+      "/Users/a/other/web": "other/web",
+      "/Users/a/tomia": "tomia",
+    },
+  );
+});
+
+test("toast supports action buttons and durable thread lifecycle events keep archivedCount synced", () => {
+  clearToasts();
+  let undone = false;
+  const id = pushToast("已归档「你好」", "ok", 5000, { label: "撤销", onClick: () => { undone = true; } });
+  const snap = getToastsSnapshot();
+  assert.equal(snap.length, 1);
+  assert.equal(snap[0]!.id, id);
+  assert.equal(snap[0]!.action?.label, "撤销");
+  snap[0]!.action?.onClick();
+  assert.equal(undone, true);
+  clearToasts();
+
+  const { host, calls } = makeEventsHost([makeThread("th-1", "IDLE"), makeThread("th-2", "IDLE")]);
+  host.state.archivedCount = 1;
+  host.state.archivedRevision = 0;
+
+  applyDurableEvent(host, { seq: 1, ts: "2026-12-08T00:00:01Z", type: "thread.archived", payload: { thread_id: "th-1" } });
+  assert.deepEqual(host.state.threads.map((t) => t.id), ["th-2"]);
+  assert.equal(host.state.archivedCount, 2);
+  assert.equal(host.state.archivedRevision, 1);
+  assert.equal(calls.refresh, 1);
+
+  applyDurableEvent(host, { seq: 2, ts: "2026-12-08T00:00:02Z", type: "thread.restored", payload: { thread_id: "th-1" } });
+  assert.equal(host.state.archivedCount, 1);
+  assert.equal(host.state.archivedRevision, 2);
+
+  applyDurableEvent(host, { seq: 3, ts: "2026-12-08T00:00:03Z", type: "thread.deleted", payload: { thread_id: "th-old", was_archived: true } });
+  assert.equal(host.state.archivedCount, 0);
+  assert.equal(host.state.archivedRevision, 3);
+
+  applyDurableEvent(host, { seq: 4, ts: "2026-12-08T00:00:04Z", type: "thread.deleted", payload: { thread_id: "th-2", was_archived: false } });
+  assert.deepEqual(host.state.threads, []);
+  assert.equal(host.state.archivedCount, 0);
+  assert.equal(host.state.archivedRevision, 4);
+});
+
+test("buildSplitDiffRows pairs deletions and additions side by side with empty padding", () => {
+  const sample = [
+    "diff --git a/a.ts b/a.ts",
+    "@@ -1,3 +1,4 @@",
+    " const a = 1;",
+    "-const b = 2;",
+    "+const b = 20;",
+    "+const c = 30;",
+    " export { a, b };",
+  ].join("\n");
+  const parsed = parseUnifiedDiff(sample);
+  assert.equal(parsed.length, 1);
+  const split = buildSplitDiffRows(parsed[0]!.rows);
+  assert.equal(split[0]!.kind, "hunk");
+  assert.equal(split[1]!.kind, "pair");
+  if (split[1]!.kind === "pair") {
+    assert.equal(split[1]!.left.kind, "ctx");
+    assert.equal(split[1]!.right.kind, "ctx");
+  }
+  assert.equal(split[2]!.kind, "pair");
+  if (split[2]!.kind === "pair") {
+    assert.equal(split[2]!.left.kind, "del");
+    assert.equal(split[2]!.left.content, "const b = 2;");
+    assert.equal(split[2]!.right.kind, "add");
+    assert.equal(split[2]!.right.content, "const b = 20;");
+  }
+  assert.equal(split[3]!.kind, "pair");
+  if (split[3]!.kind === "pair") {
+    assert.equal(split[3]!.left.kind, "empty");
+    assert.equal(split[3]!.right.kind, "add");
+    assert.equal(split[3]!.right.content, "const c = 30;");
+  }
+});
+
+test("editor language resolution, dirty comparison and conflict helpers work deterministically", () => {
+  assert.equal(resolveEditorLanguageId("src/app.tsx"), "tsx");
+  assert.equal(resolveEditorLanguageId("src/main.ts"), "ts");
+  assert.equal(resolveEditorLanguageId("config/policy.yaml"), "yaml");
+  assert.equal(resolveEditorLanguageId("README.md"), "markdown");
+  assert.equal(resolveEditorLanguageId("Makefile"), null);
+
+  assert.equal(normalizeEditorText("a\r\nb\r\n"), "a\nb\n");
+  assert.equal(isEditorContentDirty("a\nb\n", "a\r\nb\r\n"), false);
+  assert.equal(isEditorContentDirty("a\nc\n", "a\r\nb\r\n"), true);
+
+  const conflictError = new RpcError("conflict", -32009, {
+    kind: "file_conflict",
+    path: "src/a.ts",
+    disk_etag: "abc",
+    disk_mtime_ms: 123,
+    disk_content: "line1\nline2\n",
+    disk_line_ending: "lf",
+  });
+  const parsed = extractFileConflict(conflictError);
+  assert.deepEqual(parsed, {
+    path: "src/a.ts",
+    diskEtag: "abc",
+    diskMtimeMs: 123,
+    diskContent: "line1\nline2\n",
+    diskLineEnding: "lf",
+  });
+  assert.equal(extractFileConflict(new RpcError("other", -32000)), null);
+
+  const diffRows = buildConflictDiffLines("a\nb\nc", "a\nB\nc");
+  assert.deepEqual(diffRows, [
+    { kind: "ctx", text: "a" },
+    { kind: "del", text: "b" },
+    { kind: "add", text: "B" },
+    { kind: "ctx", text: "c" },
+  ]);
 });

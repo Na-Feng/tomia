@@ -1,3 +1,4 @@
+import { homedir } from "node:os";
 import { matchesGlob } from "node:path";
 import type { PolicySpec } from "./types.js";
 
@@ -54,6 +55,18 @@ export function redact(text: string, extraSecrets: string[] = []): string {
   for (const secret of extraSecrets) if (secret.length >= 4) output = output.split(secret).join("[REDACTED]");
   output = output.replace(/\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16})\b/g, "[REDACTED]");
   output = output.replace(/(Authorization\s*[:=]\s*Bearer\s+)[A-Za-z0-9._~+/-]+/gi, "$1[REDACTED]");
-  output = output.replace(/((?:api[_-]?key|token|secret|password)\s*[:=]\s*["']?)[^\s,"']{8,}/gi, "$1[REDACTED]");
+  output = output.replace(/(x-tomia-token\s*[:=]\s*["']?)[^\s,"'&]+/gi, "$1[REDACTED]");
+  output = output.replace(/((?:api[_-]?key|token|secret|password)\s*[:=]\s*["']?)[^\s,"'&]{8,}/gi, "$1[REDACTED]");
+  return output;
+}
+
+export function redactDiagnosticText(text: string, homeDir = homedir()): string {
+  let output = redact(text);
+  if (homeDir && homeDir.length >= 4) {
+    const variants = new Set([homeDir, homeDir.replace(/\\/g, "/"), homeDir.replace(/\\/g, "\\\\")]);
+    for (const variant of variants) {
+      if (variant.length >= 4) output = output.split(variant).join("~");
+    }
+  }
   return output;
 }

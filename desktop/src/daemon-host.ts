@@ -55,6 +55,10 @@ export function parseReadyLine(line: string): DaemonReadyInfo | undefined {
   };
 }
 
+export function resolveReadyTimeoutMs(timeoutMs: number | undefined, platform: NodeJS.Platform = process.platform): number {
+  return timeoutMs ?? (platform === "win32" ? 60_000 : 15_000);
+}
+
 export function resolveServerEntry(options: { isPackaged: boolean; resourcesPath: string; appPath: string }): string {
   if (options.isPackaged) {
     const packaged = resolve(options.resourcesPath, "server", "dist", "daemon.js");
@@ -151,11 +155,12 @@ export class LocalDaemonHost {
     active = { child, exitPromise, intentional: false, stderrTail: "" };
     this.active = active;
 
+    const readyTimeoutMs = resolveReadyTimeoutMs(this.options.readyTimeoutMs);
     const readyPromise = new Promise<DaemonReadyInfo>((resolveReady, rejectReady) => {
       let settled = false;
       const timer = setTimeout(() => {
-        fail(new Error(`Tomia daemon ready timeout after ${this.options.readyTimeoutMs ?? 15_000}ms${formatTail(active.stderrTail)}`));
-      }, this.options.readyTimeoutMs ?? 15_000);
+        fail(new Error(`Tomia daemon ready timeout after ${readyTimeoutMs}ms (pid=${child.pid ?? "unknown"})${formatTail(active.stderrTail)}`));
+      }, readyTimeoutMs);
       const succeed = (info: DaemonReadyInfo) => {
         if (settled) return;
         settled = true;
@@ -167,7 +172,8 @@ export class LocalDaemonHost {
         settled = true;
         clearTimeout(timer);
         if (this.active === active) this.active = undefined;
-        signalProcessTree(child.pid ?? -1, "SIGKILL");
+        const cleanupError = terminateFailedProcessTree(child.pid);
+        if (cleanupError) error.message = `${error.message}\n${cleanupError}`;
         this.setState("error", error.message);
         rejectReady(error);
       };
@@ -215,6 +221,20 @@ async function postDaemonShutdown(info: DaemonReadyInfo): Promise<boolean> {
     signal: AbortSignal.timeout(1500),
   });
   return response.ok;
+}
+
+function terminateFailedProcessTree(pid: number | undefined): string | undefined {
+  if (!pid || pid <= 0) return undefined;
+  if (process.platform === "win32") {
+    const result = spawnSync("taskkill", ["/pid", String(pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
+    return result.error ? `Failed to terminate timed-out Tomia daemon process tree ${pid}: ${result.error.message}` : undefined;
+  }
+  try {
+    signalProcessTree(pid, "SIGKILL");
+    return undefined;
+  } catch (error) {
+    return `Failed to terminate timed-out Tomia daemon process tree ${pid}: ${error instanceof Error ? error.message : String(error)}`;
+  }
 }
 
 async function forceTerminate(active: ActiveChild): Promise<void> {

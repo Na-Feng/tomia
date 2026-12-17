@@ -1,10 +1,10 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
-import { browseLocalDirectories, inspectWorkspaceDirectory, isEphemeralWorkspacePath, isForbiddenWorkspacePath, listWorkspaceChanges, listWorkspaceFiles, readWorkspaceFile, validateWorkspaceDirectory } from "../src/workspace.js";
+import { browseLocalDirectories, inspectWorkspaceDirectory, isEphemeralWorkspacePath, isForbiddenWorkspacePath, listWorkspaceChanges, listWorkspaceFiles, MAX_EDITABLE_FILE_BYTES, readWorkspaceFile, validateWorkspaceDirectory, WorkspaceFileConflictError, writeWorkspaceFile } from "../src/workspace.js";
 import { runCommand } from "../src/git.js";
 import { TomiaDaemon } from "../src/daemon-runtime.js";
 import type { BoundWorkspace, ThreadRecord } from "../src/types.js";
@@ -208,12 +208,16 @@ test("desktopMode daemon does not bind inherited cwd as default project and prun
     const explicit = await rpc<ThreadRecord>("thread.create", { engine: "codex", workspace_mode: "project", project_root: validProject });
     assert.equal(explicit.project_root, validProject);
 
-    const draftChanges = await rpc<{ branch: string; files: unknown[] }>("workspace.changes");
-    assert.deepEqual(draftChanges, { branch: "", files: [] });
+    const draftChanges = await rpc<{ branch: string; files: unknown[]; staged: unknown[]; unstaged: unknown[] }>("workspace.changes");
+    assert.equal(draftChanges.branch, "");
+    assert.deepEqual(draftChanges.files, []);
+    assert.deepEqual(draftChanges.staged, []);
+    assert.deepEqual(draftChanges.unstaged, []);
     const draftFiles = await rpc<{ files: string[] }>("workspace.files");
     assert.deepEqual(draftFiles, { files: [] });
-    const draftDiff = await rpc<{ diff: string }>("workspace.diff");
-    assert.deepEqual(draftDiff, { diff: "" });
+    const draftDiff = await rpc<{ diff: string; diff_hash: string }>("workspace.diff");
+    assert.equal(draftDiff.diff, "");
+    assert.equal(typeof draftDiff.diff_hash, "string");
     const draftGitSources = await rpc<{ sources: unknown[] }>("context.git_sources");
     assert.deepEqual(draftGitSources, { sources: [] });
     const draftSkills = await rpc<unknown[]>("skills.list");
@@ -243,6 +247,278 @@ test("CLI daemon still validates default project on thread.create and workspace.
       rpc("thread.create", { engine: "codex", workspace_mode: "project" }),
       /禁止绑定/,
     );
+  } finally {
+    await daemon.stop();
+  }
+});
+
+test("batch thread lifecycle RPCs archive, restore, delete, purge archived, and respect busy/idempotency rules", async () => {
+  const root = await makeRepo("thread-batch-lifecycle");
+  const daemon = new TomiaDaemon(root);
+  await daemon.start();
+  try {
+    const rpc = <T>(method: string, params: Record<string, unknown> = {}) => daemon.router.handle(method, params) as Promise<T>;
+    const t1 = await rpc<ThreadRecord>("thread.create", { engine: "codex", workspace_mode: "project", title: "会话一" });
+    const t2 = await rpc<ThreadRecord>("thread.create", { engine: "codex", workspace_mode: "project", title: "会话二" });
+    const t3 = await rpc<ThreadRecord>("thread.create", { engine: "codex", workspace_mode: "project", title: "会话三" });
+    const tBusy = await rpc<ThreadRecord>("thread.create", { engine: "codex", workspace_mode: "project", title: "运行中会话" });
+
+    const runningCopy = { ...tBusy, status: "RUNNING" as const };
+    daemon.db.put("thread", tBusy.id, runningCopy);
+
+    await assert.rejects(rpc("thread.archive_batch", { thread_ids: [] }), /Invalid/i);
+    await assert.rejects(rpc("thread.delete_batch", { thread_ids: [] }), /Invalid/i);
+    await assert.rejects(rpc("thread.restore_batch", { thread_ids: [] }), /Invalid/i);
+
+    const archived = await rpc<{ archived: string[]; skipped: Array<{ id: string; reason: string }> }>("thread.archive_batch", {
+      thread_ids: [t1.id, t2.id, t3.id, tBusy.id, "missing-id"],
+      idempotency_key: "archive-batch-1",
+    });
+    assert.deepEqual(archived.archived, [t1.id, t2.id, t3.id]);
+    assert.equal(archived.skipped.length, 2);
+    assert.ok(archived.skipped.some((item) => item.id === tBusy.id && /运行/.test(item.reason)));
+
+    const replay = await rpc<{ archived: string[]; skipped: Array<{ id: string; reason: string }> }>("thread.archive_batch", {
+      thread_ids: [t1.id, t2.id, t3.id, tBusy.id, "missing-id"],
+      idempotency_key: "archive-batch-1",
+    });
+    assert.deepEqual(replay, archived);
+
+    const boot1 = await rpc<{ threads: ThreadRecord[]; archived_count: number }>("bootstrap");
+    assert.equal(boot1.archived_count, 3);
+    assert.deepEqual(boot1.threads.map((item) => item.id), [tBusy.id]);
+
+    const restored = await rpc<{ restored: ThreadRecord[]; skipped: Array<{ id: string; reason: string }> }>("thread.restore_batch", {
+      thread_ids: [t1.id, tBusy.id],
+    });
+    assert.deepEqual(restored.restored.map((item) => item.id), [t1.id]);
+    assert.equal(restored.skipped.length, 1);
+
+    const deletedBatch = await rpc<{ deleted: string[]; skipped: Array<{ id: string; reason: string }> }>("thread.delete_batch", {
+      thread_ids: [t2.id, tBusy.id],
+    });
+    assert.deepEqual(deletedBatch.deleted, [t2.id]);
+    assert.equal(deletedBatch.skipped.length, 1);
+    const deleteEvents = daemon.db.events(0, 5000).filter((event) => event.type === "thread.deleted" && event.payload.thread_id === t2.id);
+    assert.equal(deleteEvents.at(-1)?.payload.was_archived, true);
+
+    const purged = await rpc<{ deleted: string[]; skipped: Array<{ id: string; reason: string }> }>("thread.purge_archived");
+    assert.deepEqual(purged.deleted, [t3.id]);
+    assert.equal(purged.skipped.length, 0);
+
+    const boot2 = await rpc<{ threads: ThreadRecord[]; archived_count: number }>("bootstrap");
+    assert.equal(boot2.archived_count, 0);
+    assert.deepEqual(boot2.threads.map((item) => item.id).sort(), [t1.id, tBusy.id].sort());
+
+    const activeDelete = await rpc<{ ok: true; id: string }>("thread.delete", { thread_id: t1.id });
+    assert.equal(activeDelete.ok, true);
+    const activeDeleteEvent = daemon.db.events(0, 5000).filter((event) => event.type === "thread.deleted" && event.payload.thread_id === t1.id).at(-1);
+    assert.equal(activeDeleteEvent?.payload.was_archived, false);
+  } finally {
+    await daemon.stop();
+  }
+});
+
+test("workspace.tree, workspace.discard, workspace.commit, workspace.commits and workspace.commit_diff work end-to-end with security boundaries", async () => {
+  const repo = await makeRepo("right-panel-workspace");
+  mkdirSync(resolve(repo, "src"), { recursive: true });
+  writeFileSync(resolve(repo, "README.md"), "# Demo\nline 2\n");
+  writeFileSync(resolve(repo, "src/app.ts"), "export const v = 1;\n");
+  await runCommand("git", ["add", "-A"], repo);
+  await runCommand("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-m", "chore: seed"], repo);
+
+  const daemon = new TomiaDaemon(repo);
+  await daemon.start();
+  const rpc = <T>(method: string, params: Record<string, unknown> = {}) => daemon.router.handle(method, params) as Promise<T>;
+
+  try {
+    const thread = await rpc<ThreadRecord>("thread.create", {
+      engine: "codex",
+      project_root: repo,
+      workspace_mode: "project",
+    });
+
+    const rootTree = await rpc<{ entries: Array<{ name: string; path: string; kind: string }> }>("workspace.tree", { thread_id: thread.id });
+    assert.ok(rootTree.entries.some((e) => e.kind === "dir" && e.name === "src"));
+    assert.ok(rootTree.entries.some((e) => e.kind === "file" && e.name === "README.md"));
+
+    const subTree = await rpc<{ entries: Array<{ name: string; path: string; kind: string }> }>("workspace.tree", { thread_id: thread.id, dir: "src" });
+    assert.deepEqual(subTree.entries.map((e) => e.path), ["src/app.ts"]);
+
+    const searchTree = await rpc<{ entries: Array<{ path: string }> }>("workspace.tree", { thread_id: thread.id, query: "app" });
+    assert.deepEqual(searchTree.entries.map((e) => e.path), ["src/app.ts"]);
+
+    await assert.rejects(() => rpc("workspace.tree", { thread_id: thread.id, dir: "../outside" }), /无效的工作区相对路径/);
+
+    writeFileSync(resolve(repo, "README.md"), "# Modified\n");
+    writeFileSync(resolve(repo, "temp.txt"), "untracked\n");
+    const d1 = await rpc<{ path: string; discarded: boolean }>("workspace.discard", { thread_id: thread.id, path: "README.md" });
+    assert.equal(d1.discarded, true);
+    assert.equal(readFileSync(resolve(repo, "README.md"), "utf8"), "# Demo\nline 2\n");
+    const d1Again = await rpc<{ path: string; discarded: boolean }>("workspace.discard", { thread_id: thread.id, path: "README.md" });
+    assert.equal(d1Again.discarded, false);
+
+    const d2 = await rpc<{ path: string; discarded: boolean }>("workspace.discard", { thread_id: thread.id, path: "temp.txt" });
+    assert.equal(d2.discarded, true);
+    assert.equal(existsSync(resolve(repo, "temp.txt")), false);
+
+    await assert.rejects(() => rpc("workspace.discard", { thread_id: thread.id, path: "../secret.txt" }), /无效的工作区相对路径/);
+
+    writeFileSync(resolve(repo, "src/app.ts"), "export const v = 2;\nexport const ok = true;\n");
+    const committed = await rpc<{ commit: string; short_hash: string; message: string; branch: string }>("workspace.commit", {
+      thread_id: thread.id,
+      message: "feat: bump version to 2",
+    });
+    assert.equal(committed.message, "feat: bump version to 2");
+    assert.equal(committed.short_hash.length >= 7, true);
+    await assert.rejects(() => rpc("workspace.commit", { thread_id: thread.id, message: "empty" }), /没有可提交的改动/);
+
+    const commitsPage = await rpc<{ commits: Array<{ hash: string; subject: string }>; has_more: boolean }>("workspace.commits", {
+      thread_id: thread.id,
+      limit: 1,
+    });
+    assert.equal(commitsPage.commits.length, 1);
+    assert.equal(commitsPage.commits[0]!.subject, "feat: bump version to 2");
+    assert.equal(commitsPage.has_more, true);
+
+    const detail = await rpc<{ hash: string; files: Array<{ path: string; additions: number; deletions: number }>; diff: string }>("workspace.commit_diff", {
+      thread_id: thread.id,
+      hash: committed.commit,
+    });
+    assert.ok(detail.files.some((f) => f.path === "src/app.ts"));
+    assert.equal(detail.diff.includes("+export const v = 2;"), true);
+
+    await assert.rejects(() => rpc("workspace.commit_diff", { thread_id: thread.id, hash: "not-a-hash!!" }), /无效的提交哈希/);
+  } finally {
+    await daemon.stop();
+  }
+});
+
+test("writeWorkspaceFile performs atomic writes with etag conflict detection, CRLF preservation and security guards", async () => {
+  const root = await makeRepo("workspace-write-file");
+  const outside = resolve(testRoot, `ws-outside-${randomUUID().slice(0, 8)}.txt`);
+  writeFileSync(outside, "secret\n");
+  mkdirSync(resolve(root, "src"), { recursive: true });
+  writeFileSync(resolve(root, "src/app.ts"), "const a = 1;\n");
+  writeFileSync(resolve(root, "src/win.txt"), "line1\r\nline2\r\n");
+  writeFileSync(resolve(root, "src/bin.dat"), Buffer.from([1, 2, 0, 3]));
+  writeFileSync(resolve(root, "src/huge.txt"), "x".repeat(MAX_EDITABLE_FILE_BYTES + 128));
+  symlinkSync(outside, resolve(root, "src/escape.txt"));
+
+  const initial = readWorkspaceFile(root, "src/app.ts");
+  assert.equal(initial.editable, true);
+  assert.equal(initial.readonly, false);
+  assert.equal(initial.line_ending, "lf");
+  assert.ok(initial.etag.length === 64);
+
+  const saved = writeWorkspaceFile(root, "src/app.ts", "const a = 2;\n", { expected_etag: initial.etag });
+  assert.equal(readFileSync(resolve(root, "src/app.ts"), "utf8"), "const a = 2;\n");
+  assert.notEqual(saved.etag, initial.etag);
+  assert.equal(readdirSync(resolve(root, "src")).some((name) => name.startsWith(".tomia-edit-")), false);
+
+  // External change triggers structured conflict error unless forced
+  writeFileSync(resolve(root, "src/app.ts"), "const a = 99;\n");
+  let conflictErr: unknown;
+  try {
+    writeWorkspaceFile(root, "src/app.ts", "const a = 3;\n", { expected_etag: saved.etag });
+  } catch (err) {
+    conflictErr = err;
+  }
+  assert.ok(conflictErr instanceof WorkspaceFileConflictError);
+  assert.equal(conflictErr.code, -32009);
+  assert.equal(conflictErr.data.kind, "file_conflict");
+  assert.equal(conflictErr.data.disk_content, "const a = 99;\n");
+
+  const forced = writeWorkspaceFile(root, "src/app.ts", "const a = 3;\n", { expected_etag: saved.etag, force: true });
+  assert.equal(readFileSync(resolve(root, "src/app.ts"), "utf8"), "const a = 3;\n");
+  assert.equal(forced.path, "src/app.ts");
+
+  // CRLF preservation
+  const winRead = readWorkspaceFile(root, "src/win.txt");
+  assert.equal(winRead.line_ending, "crlf");
+  writeWorkspaceFile(root, "src/win.txt", "line1\nline2\nline3\n", { expected_etag: winRead.etag, line_ending: winRead.line_ending });
+  assert.equal(readFileSync(resolve(root, "src/win.txt"), "utf8"), "line1\r\nline2\r\nline3\r\n");
+
+  // Large file is truncated & read-only
+  const hugeRead = readWorkspaceFile(root, "src/huge.txt");
+  assert.equal(hugeRead.truncated, true);
+  assert.equal(hugeRead.editable, false);
+  assert.throws(() => writeWorkspaceFile(root, "src/huge.txt", "small"), /1MB/);
+
+  // Security boundaries
+  assert.throws(() => writeWorkspaceFile(root, "../outside.txt", "x"), /工作区外/);
+  assert.throws(() => writeWorkspaceFile(root, "src/escape.txt", "x"), /工作区外/);
+  assert.throws(() => writeWorkspaceFile(root, ".git/config", "x"), /\.git/);
+  assert.throws(() => writeWorkspaceFile(root, "src/bin.dat", "x"), /二进制/);
+
+  // Read-only file check
+  const roPath = resolve(root, "src/ro.txt");
+  writeFileSync(roPath, "locked\n");
+  chmodSync(roPath, 0o444);
+  try {
+    const roRead = readWorkspaceFile(root, "src/ro.txt");
+    assert.equal(roRead.readonly, true);
+    assert.equal(roRead.editable, false);
+    assert.throws(() => writeWorkspaceFile(root, "src/ro.txt", "edit"), /只读/);
+  } finally {
+    chmodSync(roPath, 0o644);
+  }
+});
+
+test("workspace.write_file works via RPC and Web HTTP with conflict payload and standalone workspace guard", async () => {
+  const repo = await makeRepo("workspace-write-rpc");
+  writeFileSync(resolve(repo, "note.md"), "# initial\n");
+  const daemon = new TomiaDaemon(repo);
+  await daemon.start();
+  try {
+    const rpc = <T>(method: string, params: Record<string, unknown> = {}) => daemon.router.handle(method, params) as Promise<T>;
+    const thread = await rpc<ThreadRecord>("thread.create", { engine: "codex", workspace_mode: "project" });
+    const standalone = await rpc<ThreadRecord>("thread.create", { engine: "codex", workspace_mode: "none" });
+
+    await assert.rejects(
+      rpc("workspace.write_file", { thread_id: standalone.id, path: "note.md", content: "x" }),
+      /未绑定工作目录/,
+    );
+
+    const read = await rpc<{ path: string; content: string; etag: string; editable: boolean }>("workspace.read_file", {
+      thread_id: thread.id,
+      path: "note.md",
+    });
+    assert.equal(read.editable, true);
+
+    const written = await rpc<{ path: string; etag: string }>("workspace.write_file", {
+      thread_id: thread.id,
+      path: "note.md",
+      content: "# edited\n",
+      expected_etag: read.etag,
+    });
+    assert.equal(readFileSync(resolve(repo, "note.md"), "utf8"), "# edited\n");
+    assert.notEqual(written.etag, read.etag);
+
+    // Verify Web HTTP /api/rpc forwards structured conflict data
+    const { web } = await rpc<{ web: string }>("doctor");
+    const webUrl = new URL(web);
+    const token = webUrl.searchParams.get("token")!;
+    const authRes = await fetch(`${webUrl.origin}/api/auth`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-tomia-client": "web" },
+      body: JSON.stringify({ token }),
+    });
+    const cookie = authRes.headers.get("set-cookie")?.split(";")[0] ?? "";
+    const conflictRes = await fetch(`${webUrl.origin}/api/rpc`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-tomia-client": "web", cookie },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: "conflict-1",
+        method: "workspace.write_file",
+        params: { thread_id: thread.id, path: "note.md", content: "# stale\n", expected_etag: read.etag },
+      }),
+    });
+    const payload = await conflictRes.json() as { error?: { code: number; data?: { kind?: string; disk_content?: string } } };
+    assert.equal(payload.error?.code, -32009);
+    assert.equal(payload.error?.data?.kind, "file_conflict");
+    assert.equal(payload.error?.data?.disk_content, "# edited\n");
   } finally {
     await daemon.stop();
   }

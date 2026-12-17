@@ -7,6 +7,13 @@ export class UnauthorizedError extends Error {
   }
 }
 
+export class RpcError extends Error {
+  constructor(message: string, readonly code = -32000, readonly data?: unknown) {
+    super(message);
+    this.name = "RpcError";
+  }
+}
+
 export function scrubTokenFromUrl(): void {
   const url = new URL(window.location.href);
   if (url.searchParams.has("token")) {
@@ -33,8 +40,8 @@ export async function rpc<T>(method: string, params: Record<string, unknown> = {
   });
   if (res.status === 401) throw new UnauthorizedError();
   if (!res.ok) throw new Error(`RPC HTTP ${res.status}`);
-  const payload = await res.json() as { result?: T; error?: { message?: string } };
-  if (payload.error) throw new Error(payload.error.message ?? `RPC error: ${method}`);
+  const payload = await res.json() as { result?: T; error?: { code?: number; message?: string; data?: unknown } };
+  if (payload.error) throw new RpcError(payload.error.message ?? `RPC error: ${method}`, payload.error.code ?? -32000, payload.error.data);
   return payload.result as T;
 }
 

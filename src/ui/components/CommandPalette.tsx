@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  IconShieldLock, IconBranch, IconCheck, IconCollab, IconCopy, IconDiff, IconFile, IconModeCode, IconModePlan, IconNewThread, IconPlay, IconRefresh, IconSearch, IconSettings, IconWarning,
+  IconArchive, IconEdit, IconShieldLock, IconBranch, IconCheck, IconCollab, IconCopy, IconDiff, IconFile, IconModeCode, IconModePlan, IconNewThread, IconPlay, IconRefresh, IconSearch, IconSettings, IconTrash, IconWarning,
 } from "../icons";
 import type { ThreadRecord, ThreadSearchHit } from "../../types";
 import { rpc } from "../api";
 import { store, useWorkbenchSelector, shallowEqual } from "../store";
-import { compactThread, exportThreadDownload, forkThread, handoffThread, restoreAndOpenThread, searchThreads } from "../threadActions";
+import { archiveThreadWithUndo, compactThread, exportThreadDownload, forkThread, handoffThread, restoreAndOpenThread, searchThreads } from "../threadActions";
 import { pushToast } from "../toast";
 import { openUpdateModal } from "../update";
 import { summarizeThreadAttention } from "../turnInsights";
@@ -21,9 +21,17 @@ interface PaletteAction {
   run: () => void | Promise<void>;
 }
 
-function useQuickActions(activeThread: ThreadRecord | undefined, waitingCount: number, onOpenSearch?: () => void): PaletteAction[] {
+function useQuickActions(
+  activeThread: ThreadRecord | undefined,
+  waitingCount: number,
+  onOpenSearch?: () => void,
+  onRenameActiveThread?: () => void,
+  onRequestDeleteActiveThread?: () => void,
+): PaletteAction[] {
   const theme = useWorkbenchSelector((s) => s.theme);
   const activeThreadId = activeThread?.id ?? null;
+  const activeThreadTitle = activeThread?.title ?? "";
+  const activeThreadBusy = Boolean(activeThread && (activeThread.status === "RUNNING" || activeThread.status === "WAITING_APPROVAL" || activeThread.status === "WAITING_INPUT"));
   return useMemo(() => {
     const settings = (tab: SettingsTab, label: string): PaletteAction => ({
       id: `settings-${tab}`, label, keywords: `settings 设置 ${label}`, icon: <IconSettings size={14} />,
@@ -42,6 +50,7 @@ function useQuickActions(activeThread: ThreadRecord | undefined, waitingCount: n
         run: () => openUpdateModal(true),
       },
       settings("general", "设置：通用"),
+      settings("diagnostics", "设置：日志与诊断"),
       settings("providers", "设置：供应商与模型"),
       settings("collab", "设置：协作角色"),
       settings("pipeline", "设置：流水线"),
@@ -72,13 +81,26 @@ function useQuickActions(activeThread: ThreadRecord | undefined, waitingCount: n
         { id: "fork", label: "分叉当前会话", keywords: "fork 分叉 分支 会话", icon: <IconBranch size={14} />, run: () => forkThread({ thread_id: activeThreadId }).then(() => { pushToast("已分叉新会话", "ok"); }) },
         { id: "export-md", label: "导出当前会话 (Markdown)", keywords: "export markdown 导出 会话", icon: <IconFile size={14} />, run: () => exportThreadDownload(activeThreadId, "markdown").then(() => { pushToast("已导出 Markdown", "ok"); }) },
         { id: "export-json", label: "导出当前会话 (JSON)", keywords: "export json 导出 会话", icon: <IconCopy size={14} />, run: () => exportThreadDownload(activeThreadId, "json").then(() => { pushToast("已导出 JSON", "ok"); }) },
+        { id: "rename-thread", label: "重命名当前会话", keywords: "rename title 重命名 改名 标题 会话", icon: <IconEdit size={14} />, run: () => { onRenameActiveThread?.(); } },
+        { id: "archive-thread", label: "归档当前会话", keywords: "archive 归档 收起 会话", icon: <IconArchive size={14} />, run: () => archiveThreadWithUndo({ id: activeThreadId, title: activeThreadTitle }) },
+        ...(!activeThreadBusy && onRequestDeleteActiveThread ? [
+          { id: "delete-thread", label: "永久删除当前会话", keywords: "delete remove 删除 移除 会话", icon: <IconTrash size={14} className="text-[var(--err)]" />, run: () => { onRequestDeleteActiveThread(); } },
+        ] : []),
       );
     }
     return list;
-  }, [theme, activeThreadId, waitingCount, onOpenSearch]);
+  }, [theme, activeThreadId, activeThreadTitle, activeThreadBusy, waitingCount, onOpenSearch, onRenameActiveThread, onRequestDeleteActiveThread]);
 }
 
-export function CommandPalette({ open, onClose, onOpenSearch }: { open: boolean; onClose: () => void; onOpenSearch?: () => void }) {
+export function CommandPalette({
+  open, onClose, onOpenSearch, onRenameActiveThread, onRequestDeleteActiveThread,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onOpenSearch?: () => void;
+  onRenameActiveThread?: () => void;
+  onRequestDeleteActiveThread?: () => void;
+}) {
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<ThreadSearchHit[]>([]);
   const [fileHits, setFileHits] = useState<string[]>([]);
@@ -92,7 +114,7 @@ export function CommandPalette({ open, onClose, onOpenSearch }: { open: boolean;
   }), shallowEqual);
   const activeThreadId = snap.activeThread?.id ?? null;
   const waitingThreads = useMemo(() => summarizeThreadAttention(snap.threads).waiting, [snap.threads]);
-  const actions = useQuickActions(snap.activeThread, waitingThreads.length, onOpenSearch);
+  const actions = useQuickActions(snap.activeThread, waitingThreads.length, onOpenSearch, onRenameActiveThread, onRequestDeleteActiveThread);
 
   useEffect(() => {
     if (open) {

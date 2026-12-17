@@ -1,3 +1,4 @@
+import { TurnSnapshotBar, type TurnSnapshotSummary } from "./TurnSnapshotBar";
 import { Suspense, lazy, useCallback, useMemo, useRef, useState } from "react";
 import { IconGlobe,
   IconArrowDown, IconBranch, IconCheck, IconClose, IconCopy, IconFile, IconMention, IconRefresh, IconEdit, IconWarning,
@@ -850,10 +851,14 @@ function TranscriptRow({
         </div>
       );
     }
+    const snapshot = item.data.turn_snapshot && typeof item.data.turn_snapshot === "object"
+      ? item.data.turn_snapshot as TurnSnapshotSummary
+      : null;
     return (
       <div className="group/assistant min-w-0 max-w-full cv-auto">
         {gallery}
         <MarkdownView text={String(item.data.text ?? "")} anchorPrefix={`turn-${item.seq}`} onOpenFile={openFilePreviewStable} threadId={threadId} onPreviewImage={onPreviewImage} onOpenSandbox={onOpenSandbox} />
+        {snapshot && snapshot.files?.length > 0 ? <TurnSnapshotBar snapshot={snapshot} threadId={threadId} /> : null}
         {metrics}
       </div>
     );

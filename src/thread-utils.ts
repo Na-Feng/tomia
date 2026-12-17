@@ -106,6 +106,7 @@ export interface ActiveThread {
   retryCount?: number;
   inRetry?: boolean;
   lastActivityAt: number;
+  beforeTreeOid?: string;
   queue: PendingMessage[];
 }
 

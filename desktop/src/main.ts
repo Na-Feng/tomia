@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { ConnectionStore, createElectronCipher, type ConnectionUpsertInput } from "./connections.js";
 import { resolveServerEntry, LocalDaemonHost } from "./daemon-host.js";
+import { DesktopDiagnosticsController } from "./diagnostics-runtime.js";
 import { resolveDesktopEnv } from "./env-path.js";
 import { verifyHttpsConnection } from "./https-client.js";
 import { registerDesktopIpc, registerManagerIpc, registerTrayIpc } from "./ipc.js";
@@ -43,6 +44,26 @@ let desktopUpdater: DesktopUpdateController | undefined;
 let quitting = false;
 let stopping: Promise<void> | undefined;
 let stopCompleted = false;
+let activeLocalDataDir: string | undefined;
+
+const diagnostics = new DesktopDiagnosticsController({
+  repoUrl: TOMIA_REPO_URL,
+  getConnectionForSender: (sender) => connectionByWebContents.get(sender.id),
+  getLocalMeta: () => localMeta,
+  getDaemonInfo: () => daemonInfo,
+  getLocalDataDir: () => activeLocalDataDir,
+  getLocalDaemonState: () => connectionStates.get(localMeta.id)?.state ?? (daemonInfo ? "connected" : "idle"),
+  isQuitting: () => quitting,
+  openExternal: openExternalSafely,
+});
+
+function writeDesktopLog(event: string, fields: Record<string, unknown> = {}): void {
+  diagnostics.writeLog(event, fields);
+}
+
+function reportErrorBox(title: string, error: unknown): void {
+  void diagnostics.reportErrorDialog(title, error);
+}
 
 function windowChromeOptions(): BrowserWindowConstructorOptions {
   if (process.platform === "darwin") {
@@ -88,9 +109,10 @@ export function openWorkspaceWindow(meta: WindowConnectionMeta, targetUrl: strin
       ],
     },
   });
+  const webContentsId = window.webContents.id;
   workspaceWindows.add(window);
   addWindowForConnection(meta.id, window);
-  connectionByWebContents.set(window.webContents.id, meta);
+  connectionByWebContents.set(webContentsId, meta);
   if (ws.maximized) window.maximize();
   let persistTimer: NodeJS.Timeout | undefined;
   const persistState = () => {
@@ -120,7 +142,7 @@ export function openWorkspaceWindow(meta: WindowConnectionMeta, targetUrl: strin
     if (persistTimer) clearTimeout(persistTimer);
     workspaceWindows.delete(window);
     removeWindowForConnection(meta.id, window);
-    connectionByWebContents.delete(window.webContents.id);
+    connectionByWebContents.delete(webContentsId);
     if (mainWindow === window) mainWindow = undefined;
   });
   window.webContents.setWindowOpenHandler(({ url }) => {
@@ -133,8 +155,9 @@ export function openWorkspaceWindow(meta: WindowConnectionMeta, targetUrl: strin
       openExternalSafely(url);
     }
   });
+  diagnostics.attachWindow(window, `workspace:${meta.id}`, true);
   void window.loadURL(targetUrl).catch((error) => {
-    dialog.showErrorBox("Tomia 工作台加载失败", error instanceof Error ? error.message : String(error));
+    reportErrorBox("Tomia 工作台加载失败", error);
   });
   if (meta.id === localMeta.id && !mainWindow) mainWindow = window;
   return window;
@@ -143,7 +166,7 @@ export function openWorkspaceWindow(meta: WindowConnectionMeta, targetUrl: strin
 function handleWindowOpen(window: BrowserWindow, url: string, origin: string): void {
   try {
     if (!isExternalUrl(url, origin)) {
-      void window.loadURL(url).catch((error) => dialog.showErrorBox("Tomia 页面打开失败", error instanceof Error ? error.message : String(error)));
+      void window.loadURL(url).catch((error) => reportErrorBox("Tomia 页面打开失败", error));
       return;
     }
     openExternalSafely(url);
@@ -165,7 +188,7 @@ function openExternalSafely(rawUrl: string): void {
     const url = new URL(rawUrl);
     if (url.protocol !== "http:" && url.protocol !== "https:") return;
     void shell.openExternal(url.toString()).catch((error) => {
-      dialog.showErrorBox("无法打开外部链接", error instanceof Error ? error.message : String(error));
+      reportErrorBox("无法打开外部链接", error);
     });
   } catch {
     return;
@@ -194,8 +217,9 @@ function openConnectionManager(): void {
     },
   });
   managerWindow.setMenuBarVisibility(false);
+  diagnostics.attachWindow(managerWindow, "manager");
   void managerWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(renderConnectionManagerPage())}`).catch((error) => {
-    dialog.showErrorBox("连接管理器打开失败", error instanceof Error ? error.message : String(error));
+    reportErrorBox("连接管理器打开失败", error);
   });
   managerWindow.webContents.once("did-finish-load", sendManagerStates);
   managerWindow.on("closed", () => { managerWindow = undefined; });
@@ -349,6 +373,10 @@ function createApplicationMenu(): void {
     {
       label: "帮助",
       submenu: [
+        { label: "导出诊断包…", click: () => { void diagnostics.exportBundle(); } },
+        { label: "打开日志目录", click: () => { void diagnostics.openLogsDir(); } },
+        { label: "反馈问题 (GitHub Issue)", click: () => diagnostics.openFeedbackIssue() },
+        { type: "separator" },
         { label: "GitHub 仓库", click: () => openExternalSafely(TOMIA_REPO_URL) },
         { label: "发布日志与下载", click: () => openExternalSafely(TOMIA_RELEASES_URL) },
         ...(!isMac ? [
@@ -366,6 +394,10 @@ function buildTrayContextMenu(): Menu {
   return Menu.buildFromTemplate([
     { label: "打开工作台", click: () => { void switchConnection(localMeta.id).catch((error) => showError("打开工作台失败", error)); } },
     { label: "管理连接…", click: openConnectionManager },
+    { type: "separator" },
+    { label: "导出诊断包…", click: () => { void diagnostics.exportBundle(); } },
+    { label: "打开日志目录", click: () => { void diagnostics.openLogsDir(); } },
+    { label: "反馈问题…", click: () => diagnostics.openFeedbackIssue() },
     { type: "separator" },
     { label: "检查更新…", click: () => { void desktopUpdater?.checkForUpdatesInteractive(); } },
     { label: "重启本机引擎", enabled: !restartingLocal, click: () => { void restartLocalDaemon(); } },
@@ -485,6 +517,7 @@ function ensureTrayWindow(): BrowserWindow {
     }
   });
   trayWindow.webContents.once("did-finish-load", () => sendTrayState());
+  diagnostics.attachWindow(trayWindow, "tray");
   void trayWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(renderTrayPopoverPage({ vibrancy: isMac }))}`).catch((error) => {
     showError("托盘面板加载失败", error);
   });
@@ -596,7 +629,7 @@ async function restartLocalDaemon(): Promise<void> {
     if (windows.size === 0) openWorkspaceWindow(localMeta, daemonInfo.url);
     sendManagerStates();
   } catch (error) {
-    dialog.showErrorBox("重启本机引擎失败", error instanceof Error ? error.message : String(error));
+    reportErrorBox("重启本机引擎失败", error);
   } finally {
     restartingLocal = false;
     sendTrayState();
@@ -651,12 +684,26 @@ function openUpdateModalInWorkspace(): void {
 
 async function bootstrap(): Promise<void> {
   const t0 = Date.now();
-  const step = (name: string) => process.stdout.write(`STEP ${name} +${Date.now() - t0}ms @${Date.now()}\n`);
+  const step = (name: string) => {
+    const at = Date.now();
+    process.stdout.write(`STEP ${name} +${at - t0}ms @${at}\n`);
+    writeDesktopLog("desktop.step", { name, elapsed_ms: at - t0 });
+  };
   step("start");
   try {
     await app.whenReady();
     step("ready");
     app.setName("Tomia");
+    writeDesktopLog("desktop.startup", {
+      platform: process.platform,
+      arch: process.arch,
+      packaged: app.isPackaged,
+      exec_path: process.execPath,
+      resources_path: process.resourcesPath,
+      user_data: app.getPath("userData"),
+      argv: process.argv.slice(1),
+      versions: { electron: process.versions.electron, node: process.versions.node },
+    });
     applyDesktopTheme(loadSavedDesktopTheme(), false);
     step("theme");
     nativeTheme.on("updated", () => sendTrayState());
@@ -675,8 +722,13 @@ async function bootstrap(): Promise<void> {
       onBeforeInstall: () => { quitting = true; },
       dialog: {
         showMessageBox: (options) => dialog.showMessageBox(options),
-        showErrorBox: (title, message) => dialog.showErrorBox(title, message),
+        showErrorBox: (title, message) => reportErrorBox(title, message),
       },
+      logError: (message, error) => writeDesktopLog("updater.error", {
+        message,
+        error: error instanceof Error ? error.message : String(error),
+        ...(error instanceof Error && error.stack ? { stack: error.stack } : {}),
+      }),
     });
     desktopUpdater.initialize();
     step("updater");
@@ -686,11 +738,17 @@ async function bootstrap(): Promise<void> {
     step("store");
     sshTunnels = new SshTunnelManager((id, state, error) => setConnectionState(id, state, error));
     const serverEntry = resolveServerEntry({ isPackaged: app.isPackaged, resourcesPath: process.resourcesPath, appPath: app.getAppPath() });
+    const localDataDir = localProfile?.kind === "local" && localProfile.dataDir ? resolve(localProfile.dataDir) : resolve(app.getPath("userData"), "runtime");
+    activeLocalDataDir = localDataDir;
+    writeDesktopLog("daemon.starting", { server_entry: serverEntry, data_dir: localDataDir });
     daemonHost = new LocalDaemonHost({
       serverEntry,
-      dataDir: localProfile?.kind === "local" && localProfile.dataDir ? resolve(localProfile.dataDir) : resolve(app.getPath("userData"), "runtime"),
+      dataDir: localDataDir,
       env: resolveDesktopEnv(),
-      onStateChange: (state, error) => setConnectionState(localMeta.id, state, error),
+      onStateChange: (state, error) => {
+        writeDesktopLog("daemon.state", { state, ...(error ? { error } : {}) });
+        setConnectionState(localMeta.id, state, error);
+      },
     });
     daemonInfo = await daemonHost.start();
     registerDesktopIpc({
@@ -702,6 +760,10 @@ async function bootstrap(): Promise<void> {
       downloadUpdate: () => desktopUpdater?.downloadUpdate(),
       installUpdate: () => desktopUpdater?.installUpdate() ?? false,
       setTheme: (theme) => applyDesktopTheme(theme, true),
+      openLogsDir: () => diagnostics.openLogsDir(),
+      exportDiagnostics: (sender, input) => diagnostics.exportBundle(sender, input),
+      reportRendererError: (sender, payload) => diagnostics.recordRendererError(sender, payload),
+      getDiagnosticsMeta: (sender) => diagnostics.getMeta(sender),
     });
     registerManagerIpc({
       isManagerSender: (sender) => managerWindow !== undefined && !managerWindow.isDestroyed() && sender === managerWindow.webContents,
@@ -739,7 +801,7 @@ async function bootstrap(): Promise<void> {
     openWorkspaceWindow(localMeta, daemonInfo.url);
     step("window");
   } catch (error) {
-    dialog.showErrorBox("Tomia 启动失败", error instanceof Error ? error.message : String(error));
+    await diagnostics.reportErrorDialog("Tomia 启动失败", error);
     app.quit();
   }
 }
@@ -782,7 +844,7 @@ function firstLiveWindow(id: string): BrowserWindow | undefined {
 }
 
 function showError(title: string, error: unknown): void {
-  dialog.showErrorBox(title, error instanceof Error ? error.message : String(error));
+  reportErrorBox(title, error);
 }
 
 async function stopEngines(): Promise<void> {
@@ -793,6 +855,21 @@ async function stopEngines(): Promise<void> {
   const failed = results.find((result) => result.status === "rejected");
   if (failed?.status === "rejected") throw failed.reason instanceof Error ? failed.reason : new Error(String(failed.reason));
 }
+
+process.on("uncaughtException", (error) => {
+  writeDesktopLog("desktop.uncaught_exception", { error: error.message, stack: error.stack });
+  void diagnostics.reportErrorDialog("Tomia 主进程发生未捕获异常", error).finally(() => {
+    quitting = true;
+    app.quit();
+  });
+});
+
+process.on("unhandledRejection", (reason) => {
+  writeDesktopLog("desktop.unhandled_rejection", {
+    error: reason instanceof Error ? reason.message : String(reason),
+    ...(reason instanceof Error && reason.stack ? { stack: reason.stack } : {}),
+  });
+});
 
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
 if (!hasSingleInstanceLock) {
@@ -813,7 +890,7 @@ if (!hasSingleInstanceLock) {
         stopCompleted = true;
         app.quit();
       }, (error) => {
-        dialog.showErrorBox("Tomia 停止失败", error instanceof Error ? error.message : String(error));
+        reportErrorBox("Tomia 停止失败", error);
         stopCompleted = true;
         app.quit();
       });

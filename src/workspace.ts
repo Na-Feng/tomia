@@ -1,12 +1,58 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { createHash, randomBytes } from "node:crypto";
+import { accessSync, closeSync, constants, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, resolve, win32 } from "node:path";
-import { commitAll, currentBranch, currentCommit, git, isGitRepository, runCommand } from "./git.js";
+import { commitAll, currentBranch, currentCommit, git, isGitRepository, literalPathspec, resolveGitIdentityArgs, runGit, withRepoGitLock } from "./git.js";
+import { getCommitDetail, getWorkspaceFileDiff, getWorkspaceGitStatus } from "./git-review.js";
 import { detectImageMime, MAX_IMAGE_BYTES } from "./artifacts.js";
 import { isWithinDirectory, relativeWithinDirectory } from "./platform.js";
-import type { ImageMimeType, ThreadRecord, WorkspaceFileChange, WorkspaceMode } from "./types.js";
+import type { ImageMimeType, ThreadRecord, WorkspaceCommitDetail, WorkspaceCommitEntry, WorkspaceDiffResult, WorkspaceGitStatus, WorkspaceMode, WorkspaceTreeEntry } from "./types.js";
 
-const MAX_DIFF_CHARS = 512_000;
+export const MAX_EDITABLE_FILE_BYTES = 1_024 * 1_024;
+const MAX_PREVIEW_CHARS = 256_000;
+
+export type FileLineEnding = "crlf" | "lf" | "none";
+
+export interface WorkspaceFileReadResult {
+  path: string;
+  content: string;
+  truncated: boolean;
+  line_count: number;
+  etag: string;
+  mtime_ms: number;
+  size: number;
+  line_ending: FileLineEnding;
+  editable: boolean;
+  readonly: boolean;
+}
+
+export interface WorkspaceFileWriteResult {
+  path: string;
+  etag: string;
+  mtime_ms: number;
+  size: number;
+  line_count: number;
+  line_ending: FileLineEnding;
+}
+
+export interface WorkspaceFileConflictData {
+  kind: "file_conflict";
+  path: string;
+  disk_etag: string;
+  disk_mtime_ms: number;
+  disk_content: string;
+  disk_line_ending: FileLineEnding;
+}
+
+export class WorkspaceFileConflictError extends Error {
+  readonly code = -32009;
+  readonly data: WorkspaceFileConflictData;
+  constructor(data: WorkspaceFileConflictData) {
+    super("文件已被外部修改，请重新加载或选择覆盖保存");
+    this.name = "WorkspaceFileConflictError";
+    this.data = data;
+  }
+}
 
 const SYSTEM_FORBIDDEN_PREFIXES = [
   "/System", "/Library", "/Applications", "/bin", "/sbin", "/usr", "/etc", "/private/etc",
@@ -59,23 +105,134 @@ export function isForbiddenWorkspacePath(realPath: string, home = homedir(), pla
   return undefined;
 }
 
-export function readWorkspaceFile(cwd: string, relPath: string): { path: string; content: string; truncated: boolean; line_count: number } {
+function computeFileEtag(bytes: Buffer): string {
+  return createHash("sha256").update(bytes).digest("hex");
+}
+
+function detectLineEnding(text: string): FileLineEnding {
+  if (text.includes("\r\n")) return "crlf";
+  if (text.includes("\n")) return "lf";
+  return "none";
+}
+
+function applyLineEnding(text: string, lineEnding: FileLineEnding): string {
+  const lf = text.replace(/\r\n/g, "\n");
+  return lineEnding === "crlf" ? lf.replace(/\n/g, "\r\n") : lf;
+}
+
+function isFileReadonly(absolute: string): boolean {
+  try {
+    accessSync(absolute, constants.W_OK);
+    return false;
+  } catch {
+    return true;
+  }
+}
+
+function isGitInternalPath(relPath: string): boolean {
+  return relPath.split("/").some((segment) => segment.toLowerCase() === ".git");
+}
+
+function resolveExistingWorkspaceFile(cwd: string, relPath: string, actionLabel: "预览" | "编辑"): { root: string; candidate: string; absolute: string; relCanonical: string } {
   const rel = relPath.trim().replace(/\\/g, "/");
-  if (!rel || rel.startsWith("/") || /^[A-Za-z]:/.test(rel) || rel.split("/").includes("..")) throw new Error("不支持预览工作区外文件");
+  if (!rel || rel.startsWith("/") || /^[A-Za-z]:/.test(rel) || rel.split("/").includes("..")) throw new Error(`不支持${actionLabel}工作区外文件`);
   const root = realpathSync(cwd);
   const candidate = resolve(root, rel);
   if (!existsSync(candidate)) throw new Error("文件不存在");
   const absolute = realpathSync(candidate);
-  if (!isWithinDirectory(root, absolute)) throw new Error("不支持预览工作区外文件");
+  if (!isWithinDirectory(root, absolute)) throw new Error(`不支持${actionLabel}工作区外文件`);
   const forbidden = isForbiddenWorkspacePath(absolute);
   if (forbidden) throw new Error(forbidden);
-  if (!statSync(absolute).isFile()) throw new Error("不支持预览目录");
+  return { root, candidate, absolute, relCanonical: relativeWithinDirectory(root, absolute) };
+}
+
+export function readWorkspaceFile(cwd: string, relPath: string): WorkspaceFileReadResult {
+  const { absolute, relCanonical } = resolveExistingWorkspaceFile(cwd, relPath, "预览");
+  const st = statSync(absolute);
+  if (!st.isFile()) throw new Error("不支持预览目录");
   const raw = readFileSync(absolute);
   if (raw.subarray(0, 8192).includes(0)) throw new Error("不支持预览二进制文件");
+  const etag = computeFileEtag(raw);
+  const readonly = isFileReadonly(absolute) || isGitInternalPath(relCanonical);
+  if (raw.byteLength > MAX_EDITABLE_FILE_BYTES) {
+    const sample = raw.subarray(0, MAX_PREVIEW_CHARS * 4).toString("utf8");
+    const content = sample.slice(0, MAX_PREVIEW_CHARS);
+    return {
+      path: relCanonical, content, truncated: true,
+      line_count: content ? content.split("\n").length : 0,
+      etag, mtime_ms: st.mtimeMs, size: raw.byteLength,
+      line_ending: detectLineEnding(content), editable: false, readonly,
+    };
+  }
   const full = raw.toString("utf8");
-  const truncated = full.length > 256_000;
-  const content = truncated ? full.slice(0, 256_000) : full;
-  return { path: relativeWithinDirectory(root, absolute), content, truncated, line_count: full ? full.split("\n").length : 0 };
+  return {
+    path: relCanonical, content: full, truncated: false,
+    line_count: full ? full.split("\n").length : 0,
+    etag, mtime_ms: st.mtimeMs, size: raw.byteLength,
+    line_ending: detectLineEnding(full), editable: !readonly, readonly,
+  };
+}
+
+export function writeWorkspaceFile(
+  cwd: string,
+  relPath: string,
+  content: string,
+  options: { expected_etag?: string; force?: boolean; line_ending?: FileLineEnding } = {},
+): WorkspaceFileWriteResult {
+  const { candidate, absolute, relCanonical } = resolveExistingWorkspaceFile(cwd, relPath, "编辑");
+  if (isGitInternalPath(relCanonical)) throw new Error("不支持编辑 .git 内部文件");
+  const st = statSync(absolute);
+  if (!st.isFile()) throw new Error("不支持编辑目录");
+  if (isFileReadonly(absolute)) throw new Error("文件为只读，无法保存");
+  if (st.size > MAX_EDITABLE_FILE_BYTES) throw new Error("文件超过 1MB 编辑上限，仅支持只读预览");
+  const currentRaw = readFileSync(absolute);
+  if (currentRaw.subarray(0, 8192).includes(0)) throw new Error("不支持编辑二进制文件");
+  const diskEtag = computeFileEtag(currentRaw);
+  const diskText = currentRaw.toString("utf8");
+  const diskLineEnding = detectLineEnding(diskText);
+  if (!options.force && options.expected_etag && options.expected_etag !== diskEtag) {
+    throw new WorkspaceFileConflictError({
+      kind: "file_conflict",
+      path: relCanonical,
+      disk_etag: diskEtag,
+      disk_mtime_ms: st.mtimeMs,
+      disk_content: diskText,
+      disk_line_ending: diskLineEnding,
+    });
+  }
+  const targetLineEnding = options.line_ending ?? diskLineEnding;
+  const normalized = applyLineEnding(content, targetLineEnding);
+  const buf = Buffer.from(normalized, "utf8");
+  if (buf.byteLength > MAX_EDITABLE_FILE_BYTES) throw new Error("保存内容超过 1MB 编辑上限");
+  const tmpPath = resolve(dirname(absolute), `.tomia-edit-${randomBytes(6).toString("hex")}.tmp`);
+  const mode = st.mode & 0o777;
+  let fd: number | undefined;
+  try {
+    fd = openSync(tmpPath, "wx", mode || 0o644);
+    writeFileSync(fd, buf);
+    fsyncSync(fd);
+    closeSync(fd);
+    fd = undefined;
+    if (!existsSync(candidate) || realpathSync(candidate) !== absolute) {
+      throw new Error("目标文件路径已变化，请重新打开后再保存");
+    }
+    renameSync(tmpPath, absolute);
+  } catch (error) {
+    if (fd !== undefined) {
+      try { closeSync(fd); } catch { /* ignore */ }
+    }
+    try { if (existsSync(tmpPath)) unlinkSync(tmpPath); } catch { /* ignore */ }
+    throw error;
+  }
+  const after = statSync(absolute);
+  return {
+    path: relCanonical,
+    etag: computeFileEtag(buf),
+    mtime_ms: after.mtimeMs,
+    size: buf.byteLength,
+    line_count: normalized ? normalized.split("\n").length : 0,
+    line_ending: targetLineEnding,
+  };
 }
 
 export function readWorkspaceImage(cwd: string, relPath: string): { path: string; bytes: Buffer; mime: ImageMimeType | "image/svg+xml" } {
@@ -212,30 +369,30 @@ export function browseLocalDirectories(rawPath?: string, showHidden = false, hom
   return { current, parent, home: realHome, entries };
 }
 
-export async function listWorkspaceFiles(cwd: string, query = ""): Promise<string[]> {
+export async function listWorkspaceFiles(cwd: string, query = "", limit = 50): Promise<string[]> {
   const needle = query.trim().toLowerCase();
   if (await isGitRepository(cwd)) {
     const raw = await git(cwd, ["ls-files", "--cached", "--others", "--exclude-standard"]);
     return raw.split("\n")
       .filter((line) => line && !line.startsWith(".tomia/runtime/"))
       .filter((line) => !needle || line.toLowerCase().includes(needle))
-      .slice(0, 50);
+      .slice(0, limit);
   }
-  return walkWorkspaceFiles(cwd, needle);
+  return walkWorkspaceFiles(cwd, needle, limit);
 }
 
 const WALK_SKIP_DIRS = new Set(["node_modules", "dist", "target", "__pycache__", ".next", ".turbo", "build"]);
 
-function walkWorkspaceFiles(cwd: string, needle: string): string[] {
+function walkWorkspaceFiles(cwd: string, needle: string, limit = 50): string[] {
   const root = realpathSync(cwd);
   const out: string[] = [];
   let scanned = 0;
   const walk = (dir: string, depth: number): void => {
-    if (depth > 6 || out.length >= 50) return;
+    if (depth > 6 || out.length >= limit) return;
     let entries;
     try { entries = readdirSync(dir, { withFileTypes: true }); } catch { return; }
     for (const entry of entries) {
-      if (out.length >= 50 || scanned > 5000) return;
+      if (out.length >= limit || scanned > 5000) return;
       if (entry.name.startsWith(".") || WALK_SKIP_DIRS.has(entry.name) || entry.isSymbolicLink()) continue;
       scanned += 1;
       const full = resolve(dir, entry.name);
@@ -249,100 +406,201 @@ function walkWorkspaceFiles(cwd: string, needle: string): string[] {
   return out.sort();
 }
 
-export async function listWorkspaceChanges(cwd: string, baseCommit: string, mode: WorkspaceMode): Promise<{ branch: string; files: WorkspaceFileChange[] }> {
-  if (mode === "none" || !await isGitRepository(cwd)) return { branch: "", files: [] };
-  const branch = await currentBranch(cwd);
-  const baseRef = mode === "worktree" && baseCommit ? baseCommit : "HEAD";
-  const statusMap = new Map<string, WorkspaceFileChange["status"]>();
-  const numstat = new Map<string, { additions: number; deletions: number }>();
-
-  const diffStatus = await runCommand("git", ["diff", "--name-status", baseRef], cwd);
-  if (diffStatus.code === 0) {
-    for (const line of diffStatus.stdout.split("\n")) {
-      if (!line.trim()) continue;
-      const parts = line.split("\t");
-      const code = parts[0]?.[0] ?? "M";
-      const file = parts.at(-1);
-      if (!file || file.startsWith(".tomia/runtime/")) continue;
-      statusMap.set(file, code === "A" ? "A" : code === "D" ? "D" : "M");
-    }
-  }
-
-  const diffNums = await runCommand("git", ["diff", "--numstat", baseRef], cwd);
-  if (diffNums.code === 0) {
-    for (const line of diffNums.stdout.split("\n")) {
-      if (!line.trim()) continue;
-      const [add, del, ...rest] = line.split("\t");
-      const file = rest.join("\t");
-      if (!file || file.startsWith(".tomia/runtime/")) continue;
-      numstat.set(file, { additions: add === "-" ? 0 : Number(add) || 0, deletions: del === "-" ? 0 : Number(del) || 0 });
-    }
-  }
-
-  const porcelain = await runCommand("git", ["status", "--porcelain=v1", "-uall"], cwd);
-  if (porcelain.code === 0) {
-    for (const line of porcelain.stdout.split("\n")) {
-      if (line.length < 4) continue;
-      const code = line.slice(0, 2);
-      const file = line.slice(3).trim();
-      if (!file || file.startsWith(".tomia/runtime/")) continue;
-      if (code === "??") {
-        statusMap.set(file, "U");
-        numstat.set(file, { additions: countLines(cwd, file), deletions: 0 });
-      } else if (!statusMap.has(file)) {
-        statusMap.set(file, code.includes("D") ? "D" : code.includes("A") ? "A" : "M");
-      }
-    }
-  }
-
-  const files: WorkspaceFileChange[] = [...statusMap.entries()]
-    .map(([path, status]) => ({ path, status, additions: numstat.get(path)?.additions ?? 0, deletions: numstat.get(path)?.deletions ?? 0 }))
-    .sort((a, b) => a.path.localeCompare(b.path));
-  return { branch, files };
+export async function listWorkspaceChanges(cwd: string, baseCommit: string, mode: WorkspaceMode): Promise<WorkspaceGitStatus> {
+  return getWorkspaceGitStatus(cwd, baseCommit, mode);
 }
 
-export async function getWorkspaceDiff(cwd: string, baseCommit: string, mode: WorkspaceMode, file?: string): Promise<string> {
-  if (mode === "none" || !await isGitRepository(cwd)) return "";
-  const baseRef = mode === "worktree" && baseCommit ? baseCommit : "HEAD";
-  const args = ["diff", "--no-ext-diff", "--unified=3", baseRef, ...(file ? ["--", file] : [])];
-  const result = await runCommand("git", args, cwd);
-  let text = result.stdout;
-  if (!text && file) {
-    const safePath = resolve(cwd, file);
-    if (isWithinDirectory(cwd, safePath)) {
-      try {
-        const content = readFileSync(safePath, "utf8");
-        const lines = content.split("\n");
-        text = `diff --git a/${file} b/${file}\nnew file mode 100644\n--- /dev/null\n+++ b/${file}\n@@ -0,0 +1,${lines.length} @@\n${lines.map((line) => `+${line}`).join("\n")}\n`;
-      } catch { /* deleted or unreadable */ }
-    }
-  }
-  return text.length > MAX_DIFF_CHARS ? `${text.slice(0, MAX_DIFF_CHARS)}\n\n... (diff truncated at 512KB)` : text;
+export async function getWorkspaceDiff(
+  cwd: string,
+  baseCommit: string,
+  mode: WorkspaceMode,
+  file?: string,
+  options: { source?: "staged" | "unstaged" | "branch" | "auto"; base_ref?: string; ignore_whitespace?: boolean } = {},
+): Promise<WorkspaceDiffResult> {
+  return getWorkspaceFileDiff(cwd, baseCommit, mode, { ...(file ? { file } : {}), ...options });
 }
 
-export async function mergeThreadWorktree(defaultRoot: string, thread: ThreadRecord): Promise<{ status: "merged" | "conflict"; commit?: string; message?: string }> {
+export async function mergeThreadWorktree(
+  defaultRoot: string,
+  thread: ThreadRecord,
+  options: { keep_conflict?: boolean } = {},
+): Promise<{ status: "merged" | "conflict"; commit?: string; message?: string; conflicts?: string[]; target_branch?: string }> {
   const targetRoot = thread.project_root || defaultRoot;
   if (thread.workspace_mode !== "worktree" || !thread.branch) throw new Error("Only worktree threads can be merged");
-  const dirty = await git(targetRoot, ["status", "--porcelain"]);
-  if (dirty) throw new Error("目标主工作区存在未提交改动，请先提交或暂存后再合入");
-  await commitAll(thread.cwd, `tomia: ${thread.title}`);
-  const merged = await runCommand("git", ["merge", "--no-edit", thread.branch], targetRoot);
-  if (merged.code !== 0) {
-    const conflicts = await runCommand("git", ["status", "--porcelain"], targetRoot);
-    await runCommand("git", ["merge", "--abort"], targetRoot);
-    return { status: "conflict", message: `${merged.stderr || merged.stdout}\n${conflicts.stdout}`.trim() };
-  }
-  return { status: "merged", commit: await currentCommit(targetRoot) };
+  const branch = thread.branch;
+  return withRepoGitLock(targetRoot, async () => {
+    const dirty = await git(targetRoot, ["status", "--porcelain", "--", ".", ":!.tomia/runtime"]);
+    if (dirty) throw new Error("目标主工作区存在未提交改动，请先提交或暂存后再合入");
+    const targetBranch = await currentBranch(targetRoot);
+    await commitAll(thread.cwd, `tomia: ${thread.title}`);
+    const merged = await runGit(targetRoot, ["merge", "--no-edit", branch]);
+    if (merged.code !== 0) {
+      const conflictRes = await runGit(targetRoot, ["diff", "--name-only", "--diff-filter=U", "-z"]);
+      const conflicts = conflictRes.code === 0 ? conflictRes.stdout.split("\0").filter(Boolean) : [];
+      const statusOut = await runGit(targetRoot, ["status", "--porcelain"]);
+      if (!options.keep_conflict) {
+        await runGit(targetRoot, ["merge", "--abort"]);
+      }
+      return {
+        status: "conflict",
+        message: `${merged.stderr || merged.stdout}\n${statusOut.stdout}`.trim(),
+        conflicts,
+        target_branch: targetBranch,
+      };
+    }
+    return { status: "merged", commit: await currentCommit(targetRoot), target_branch: targetBranch };
+  });
 }
 
-function countLines(cwd: string, file: string): number {
-  const safePath = resolve(cwd, file);
-  if (!isWithinDirectory(cwd, safePath)) return 0;
-  try {
-    const bytes = readFileSync(safePath);
-    if (bytes.includes(0)) return 0;
-    return bytes.toString("utf8").split("\n").length;
-  } catch {
-    return 0;
+export async function abortWorkspaceMerge(cwd: string): Promise<{ aborted: boolean }> {
+  if (!await isGitRepository(cwd)) throw new Error("当前目录不是 Git 仓库");
+  return withRepoGitLock(cwd, async () => {
+    const res = await runGit(cwd, ["merge", "--abort"]);
+    if (res.code !== 0) throw new Error(res.stderr || res.stdout || "当前没有进行中的合并操作");
+    return { aborted: true };
+  });
+}
+
+const TREE_SKIP_DIRS = new Set([".git", "node_modules", ".tomia", "__pycache__", ".next", ".turbo"]);
+
+export function resolveSafeRelativePath(cwd: string, rawRel: string): { root: string; rel: string; candidate: string } {
+  const rel = rawRel.trim().replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
+  if (!rel || rel.startsWith("/") || /^[A-Za-z]:/.test(rel) || rel.split("/").includes("..")) {
+    throw new Error("无效的工作区相对路径");
   }
+  const root = realpathSync(cwd);
+  const candidate = resolve(root, rel);
+  if (!isWithinDirectory(root, candidate)) throw new Error("禁止访问工作区外路径");
+  const forbidden = isForbiddenWorkspacePath(candidate);
+  if (forbidden) throw new Error(forbidden);
+  return { root, rel, candidate };
+}
+
+export async function listWorkspaceTree(cwd: string, dir = "", query = ""): Promise<{ root: string; dir: string; entries: WorkspaceTreeEntry[] }> {
+  const root = realpathSync(cwd);
+  const needle = query.trim();
+  if (needle) {
+    const files = await listWorkspaceFiles(root, needle, 120);
+    return {
+      root,
+      dir: "",
+      entries: files.map((filePath) => ({ name: basename(filePath), path: filePath, kind: "file" as const })),
+    };
+  }
+  const cleanDir = dir.trim().replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
+  let target = root;
+  if (cleanDir) {
+    const checked = resolveSafeRelativePath(root, cleanDir);
+    if (!existsSync(checked.candidate)) throw new Error("目录不存在");
+    target = realpathSync(checked.candidate);
+    if (!isWithinDirectory(root, target)) throw new Error("禁止访问工作区外目录");
+    if (!statSync(target).isDirectory()) throw new Error("目标路径不是目录");
+  }
+  const entries: WorkspaceTreeEntry[] = [];
+  for (const dirent of readdirSync(target, { withFileTypes: true })) {
+    if (TREE_SKIP_DIRS.has(dirent.name) || dirent.isSymbolicLink()) continue;
+    const full = resolve(target, dirent.name);
+    if (!isWithinDirectory(root, full)) continue;
+    const rel = relativeWithinDirectory(root, full);
+    if (rel === ".tomia" || rel.startsWith(".tomia/")) continue;
+    if (dirent.isDirectory()) {
+      entries.push({ name: dirent.name, path: rel, kind: "dir" });
+    } else if (dirent.isFile()) {
+      let size: number | undefined;
+      try { size = statSync(full).size; } catch { size = undefined; }
+      entries.push({ name: dirent.name, path: rel, kind: "file", ...(size !== undefined ? { size } : {}) });
+    }
+    if (entries.length >= 300) break;
+  }
+  entries.sort((a, b) => (a.kind === b.kind ? a.name.localeCompare(b.name) : a.kind === "dir" ? -1 : 1));
+  return { root, dir: cleanDir, entries };
+}
+
+export async function discardWorkspaceFile(cwd: string, relPath: string): Promise<{ path: string; discarded: boolean }> {
+  if (!await isGitRepository(cwd)) throw new Error("当前目录不是 Git 仓库");
+  const { root, rel, candidate } = resolveSafeRelativePath(cwd, relPath);
+  return withRepoGitLock(root, async () => {
+    const spec = literalPathspec(rel);
+    const status = await runGit(root, ["status", "--porcelain=v2", "-z", "--", spec]);
+    if (status.code !== 0) throw new Error(status.stderr || status.stdout || "无法读取 Git 文件状态");
+    if (!status.stdout.trim()) return { path: rel, discarded: false };
+    const hasHead = (await runGit(root, ["rev-parse", "--verify", "HEAD"])).code === 0;
+    if (hasHead) {
+      await runGit(root, ["reset", "HEAD", "--", spec]);
+    } else {
+      await runGit(root, ["rm", "--cached", "-f", "--", spec]);
+    }
+    const trackedInHead = hasHead && (await runGit(root, ["cat-file", "-e", `HEAD:${rel}`])).code === 0;
+    if (trackedInHead) {
+      await git(root, ["checkout", "HEAD", "--", spec]);
+    } else if (existsSync(candidate)) {
+      const realTarget = realpathSync(candidate);
+      if (!isWithinDirectory(root, realTarget)) throw new Error("禁止删除工作区外文件");
+      if (!statSync(realTarget).isFile()) throw new Error("不支持直接回滚目录");
+      unlinkSync(realTarget);
+    }
+    return { path: rel, discarded: true };
+  });
+}
+
+export async function commitWorkspaceChanges(
+  cwd: string,
+  message: string,
+  files?: string[],
+  options: { include_unstaged?: boolean } = {},
+): Promise<{ commit: string; short_hash: string; message: string; branch: string }> {
+  if (!await isGitRepository(cwd)) throw new Error("当前目录不是 Git 仓库");
+  const trimmed = message.trim();
+  if (!trimmed) throw new Error("提交说明不能为空");
+  const root = realpathSync(cwd);
+  return withRepoGitLock(root, async () => {
+    const safeFiles = files?.length ? files.map((file) => resolveSafeRelativePath(root, file).rel) : undefined;
+    const specs = safeFiles?.map(literalPathspec);
+    if (specs?.length) {
+      await git(root, ["add", "--", ...specs]);
+    } else if (options.include_unstaged === true) {
+      await git(root, ["add", "-A", "--", ".", ":!.tomia/runtime"]);
+    } else if (options.include_unstaged === undefined) {
+      const stagedCheck = await runGit(root, ["diff", "--cached", "--name-only", "-z"]);
+      if (!stagedCheck.stdout.trim()) {
+        await git(root, ["add", "-A", "--", ".", ":!.tomia/runtime"]);
+      }
+    }
+    const stagedArgs = specs?.length ? ["diff", "--cached", "--name-only", "-z", "--", ...specs] : ["diff", "--cached", "--name-only", "-z"];
+    const stagedList = await runGit(root, stagedArgs);
+    if (!stagedList.stdout.trim()) {
+      throw new Error(options.include_unstaged === false ? "暂存区没有可提交的改动" : "工作区没有可提交的改动");
+    }
+    const identityArgs = await resolveGitIdentityArgs(root);
+    const commitArgs = [...identityArgs, "commit", "-F", "-", ...(specs?.length ? ["--", ...specs] : [])];
+    await git(root, commitArgs, {}, { stdin: trimmed });
+    const commit = await currentCommit(root);
+    const branch = await currentBranch(root);
+    return { commit, short_hash: commit.slice(0, 7), message: trimmed, branch };
+  });
+}
+
+export async function listWorkspaceCommits(cwd: string, limit = 30, skip = 0): Promise<{ branch: string; commits: WorkspaceCommitEntry[]; has_more: boolean }> {
+  if (!await isGitRepository(cwd)) return { branch: "", commits: [], has_more: false };
+  const branch = await currentBranch(cwd);
+  const safeLimit = Math.max(1, Math.min(100, Math.floor(limit)));
+  const safeSkip = Math.max(0, Math.floor(skip));
+  const res = await runGit(
+    cwd,
+    ["log", `-n${safeLimit + 1}`, `--skip=${safeSkip}`, "--pretty=format:%H%x1f%h%x1f%an%x1f%aI%x1f%s"],
+  );
+  if (res.code !== 0 || !res.stdout.trim()) return { branch, commits: [], has_more: false };
+  const rows: WorkspaceCommitEntry[] = [];
+  for (const line of res.stdout.split("\n")) {
+    if (!line.trim()) continue;
+    const [hash, short_hash, author, date, ...subjectParts] = line.split("\x1f");
+    if (!hash || !short_hash) continue;
+    rows.push({ hash, short_hash, author: author ?? "", date: date ?? "", subject: subjectParts.join("\x1f").trim() });
+  }
+  const has_more = rows.length > safeLimit;
+  return { branch, commits: has_more ? rows.slice(0, safeLimit) : rows, has_more };
+}
+
+export async function getWorkspaceCommitDetail(cwd: string, hash: string, file?: string): Promise<WorkspaceCommitDetail> {
+  return getCommitDetail(cwd, hash, file);
 }

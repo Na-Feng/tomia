@@ -9,6 +9,7 @@ import type { ActiveKind } from "./storeNavigation.js";
 import { pathBaseName } from "./directoryPickerUtils.js";
 
 export type ThemeMode = "system" | "light" | "dark";
+export type InspectorTab = "overview" | "files" | "changes" | "commits" | "assistants";
 
 export interface UserPreferences {
   sendKey: "enter" | "mod-enter";
@@ -27,6 +28,8 @@ export interface WorkbenchState {
   project: string;
   appliedSeq: number;
   threads: ThreadRecord[];
+  archivedCount: number;
+  archivedRevision: number;
   recentWorkspaces: BoundWorkspace[];
   runs: RunRecord[];
   tasks: TaskRecord[];
@@ -48,7 +51,7 @@ export interface WorkbenchState {
   liveThinkingByThread: Record<string, { text: string; startedAt: number } | undefined>;
   liveToolOutputByKey: Record<string, string>;
   promptSuggestionByThread: Record<string, string | undefined>;
-  filePreview: { path: string; line?: number; content: string; truncated?: boolean; loading: boolean; error?: string; kind?: "text" | "image" | "svg"; imageUrl?: string } | null;
+  filePreview: FilePreviewState | null;
   streamStatsByThread: Record<string, StreamStats>;
   appVersion?: string;
   daemonBuildId?: string;
@@ -82,7 +85,7 @@ export interface WorkbenchState {
   lastWorkbenchRoute: WorkbenchRoute;
   lastThreadId: string | null;
   settingsDirty: boolean;
-  inspector: { open: boolean; maximized: boolean; content: InspectorDoc; tab?: "changes" | "assistants"; focusAssistantRunId?: string };
+  inspector: { open: boolean; maximized: boolean; content: InspectorDoc; tab?: InspectorTab; focusAssistantRunId?: string };
 }
 
 export interface PipelineStatusPayload {
@@ -223,6 +226,12 @@ export function loadInspectorOpen(): boolean {
   return localStorage.getItem("tomia.inspectorOpen") === "1";
 }
 
+export function loadInspectorTab(): InspectorTab {
+  if (typeof localStorage === "undefined") return "changes";
+  const v = localStorage.getItem("tomia.inspectorTab");
+  return v === "overview" || v === "files" || v === "changes" || v === "commits" || v === "assistants" ? v : "changes";
+}
+
 export function applyDomTheme(theme: ThemeMode): void {
   const bridge = (globalThis as { tomiaDesktop?: { setTheme?: (value: ThemeMode) => Promise<boolean> } }).tomiaDesktop;
   void bridge?.setTheme?.(theme)?.catch(() => undefined);
@@ -313,6 +322,7 @@ export function threadConfigureInput(thread: ThreadRecord): ThreadConfigureInput
 export interface BootstrapResult {
   project: string;
   threads: ThreadRecord[];
+  archived_count?: number;
   recent_workspaces: BoundWorkspace[];
   runs: RunRecord[];
   tasks: TaskRecord[];
@@ -375,4 +385,23 @@ export function resolveNewThreadDraftPatch(
       : (!draftWorkspace ? "none" : (prefMode === "worktree" && draftWorkspace.is_git === false ? "project" : prefMode));
   const draftInteractionMode: ThreadInteractionMode = draftMode === "none" && prefs.defaultInteractionMode === "fusion" ? "code" : prefs.defaultInteractionMode;
   return { draftWorkspace, draftMode, draftInteractionMode, draftPermissionMode: prefs.defaultPermissionMode };
+}
+
+export type FileLineEnding = "crlf" | "lf" | "none";
+
+export interface FilePreviewState {
+  path: string;
+  line?: number;
+  content: string;
+  truncated?: boolean;
+  etag?: string;
+  mtimeMs?: number;
+  size?: number;
+  lineEnding?: FileLineEnding;
+  editable?: boolean;
+  readonly?: boolean;
+  loading: boolean;
+  error?: string;
+  kind?: "text" | "image" | "svg";
+  imageUrl?: string;
 }

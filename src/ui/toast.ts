@@ -1,9 +1,15 @@
 export type ToastTone = "info" | "ok" | "warn" | "err";
 
+export interface ToastAction {
+  label: string;
+  onClick: () => void | Promise<void>;
+}
+
 export interface ToastItem {
   id: string;
   tone: ToastTone;
   message: string;
+  action?: ToastAction;
 }
 
 type Listener = () => void;
@@ -39,10 +45,10 @@ export function dismissToast(id: string): void {
   }
 }
 
-export function pushToast(message: string, tone: ToastTone = "info", durationMs = 2600): string {
+export function pushToast(message: string, tone: ToastTone = "info", durationMs = 2600, action?: ToastAction): string {
   const trimmed = message.trim();
   if (!trimmed) return "";
-  const duplicate = toasts.find((item) => item.tone === tone && item.message === trimmed);
+  const duplicate = !action ? toasts.find((item) => item.tone === tone && item.message === trimmed && !item.action) : undefined;
   if (duplicate) {
     const existingTimer = timers.get(duplicate.id);
     if (existingTimer !== undefined) clearTimeout(existingTimer);
@@ -50,7 +56,7 @@ export function pushToast(message: string, tone: ToastTone = "info", durationMs 
     return duplicate.id;
   }
   const id = `toast-${++seq}`;
-  const next = [...toasts, { id, tone, message: trimmed }];
+  const next = [...toasts, { id, tone, message: trimmed, ...(action ? { action } : {}) }];
   while (next.length > 4) {
     const dropped = next.shift();
     if (dropped) {

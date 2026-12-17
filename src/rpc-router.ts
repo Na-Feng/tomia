@@ -1,9 +1,11 @@
 import { execFile } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 import type { Database } from "./db.js";
-import type { Logger } from "./log.js";
+import type { LogLevel, Logger } from "./log.js";
+import { buildDaemonDiagnosticFiles, ClientErrorRateLimiter, readRecentLogEntries } from "./diagnostics.js";
 import type { RuntimePaths } from "./paths.js";
 import type { Orchestrator } from "./orchestrator.js";
 import type { ThreadManager } from "./threads.js";
@@ -24,7 +26,9 @@ import { resolveAgyBinary } from "./adapters/acp-shared.js";
 import { loadTasks, validateTasks } from "./config.js";
 import { discoverEnvironment } from "./discovery.js";
 import { discoverWorkspaceSkills } from "./skills.js";
-import { browseLocalDirectories, getWorkspaceDiff, inspectWorkspaceDirectory, listWorkspaceChanges, listWorkspaceFiles, mergeThreadWorktree, readWorkspaceFile } from "./workspace.js";
+import { browseLocalDirectories, inspectWorkspaceDirectory, listWorkspaceFiles, listWorkspaceTree, readWorkspaceFile, writeWorkspaceFile, type FileLineEnding } from "./workspace.js";
+import { handleGitRpc } from "./rpc-git.js";
+import type { GitWorkspaceWatcher } from "./git-watch.js";
 import { formatAttachmentsForPrompt } from "./attachments.js";
 import { listGitContextSources, materializeGitContext, fetchUrlContext } from "./context-sources.js";
 import { TOMIA_VERSION } from "./version.js";
@@ -38,8 +42,12 @@ const execFileAsync = promisify(execFile);
 
 const IDEMPOTENT_METHODS = new Set([
   "run.create", "thread.send", "approval.decide", "task.retry", "task.skip",
-  "queue.update", "queue.cancel", "queue.merge", "queue.move", "workspace.merge",
+  "queue.update", "queue.cancel", "queue.merge", "queue.move", "workspace.merge", "workspace.merge_abort", "workspace.stage", "workspace.unstage", "workspace.discard", "workspace.commit", "workspace.write_file",
+  "workspace.branch_create", "workspace.branch_checkout", "workspace.branch_delete", "workspace.fetch", "workspace.pull", "workspace.push",
+  "workspace.stash_push", "workspace.stash_apply", "workspace.stash_pop", "workspace.stash_drop", "workspace.worktree_prune", "thread.rewind_turn_changes",
   "workspace.recent.remove", "providers.save", "settings.engines.save", "collab.start",
+  "thread.archive", "thread.archive_batch", "thread.restore", "thread.restore_batch",
+  "thread.delete", "thread.delete_batch", "thread.purge_archived", "diagnostics.log_level.set",
 ]);
 
 export interface RpcRouterContext {
@@ -62,6 +70,7 @@ export interface RpcRouterContext {
   updater: UpdateChecker;
   commandLog: CommandLog;
   web: WebConsole;
+  gitWatch?: GitWorkspaceWatcher;
   gateway: McpGateway;
   buildId: string;
   defaultEngine: EngineName;
@@ -71,6 +80,7 @@ export interface RpcRouterContext {
 }
 
 export class RpcRouter {
+  private readonly clientErrorLimiter = new ClientErrorRateLimiter();
   constructor(private readonly ctx: RpcRouterContext) {}
 
   async handle(method: string, params: Record<string, unknown>): Promise<unknown> {
@@ -208,9 +218,12 @@ export class RpcRouter {
     if (method === "note.add") { ctx.orchestrator.addNote(required(params.task_id), required(params.body)); return { ok: true }; }
     if (method === "bootstrap") {
       const discovery = ctx.getDiscoveryCache();
+      const allThreads = ctx.threads.list(true);
+      const activeThreads = allThreads.filter((item) => item.status !== "ARCHIVED");
       return {
         project: defaultProject,
-        threads: ctx.threads.list(),
+        threads: activeThreads,
+        archived_count: allThreads.length - activeThreads.length,
         recent_workspaces: await ctx.threads.recentWorkspaces(),
         runs: ctx.orchestrator.runs(),
         tasks: ctx.orchestrator.tasks(),
@@ -363,7 +376,10 @@ export class RpcRouter {
       });
     }
     if (method === "thread.restore") return ctx.lifecycle.restore(required(params.thread_id));
+    if (method === "thread.restore_batch") return ctx.lifecycle.restoreThreadsBatch(params.thread_ids as string[]);
     if (method === "thread.delete") return ctx.lifecycle.deleteThread(required(params.thread_id));
+    if (method === "thread.delete_batch") return ctx.lifecycle.deleteThreadsBatch(params.thread_ids as string[]);
+    if (method === "thread.purge_archived") return ctx.lifecycle.purgeArchivedThreads();
     if (method === "thread.export") {
       return ctx.lifecycle.exportThread(required(params.thread_id), {
         ...(params.format === "json" ? { format: "json" as const } : {}),
@@ -421,6 +437,7 @@ export class RpcRouter {
       if (ctx.collab.isRunning(threadId)) await ctx.collab.stop(threadId);
       return ctx.threads.archive(threadId);
     }
+    if (method === "thread.archive_batch") return ctx.lifecycle.archiveThreadsBatch(params.thread_ids as string[]);
     if (method === "thread.send") {
       const threadId = required(params.thread_id);
       const delivery = maybeString(params.delivery);
@@ -509,38 +526,84 @@ export class RpcRouter {
       const cwd = thread ? thread.cwd : ctx.paths.project;
       return readWorkspaceFile(cwd, required(params.path));
     }
-    if (method === "workspace.changes") {
+    if (method === "workspace.write_file") {
       const threadId = maybeString(params.thread_id);
-      if (threadId) {
-        const { thread } = ctx.threads.get(threadId);
-        return listWorkspaceChanges(thread.cwd, thread.base_commit, thread.workspace_mode);
-      }
-      if (!hasDefaultProject) return { branch: "", files: [] };
-      return listWorkspaceChanges(ctx.paths.project, "", "project");
-    }
-    if (method === "workspace.diff") {
-      const threadId = maybeString(params.thread_id);
-      const file = maybeString(params.file);
-      if (threadId) {
-        const { thread } = ctx.threads.get(threadId);
-        return { diff: await getWorkspaceDiff(thread.cwd, thread.base_commit, thread.workspace_mode, file) };
-      }
-      if (!hasDefaultProject) return { diff: "" };
-      return { diff: await getWorkspaceDiff(ctx.paths.project, "", "project", file) };
-    }
-    if (method === "workspace.merge") {
-      const threadId = required(params.thread_id);
-      const { thread } = ctx.threads.get(threadId);
-      const result = await mergeThreadWorktree(ctx.paths.project, thread);
-      ctx.db.appendThreadItemWithEvent(threadId, "notice", {
-        kind: result.status === "merged" ? "merged" : "conflict",
-        message: result.status === "merged" ? `已合入主分支，提交 ${result.commit?.slice(0, 8) ?? ""}` : `合并冲突：\n${result.message ?? ""}`,
-      }, { worker_id: thread.worker_id });
-      ctx.web.emitWorkspaceChanged(threadId);
+      const thread = threadId ? ctx.threads.get(threadId).thread : undefined;
+      if (thread?.workspace_mode === "none") throw new Error("自由对话模式未绑定工作目录");
+      if (!thread && !hasDefaultProject) throw new Error("请先选择工作目录");
+      const cwd = thread ? thread.cwd : ctx.paths.project;
+      const lineEnding = params.line_ending === "crlf" || params.line_ending === "lf" || params.line_ending === "none"
+        ? params.line_ending as FileLineEnding
+        : undefined;
+      const result = writeWorkspaceFile(cwd, required(params.path), typeof params.content === "string" ? params.content : "", {
+        ...(typeof params.expected_etag === "string" && params.expected_etag ? { expected_etag: params.expected_etag } : {}),
+        ...(params.force === true ? { force: true } : {}),
+        ...(lineEnding ? { line_ending: lineEnding } : {}),
+      });
+      ctx.log.info("workspace.write_file", { thread_id: threadId ?? null, path: result.path, size: result.size, force: params.force === true });
+      if (threadId) ctx.web.emitWorkspaceChanged(threadId);
       return result;
     }
+    if (method === "workspace.tree") {
+      const threadId = maybeString(params.thread_id);
+      if (threadId) {
+        const { thread } = ctx.threads.get(threadId);
+        if (thread.workspace_mode === "none") return { root: "", dir: "", entries: [] };
+        return listWorkspaceTree(thread.cwd, maybeString(params.dir), maybeString(params.query));
+      }
+      if (!hasDefaultProject) return { root: "", dir: "", entries: [] };
+      return listWorkspaceTree(ctx.paths.project, maybeString(params.dir), maybeString(params.query));
+    }
+    const gitHandled = await handleGitRpc(ctx, method, params);
+    if (gitHandled.handled) return gitHandled.result;
     if (method === "update.check") return ctx.updater.check(Boolean(params.force));
     if (method === "doctor") return this.doctor();
+    if (method === "diagnostics.logs.list") {
+      const level = (params.level as LogLevel | "all" | undefined) ?? "all";
+      const result = readRecentLogEntries(ctx.paths.logs, {
+        runtimeDir: ctx.paths.runtime,
+        level,
+        query: maybeString(params.query),
+        limit: typeof params.limit === "number" ? params.limit : undefined,
+      });
+      return { ...result, current_level: ctx.log.getLevel() };
+    }
+    if (method === "diagnostics.log_level.set") {
+      const level = params.level as LogLevel;
+      const previous = ctx.log.getLevel();
+      ctx.log.setLevel(level);
+      ctx.log.info("diagnostics.log_level_changed", { previous, level });
+      return { level };
+    }
+    if (method === "diagnostics.client_error") {
+      const source = String(params.source);
+      const message = String(params.message).slice(0, 2000);
+      const errorId = maybeString(params.error_id) ?? `ERR-${randomUUID().slice(0, 8).toUpperCase()}`;
+      const recorded = this.clientErrorLimiter.allow(`${source}:${message}`);
+      if (recorded) {
+        ctx.log.error("ui.client_error", {
+          error_id: errorId,
+          source,
+          message,
+          ...(maybeString(params.label) ? { label: maybeString(params.label) } : {}),
+          ...(maybeString(params.route) ? { route: maybeString(params.route) } : {}),
+          ...(maybeString(params.stack) ? { stack: maybeString(params.stack) } : {}),
+        });
+      }
+      return { ok: true, recorded, error_id: errorId };
+    }
+    if (method === "diagnostics.bundle") {
+      const includeDoctor = params.include_doctor !== false;
+      const doctor = includeDoctor ? await this.doctor().catch((error) => ({ error: error instanceof Error ? error.message : String(error) })) : undefined;
+      return buildDaemonDiagnosticFiles({
+        logsDir: ctx.paths.logs,
+        runtimeDir: ctx.paths.runtime,
+        version: TOMIA_VERSION,
+        buildId: ctx.buildId,
+        logLevel: ctx.log.getLevel(),
+        doctor,
+      });
+    }
     throw new Error(`Unknown RPC method: ${method}`);
   }
 

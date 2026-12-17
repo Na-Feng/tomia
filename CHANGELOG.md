@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.5] - 2026-12-17
+
+### Added
+- Git workflow in the workbench: workspace/branch/image diff, per-file and per-hunk stage, unstage and discard, commit, rule-based commit message drafts, branch list/create/checkout/delete, fetch/pull/push, merge abort, stash list/push/apply/pop/drop, worktree listing and pruning, commit history with per-commit diff, and a workspace file tree.
+- Turn-level git snapshots (`thread.turn_snapshots`, `thread.rewind_turn_changes`) that store each turn's patch as an artifact and undo/redo it with `git apply` after a conflict-safe check.
+- File inspector and editor: diff viewer, text and image preview, multi-language CodeMirror editing, and atomic `workspace.write_file` with etag conflict detection surfaced over both RPC and Web HTTP.
+- Thread batch operations (`thread.archive_batch`, `restore_batch`, `delete_batch`, `purge_archived`) with an archived threads section in the sidebar.
+- Diagnostics pipeline: leveled structured logs with daily rotation and retention limits, `diagnostics.logs.list`, `diagnostics.log_level.set`, `diagnostics.client_error` and `diagnostics.bundle` redacted zip export; the desktop client adds a diagnostics controller, startup step timings, a desktop log file, and app menu entries to export a bundle, open the log directory and open a prefilled GitHub issue.
+
+### Changed
+- Replaced the macOS tray template icon with a redrawn monochrome cat mark matching the app icon's shape (pointed ears, round eyes), sized so edges stay crisp at both 18pt and 36pt.
+
 ## [0.0.4] - 2026-12-16
 
 ### Added

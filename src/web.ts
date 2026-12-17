@@ -10,6 +10,7 @@ import { isWithinDirectory } from "./platform.js";
 import type { Database } from "./db.js";
 import type { CommittedEventBus } from "./event-bus.js";
 import { toRpcError } from "./rpc-schema.js";
+import { createZipArchive } from "./diagnostics.js";
 import type { Logger } from "./log.js";
 import type { Orchestrator } from "./orchestrator.js";
 import type { EventRecord } from "./types.js";
@@ -22,6 +23,8 @@ export interface WebConsoleOptions {
   log: Logger;
   handleRpc: (method: string, params: Record<string, unknown>) => Promise<unknown>;
   resolveThreadCwd?: (threadId?: string) => string;
+  getDiagnosticBundle?: () => Promise<{ filename: string; files: Array<{ name: string; content: string; truncated: boolean }> }>;
+  readLogTail?: (fileName: string) => { name: string; content: string; truncated: boolean };
 }
 
 const MIME_TYPES: Record<string, string> = {
@@ -235,6 +238,14 @@ export class WebConsole {
       this.handleArtifactRaw(url, res);
       return;
     }
+    if (url.pathname === "/api/diagnostics/bundle" && req.method === "GET") {
+      await this.handleDiagnosticBundle(res);
+      return;
+    }
+    if (url.pathname === "/api/diagnostics/log" && req.method === "GET") {
+      this.handleDiagnosticLogDownload(url, res);
+      return;
+    }
     if (url.pathname === "/api/events" && req.method === "GET") {
       this.handleSse(req, url, res);
       return;
@@ -305,6 +316,51 @@ export class WebConsole {
       const message = error instanceof Error ? error.message : String(error);
       const missing = message.includes("不存在") || message.includes("不可用");
       res.writeHead(missing ? 404 : 400, { "content-type": "application/json" }).end(JSON.stringify({ error: message }));
+    }
+  }
+
+  private async handleDiagnosticBundle(res: ServerResponse): Promise<void> {
+    if (!this.options.getDiagnosticBundle) {
+      res.writeHead(404, { "content-type": "application/json" }).end(JSON.stringify({ error: "Diagnostics bundle unavailable" }));
+      return;
+    }
+    try {
+      const bundle = await this.options.getDiagnosticBundle();
+      const zip = createZipArchive(bundle.files.map((item) => ({ name: item.name, content: item.content })));
+      const safeName = bundle.filename.replace(/[^A-Za-z0-9._-]/g, "_");
+      res.writeHead(200, {
+        "content-type": "application/zip",
+        "content-disposition": `attachment; filename="${safeName}"`,
+        "content-length": String(zip.length),
+        "cache-control": "no-store",
+        "x-content-type-options": "nosniff",
+      }).end(zip);
+    } catch (error) {
+      res.writeHead(500, { "content-type": "application/json" }).end(JSON.stringify({ error: error instanceof Error ? error.message : String(error) }));
+    }
+  }
+
+  private handleDiagnosticLogDownload(url: URL, res: ServerResponse): void {
+    if (!this.options.readLogTail) {
+      res.writeHead(404, { "content-type": "application/json" }).end(JSON.stringify({ error: "Diagnostics logs unavailable" }));
+      return;
+    }
+    const file = url.searchParams.get("file") ?? "tomia.jsonl";
+    try {
+      const tail = this.options.readLogTail(file);
+      const body = Buffer.from(tail.content, "utf8");
+      const downloadName = (tail.truncated ? tail.name.replace(/(\.[^.]+)$/, ".tail$1") : tail.name).replace(/[^A-Za-z0-9._-]/g, "_");
+      res.writeHead(200, {
+        "content-type": "text/plain; charset=utf-8",
+        "content-disposition": `attachment; filename="${downloadName}"`,
+        "content-length": String(body.length),
+        "cache-control": "no-store",
+        "x-content-type-options": "nosniff",
+        "x-tomia-truncated": tail.truncated ? "1" : "0",
+      }).end(body);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      res.writeHead(message.includes("not found") ? 404 : 400, { "content-type": "application/json" }).end(JSON.stringify({ error: message }));
     }
   }
 
@@ -516,7 +572,7 @@ async function readJsonBody(req: IncomingMessage): Promise<Record<string, unknow
   let raw = "";
   for await (const chunk of req) {
     raw += chunk.toString();
-    if (raw.length > 2_000_000) throw new Error("Request body too large");
+    if (raw.length > 4_000_000) throw new Error("Request body too large");
   }
   return raw ? JSON.parse(raw) as Record<string, unknown> : {};
 }

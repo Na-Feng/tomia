@@ -109,3 +109,35 @@ export interface TrayPopoverState {
   connections: SafeConnectionSummary[];
   repoUrl: string;
 }
+
+export interface DesktopDiagnosticsMeta {
+  appVersion: string;
+  isPackaged: boolean;
+  platform: string;
+  arch: string;
+  osRelease: string;
+  electronVersion: string;
+  nodeVersion: string;
+  connectionKind: ConnectionKind;
+  desktopLogsDir: string;
+}
+
+export interface DesktopRendererErrorPayload {
+  source: "error_boundary" | "window_error" | "unhandled_rejection";
+  message: string;
+  stack?: string;
+  label?: string;
+  route?: string;
+  errorId?: string;
+}
+
+export interface DesktopExportDiagnosticsInput {
+  daemonFiles?: Array<{ name: string; content: string }>;
+  clientErrors?: Array<{ ts: string; errorId: string; source: string; message: string; label?: string; route?: string; stack?: string }>;
+}
+
+export interface DesktopExportDiagnosticsResult {
+  saved: boolean;
+  path?: string;
+  fileCount?: number;
+}

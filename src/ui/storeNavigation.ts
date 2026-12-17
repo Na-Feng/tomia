@@ -1,5 +1,6 @@
 import type { RunRecord, TaskRecord, ThreadRecord } from "../types.js";
 import type { AppRoute, InspectorDoc, WorkbenchRoute } from "./router.js";
+import type { InspectorTab } from "./storeTypes.js";
 
 export type ActiveKind = "thread" | "pipeline_new" | "run" | "task";
 
@@ -113,10 +114,10 @@ interface RoutePatch {
   lastWorkbenchRoute?: WorkbenchRoute;
   lastThreadId?: string;
   selectedFile?: null;
-  inspector?: { open: boolean; maximized: boolean; content: InspectorDoc; tab?: "changes" | "assistants"; focusAssistantRunId?: string };
+  inspector?: { open: boolean; maximized: boolean; content: InspectorDoc; tab?: InspectorTab; focusAssistantRunId?: string };
 }
 
-export function routeViewPatch(route: AppRoute, inspector: { open: boolean; maximized: boolean; content: InspectorDoc; tab?: "changes" | "assistants"; focusAssistantRunId?: string }): {
+export function routeViewPatch(route: AppRoute, inspector: { open: boolean; maximized: boolean; content: InspectorDoc; tab?: InspectorTab; focusAssistantRunId?: string }): {
   patch: RoutePatch;
   threadToLoad: string | null;
   runToLoad: string | null;

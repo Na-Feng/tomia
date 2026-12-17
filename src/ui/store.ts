@@ -15,7 +15,7 @@ import { PipelineStoreController } from "./pipelineStore";
 import { useStoreSelector } from "./storeHooks";
 import type { ModelSelection } from "./components/ModelSelector";
 export { shallowEqual, subscribeNowTick, useMediaQuery, useNowTick } from "./storeHooks";
-import { applyDomTheme, formatRpcError, loadInspectorOpen, loadPreferences, loadSavedDraftModel, loadSavedTheme, resolveBootstrapWorkspaceCandidates, resolveDraftStateWhenNoWorkspace, resolveInitialDraftModel, resolveNewThreadDraftPatch, threadConfigureInput, upsertById } from "./storeTypes";
+import { applyDomTheme, formatRpcError, loadInspectorOpen, loadInspectorTab, loadPreferences, type InspectorTab, loadSavedDraftModel, loadSavedTheme, resolveBootstrapWorkspaceCandidates, resolveDraftStateWhenNoWorkspace, resolveInitialDraftModel, resolveNewThreadDraftPatch, threadConfigureInput, upsertById } from "./storeTypes";
 import type {
   BootstrapResult, DirectoryBrowseResult, DraftModelSpec, StreamStats, ThemeMode, ThreadConfigureInput, ThreadCreateInput, UserPreferences, WorkerQueueMessage, WorkspaceInspectResult, WorkbenchState,
 } from "./storeTypes";
@@ -39,7 +39,7 @@ const initialActiveKind = initialRoute.view === "workbench" && initialRoute.kind
 class WorkbenchStore {
   private state: WorkbenchState = {
     theme: loadSavedTheme(), auth: "loading", connection: "connecting", project: "", appliedSeq: 0,
-    threads: [], recentWorkspaces: [], runs: [], tasks: [], workers: [], approvals: [],
+    threads: [], archivedCount: 0, archivedRevision: 0, recentWorkspaces: [], runs: [], tasks: [], workers: [], approvals: [],
     activeKind: initialActiveKind,
     activeThreadId: initialThreadId,
     activeRunId: initialRunId,
@@ -53,7 +53,7 @@ class WorkbenchStore {
     branch: "", changes: [], selectedFile: null, diffText: "", discovery: null, discoveryLoading: false,
     collabConfig: null, collabRunsByThread: {}, draftCollabOverrides: {}, fusionConfig: null, draftFusionOverrides: {}, assistants: [], prefs: loadPreferences(), presets: [],
     route: initialRoute, lastWorkbenchRoute: initialWorkbenchRoute, lastThreadId: initialThreadId, settingsDirty: false,
-    inspector: { open: loadInspectorOpen(), maximized: false, content: { kind: "diff" }, tab: "changes" },
+    inspector: { open: loadInspectorOpen(), maximized: false, content: { kind: "diff" }, tab: loadInspectorTab() },
   };
   private readonly listeners = new Set<() => void>();
   private draftWorkspaceSeq = 0;
@@ -152,6 +152,7 @@ class WorkbenchStore {
       this.set({
         auth: "ready", error: buildMismatch ? "前端已更新但守护进程未重启，请运行 tomia daemon stop && tomia daemon start" : undefined,
         appVersion: data.app_version, daemonBuildId: data.daemon_build_id, buildMismatch, project: data.project, threads: reconcileThreadsList(this.state.threads, data.threads),
+        archivedCount: data.archived_count ?? this.state.archivedCount, archivedRevision: this.state.archivedRevision + 1,
         recentWorkspaces: data.recent_workspaces ?? [], runs: data.runs, tasks: data.tasks, workers: data.workers ?? [], approvals: data.approvals,
         pipelineInitialized: data.pipeline_initialized ?? false, appliedSeq: data.latest_seq,
         collabConfig: data.collab_config ?? this.state.collabConfig, fusionConfig: data.fusion_config ?? this.state.fusionConfig, assistants: data.assistants ?? this.state.assistants,
@@ -311,14 +312,16 @@ class WorkbenchStore {
   }
 
   openInspectorDoc(content: InspectorDoc): void {
-    this.set({ inspector: { ...this.state.inspector, open: true, content } });
+    const tab: InspectorTab = content.kind === "file" || content.kind === "preview" ? "files" : content.kind === "collab_doc" ? "overview" : "changes";
+    this.set({ inspector: { ...this.state.inspector, open: true, content, tab } });
   }
 
   showInspectorDiff(): void {
     this.set({ inspector: { ...this.state.inspector, open: true, content: { kind: "diff" }, tab: "changes" } });
   }
 
-  setInspectorTab(tab: "changes" | "assistants", focusAssistantRunId?: string): void {
+  setInspectorTab(tab: InspectorTab, focusAssistantRunId?: string): void {
+    try { localStorage.setItem("tomia.inspectorTab", tab); } catch { /* ignore */ }
     const inspector = { ...this.state.inspector, open: true, tab };
     if (focusAssistantRunId) inspector.focusAssistantRunId = focusAssistantRunId;
     else delete inspector.focusAssistantRunId;
@@ -643,12 +646,16 @@ class WorkbenchStore {
     }
   }
 
+  setArchivedCount(count: number): void { const safe = Math.max(0, count); if (safe !== this.state.archivedCount) this.set({ archivedCount: safe }); }
+  bumpArchivedRevision(): void { this.set({ archivedRevision: this.state.archivedRevision + 1 }); }
+
   async archiveThread(threadId: string): Promise<void> {
     await rpc("thread.archive", { thread_id: threadId });
+    const existed = this.state.threads.some((item) => item.id === threadId);
     const remaining = this.state.threads.filter((item) => item.id !== threadId);
     const next = this.state.activeThreadId === threadId ? (remaining[0]?.id ?? null) : this.state.activeThreadId;
     this.threadsVersion += 1;
-    this.set({ threads: remaining, activeThreadId: next });
+    this.set({ threads: remaining, activeThreadId: next, archivedCount: this.state.archivedCount + (existed ? 1 : 0), archivedRevision: this.state.archivedRevision + 1 });
     if (next) await this.selectThread(next);
     else this.startNewThreadDraft();
   }
@@ -730,7 +737,7 @@ class WorkbenchStore {
       await this.openFilePreview(file);
       return;
     }
-    this.set({ inspector: { ...this.state.inspector, open: true, content: { kind: "diff" } } });
+    this.set({ inspector: { ...this.state.inspector, open: true, content: { kind: "diff" }, tab: "changes" } });
     await this.selectFile(file);
   }
 
@@ -740,7 +747,7 @@ class WorkbenchStore {
     const imageKind = isPreviewableImagePath(path) ? ext === "svg" ? "svg" as const : "image" as const : null;
     const imageUrl = imageKind ? workspaceImageUrl(path, threadId) : undefined;
     this.set({
-      inspector: { ...this.state.inspector, open: true, content: { kind: "file", path, ...(line ? { line } : {}) } },
+      inspector: { ...this.state.inspector, open: true, content: { kind: "file", path, ...(line ? { line } : {}) }, tab: "files" },
       filePreview: { path, ...(line ? { line } : {}), content: "", loading: true, ...(imageKind ? { kind: imageKind, imageUrl } : { kind: "text" as const }) },
     });
     if (imageKind === "image") {
@@ -748,16 +755,22 @@ class WorkbenchStore {
       return;
     }
     try {
-      const result = await rpc<{ path: string; content: string; truncated: boolean }>("workspace.read_file", { ...(threadId ? { thread_id: threadId } : {}), path });
-      this.set({ filePreview: { path: result.path, ...(line ? { line } : {}), content: result.content, truncated: result.truncated, loading: false, ...(imageKind ? { kind: imageKind, ...(imageUrl ? { imageUrl } : {}) } : { kind: "text" as const }) } });
+      const result = await rpc<{ path: string; content: string; truncated: boolean; etag?: string; mtime_ms?: number; size?: number; line_ending?: "crlf" | "lf" | "none"; editable?: boolean; readonly?: boolean }>("workspace.read_file", { ...(threadId ? { thread_id: threadId } : {}), path });
+      this.set({ filePreview: { path: result.path, ...(line ? { line } : {}), content: result.content, truncated: result.truncated, ...(result.etag ? { etag: result.etag } : {}), ...(result.mtime_ms !== undefined ? { mtimeMs: result.mtime_ms } : {}), ...(result.size !== undefined ? { size: result.size } : {}), ...(result.line_ending ? { lineEnding: result.line_ending } : {}), editable: result.editable ?? !result.truncated, readonly: result.readonly ?? false, loading: false, ...(imageKind ? { kind: imageKind, ...(imageUrl ? { imageUrl } : {}) } : { kind: "text" as const }) } });
     } catch (error) {
-      this.set({ filePreview: { path, ...(line ? { line } : {}), content: "", loading: false, error: error instanceof Error ? error.message : String(error), ...(imageKind ? { kind: imageKind, ...(imageUrl ? { imageUrl } : {}) } : { kind: "text" as const }) } });
+      this.set({ filePreview: { path, ...(line ? { line } : {}), content: "", loading: false, editable: false, error: error instanceof Error ? error.message : String(error), ...(imageKind ? { kind: imageKind, ...(imageUrl ? { imageUrl } : {}) } : { kind: "text" as const }) } });
     }
+  }
+
+  updateFilePreviewSaved(path: string, patch: { content: string; etag: string; mtimeMs: number; size: number; lineEnding: "crlf" | "lf" | "none" }): void {
+    const cur = this.state.filePreview;
+    if (!cur || cur.path !== path) return;
+    this.set({ filePreview: { ...cur, ...patch, truncated: false, error: undefined } });
   }
 
   async openArtifactPreview(uri: string, title: string): Promise<void> {
     const path = `artifact:${title}`;
-    this.set({ inspector: { ...this.state.inspector, open: true, content: { kind: "file", path } }, filePreview: { path, content: "", loading: true, kind: "text" as const } });
+    this.set({ inspector: { ...this.state.inspector, open: true, content: { kind: "file", path }, tab: "files" }, filePreview: { path, content: "", loading: true, kind: "text" as const } });
     try {
       const result = await rpc<{ text: string; total_lines: number }>("artifact.get", { uri, offset: 0, limit: 2000 });
       this.set({ filePreview: { path, content: result.text, truncated: result.total_lines > 2000, loading: false, kind: "text" as const } });
@@ -767,7 +780,7 @@ class WorkbenchStore {
   }
 
   openSandboxPreview(payload: { title: string; lang: "html" | "svg"; code: string }): void {
-    this.set({ inspector: { ...this.state.inspector, open: true, content: { kind: "preview", ...payload } } });
+    this.set({ inspector: { ...this.state.inspector, open: true, content: { kind: "preview", ...payload }, tab: "files" } });
   }
 
   async selectFile(file: string): Promise<void> {
@@ -930,36 +943,22 @@ class WorkbenchStore {
     this.set({ streamStatsByThread: stats });
   }
 
-  private onDurableEvent(event: EventRecord): void {
-    applyDurableEvent(this.eventsHost(), event);
-  }
+  private onDurableEvent(event: EventRecord): void { applyDurableEvent(this.eventsHost(), event); }
+  private mergeItem(threadId: string, item: ThreadItemRecord): void { mergeThreadItem(this.eventsHost(), threadId, item); }
 
   private scheduleThreadsRefresh(): void {
     if (this.threadsRefreshTimer !== undefined) return;
-    this.threadsRefreshTimer = globalThis.setTimeout(() => {
-      this.threadsRefreshTimer = undefined;
-      void this.refreshThreadsList();
-    }, 50);
+    this.threadsRefreshTimer = globalThis.setTimeout(() => { this.threadsRefreshTimer = undefined; void this.refreshThreadsList(); }, 50);
   }
 
   private scheduleThreadReload(threadId: string): void {
     if (this.threadReloadTimers.has(threadId)) return;
-    this.threadReloadTimers.set(threadId, globalThis.setTimeout(() => {
-      this.threadReloadTimers.delete(threadId);
-      void this.loadThread(threadId);
-    }, 50));
+    this.threadReloadTimers.set(threadId, globalThis.setTimeout(() => { this.threadReloadTimers.delete(threadId); void this.loadThread(threadId); }, 50));
   }
 
   private async refreshThreadsList(): Promise<void> {
-    if (this.threadsRefreshTimer !== undefined) {
-      globalThis.clearTimeout(this.threadsRefreshTimer);
-      this.threadsRefreshTimer = undefined;
-    }
+    if (this.threadsRefreshTimer !== undefined) { globalThis.clearTimeout(this.threadsRefreshTimer); this.threadsRefreshTimer = undefined; }
     return refreshThreadsListOp(this.eventsHost());
-  }
-
-  private mergeItem(threadId: string, item: ThreadItemRecord): void {
-    mergeThreadItem(this.eventsHost(), threadId, item);
   }
 
   private eventsHost(): StoreEventsHost {

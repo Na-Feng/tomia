@@ -38,6 +38,7 @@ export interface RuntimeLifecycleHooks {
   threads: ThreadManager;
   recovery: RecoveryCoordinator;
   unsubscribeRpcEvents: () => void;
+  closeGitWatch?: () => void;
   warmup?: () => Promise<void>;
 }
 
@@ -95,6 +96,7 @@ export class RuntimeLifecycle {
     const h = this.hooks;
     if (this.timer) clearInterval(this.timer);
     if (this.loopPromise) await this.loopPromise;
+    h.closeGitWatch?.();
     h.unsubscribeRpcEvents();
     h.events.close();
     await h.gateway.close();

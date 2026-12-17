@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import {
   IconShieldLock, IconArrowLeft, IconCheck, IconCollab, IconCopy, IconFusion, IconPlug, IconRefresh, IconWorkflow, IconSearch, IconSettings, IconShortcut, IconSpinner,
-  IconMoon, IconSun, IconDesktop, IconTools, IconMention, iconForBrand, type Icon,
+  IconMoon, IconSun, IconDesktop, IconTools, IconMention, IconTrace, iconForBrand, type Icon,
 } from "../icons";
 import { engineBrandSlug } from "../../brands";
 import type { EngineSettingsRecord } from "../../types";
@@ -17,6 +17,7 @@ import { MascotEmpty } from "./TomiaMascot";
 
 const PipelineSettingsTab = lazy(() => import("./PipelineSettingsTab").then((m) => ({ default: m.PipelineSettingsTab })));
 const PolicySettingsTab = lazy(() => import("./PolicySettingsTab").then((m) => ({ default: m.PolicySettingsTab })));
+const DiagnosticsSettingsTab = lazy(() => import("./DiagnosticsSettingsTab").then((m) => ({ default: m.DiagnosticsSettingsTab })));
 import {
   LeaveConfirmDialog, SegmentedControl, SettingsPageHeader, SettingsRow, SettingsSection,
   UnsavedChangesBar, type SettingsGuardHandle,
@@ -29,6 +30,7 @@ const NAV_GROUPS: Array<{ label: string; items: Array<{ id: SettingsTab; label: 
     label: "工作台偏好",
     items: [
       { id: "general", label: "通用", icon: IconSettings, keywords: "通用 主题 亮色 暗色 系统 发送 快捷键 默认 模式 权限 工作区 worktree 连接 守护进程 版本 更新 升级 关于 github" },
+      { id: "diagnostics", label: "日志与诊断", icon: IconTrace, keywords: "日志 错误 诊断 反馈 导出 崩溃 体检 log error debug bug issue doctor bundle" },
       { id: "shortcuts", label: "快捷键", icon: IconShortcut, keywords: "快捷键 keyboard esc tab shift 全宽 侧栏 变更 导航 保存" },
     ],
   },
@@ -53,7 +55,7 @@ const THEMES = [
 ];
 
 function wideSettingsTab(tab: SettingsTab): string {
-  return tab === "collab" || tab === "fusion" || tab === "pipeline" ? "max-w-3xl" : tab === "assistants" ? "max-w-5xl" : "max-w-2xl";
+  return tab === "collab" || tab === "fusion" || tab === "pipeline" || tab === "diagnostics" ? "max-w-3xl" : tab === "assistants" ? "max-w-5xl" : "max-w-2xl";
 }
 
 export function SettingsWorkspace() {
@@ -205,6 +207,7 @@ export function SettingsWorkspace() {
         <main className="min-w-0 flex-1 overflow-y-auto bg-[var(--bg)] px-8 py-10">
           <div className={`mx-auto w-full ${wideSettingsTab(tab)}`}>
             {tab === "general" && <GeneralTab />}
+            {tab === "diagnostics" && <Suspense fallback={<div className="text-ui text-[var(--muted)]">正在加载日志与诊断...</div>}><DiagnosticsSettingsTab /></Suspense>}
             {tab === "fusion" && <FusionSettingsTab registerGuard={registerGuard} />}
             {tab === "collab" && <CollabSettingsTab registerGuard={registerGuard} />}
             {tab === "assistants" && <AssistantsSettingsTab registerGuard={registerGuard} />}
@@ -280,6 +283,15 @@ function GeneralTab() {
           </SettingsRow>
           <SettingsRow label="回环监听地址">
             <span className="font-mono text-xs text-[var(--text-secondary)]">{location.origin}</span>
+          </SettingsRow>
+          <SettingsRow label="日志与问题反馈" description="查看运行日志、运行环境体检或一键导出脱敏诊断包">
+            <button
+              type="button"
+              onClick={() => store.setSettingsTab("diagnostics")}
+              className="h-8 rounded-lg border border-[var(--border)] bg-[var(--panel)] px-3 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
+            >
+              打开日志与诊断
+            </button>
           </SettingsRow>
         </SettingsSection>
 

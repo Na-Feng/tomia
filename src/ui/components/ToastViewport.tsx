@@ -21,6 +21,19 @@ export function ToastViewport() {
         >
           {toneIcon(item.tone)}
           <span className="min-w-0 flex-1 break-words">{item.message}</span>
+          {item.action && (
+            <button
+              type="button"
+              onClick={() => {
+                const fn = item.action!.onClick;
+                dismissToast(item.id);
+                void fn();
+              }}
+              className="shrink-0 rounded-md border border-[var(--border-strong)] bg-[var(--panel-alt)] px-2 py-0.5 text-xs font-medium text-[var(--text)] transition-colors hover:bg-[var(--hover)] cursor-pointer"
+            >
+              {item.action.label}
+            </button>
+          )}
           <button
             type="button"
             aria-label="关闭提示"

@@ -1,10 +1,11 @@
 import { lazy, startTransition, Suspense, useCallback, useEffect, useState } from "react";
-import { IconArrowLeft, IconPanelClose, IconOutline, IconSearch, IconSidebarLeft } from "./icons";
+import { IconArrowLeft, IconEdit, IconPanelClose, IconOutline, IconSearch, IconSidebarLeft } from "./icons";
 import { MascotLoading, TomiaHeroBanner } from "./components/TomiaMascot";
 import { illustration } from "./mascotAssets";
 import { shallowEqual, store, useMediaQuery, useWorkbenchSelector } from "./store";
 import { groupAssistantRuns, isActiveAssistantStatus } from "./assistantTimeline";
 import { dispatchComposerCommand } from "./composerBridge";
+import { deleteThread } from "./threadActions";
 import { pushToast } from "./toast";
 import { computeDocumentTitle, summarizeThreadAttention } from "./turnInsights";
 import { Sidebar } from "./components/Sidebar";
@@ -83,6 +84,9 @@ export function App() {
   const [searchState, setSearchState] = useState<{ threadId: string | null; open: boolean }>({ threadId: null, open: false });
   const [settingsReady, setSettingsReady] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [headerRename, setHeaderRename] = useState<{ threadId: string; text: string } | null>(null);
+  const [deletingThread, setDeletingThread] = useState<{ id: string; title: string } | null>(null);
+  const [deletingBusy, setDeletingBusy] = useState(false);
   const consumeComposerDraft = useCallback(() => setComposerDraft(null), []);
   const isMd = useMediaQuery("(min-width: 768px)");
   const isLg = useMediaQuery("(min-width: 1024px)");
@@ -227,6 +231,40 @@ export function App() {
     setComposerDraft({ text, ...(files?.length ? { files } : {}), nonce: Date.now() });
   }
 
+  function startHeaderRename() {
+    if (!activeThread) return;
+    setHeaderRename({ threadId: activeThread.id, text: activeThread.title });
+  }
+
+  async function commitHeaderRename() {
+    const current = headerRename;
+    setHeaderRename(null);
+    if (!current) return;
+    const trimmed = current.text.trim();
+    const target = state.threads.find((t) => t.id === current.threadId);
+    if (!trimmed || !target || trimmed === target.title) return;
+    try {
+      await store.renameThread(current.threadId, trimmed);
+    } catch (err: unknown) {
+      pushToast(err instanceof Error ? err.message : "重命名失败", "err");
+    }
+  }
+
+  async function confirmDeleteActiveThread() {
+    const target = deletingThread;
+    if (!target) return;
+    setDeletingBusy(true);
+    try {
+      await deleteThread(target.id);
+      setDeletingThread(null);
+      pushToast(`已永久删除「${target.title}」`, "ok");
+    } catch (err: unknown) {
+      pushToast(err instanceof Error ? err.message : "删除失败", "err");
+    } finally {
+      setDeletingBusy(false);
+    }
+  }
+
   function toggleSidebar() {
     if (window.innerWidth < 768) setMobileMenu((v) => !v);
     else setShowSidebar((v) => !v);
@@ -303,7 +341,44 @@ export function App() {
                 </>
               )}
               {state.activeKind === "thread" && (
-                <span className="truncate text-ui font-semibold tracking-tight">{activeThread ? activeThread.title : "新开发会话"}</span>
+                activeThread ? (
+                  headerRename?.threadId === activeThread.id ? (
+                    <input
+                      autoFocus
+                      value={headerRename.text}
+                      onChange={(e) => setHeaderRename({ threadId: activeThread.id, text: e.target.value })}
+                      onBlur={() => void commitHeaderRename()}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") void commitHeaderRename();
+                        if (e.key === "Escape") setHeaderRename(null);
+                      }}
+                      className="h-7 w-64 max-w-full rounded-md border border-[var(--border-strong)] bg-[var(--panel)] px-2 text-ui font-semibold tracking-tight focus:outline-none"
+                    />
+                  ) : (
+                    <div className="group flex min-w-0 items-center gap-1">
+                      <button
+                        type="button"
+                        title="双击重命名会话"
+                        onDoubleClick={startHeaderRename}
+                        className="min-w-0 truncate rounded-md px-1 py-0.5 text-left text-ui font-semibold tracking-tight transition-colors hover:bg-[var(--hover)] cursor-text"
+                      >
+                        {activeThread.title}
+                      </button>
+                      <Tooltip content="重命名会话" side="bottom">
+                        <button
+                          type="button"
+                          aria-label="重命名会话"
+                          onClick={startHeaderRename}
+                          className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[var(--muted)] opacity-0 transition group-hover:opacity-100 group-focus-within:opacity-100 hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
+                        >
+                          <IconEdit size={12} />
+                        </button>
+                      </Tooltip>
+                    </div>
+                  )
+                ) : (
+                  <span className="truncate text-ui font-semibold tracking-tight">新开发会话</span>
+                )
               )}
 
             </div>
@@ -344,10 +419,10 @@ export function App() {
                 </Tooltip>
               </>
             )}
-            <Tooltip content="变更面板" shortcut={`${MOD_KEY}J`} side="bottom">
+            <Tooltip content="右侧工具面板" shortcut={`${MOD_KEY}J`} side="bottom">
               <button
                 type="button"
-                aria-label="切换代码变更面板"
+                aria-label="切换右侧工具面板"
                 onClick={() => store.toggleInspector()}
                 className={`flex h-8 items-center gap-2 rounded-lg px-2 text-xs font-medium transition-colors cursor-pointer ${inspectorOpen ? "bg-[var(--panel-alt)] text-[var(--text)] ring-1 ring-[var(--border-strong)]" : state.changes.length > 0 ? "bg-[var(--panel)] border border-[var(--border)] text-[var(--text-secondary)] hover:bg-[var(--hover)] hover:text-[var(--text)]" : "text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--text)]"}`}
               >
@@ -411,7 +486,7 @@ export function App() {
           <WorkspaceDiffPane open={inspectorOpen} maximized={inspectorMax} />
         </Suspense>
       </div>
-      <Dialog open={inspectorOpen && !isLg} onClose={() => store.setInspectorOpen(false)} label="代码变更" placement="right" className="h-full max-w-[92vw]" overlayClassName="bg-black/40">
+      <Dialog open={inspectorOpen && !isLg} onClose={() => store.setInspectorOpen(false)} label="右侧工具面板" placement="right" className="h-full max-w-[92vw]" overlayClassName="bg-black/40">
         <Suspense fallback={null}>
           <WorkspaceDiffPane open variant="drawer" />
         </Suspense>
@@ -425,9 +500,54 @@ export function App() {
     )}
     {paletteOpen && (
       <Suspense fallback={null}>
-        <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} onOpenSearch={() => setSearchOpen(true)} />
+        <CommandPalette
+          open={paletteOpen}
+          onClose={() => setPaletteOpen(false)}
+          onOpenSearch={() => setSearchOpen(true)}
+          onRenameActiveThread={() => { window.requestAnimationFrame(() => startHeaderRename()); }}
+          onRequestDeleteActiveThread={() => {
+            if (activeThread) {
+              const snapshot = { id: activeThread.id, title: activeThread.title };
+              window.requestAnimationFrame(() => setDeletingThread(snapshot));
+            }
+          }}
+        />
       </Suspense>
     )}
+    <Dialog
+      open={deletingThread !== null}
+      onClose={() => { if (!deletingBusy) setDeletingThread(null); }}
+      label="永久删除会话"
+      size="sm"
+      className="rounded-xl border border-[var(--border-strong)] p-5 surface-popover"
+    >
+      {deletingThread && (
+        <div className="space-y-3">
+          <div className="text-sm font-semibold text-[var(--text)]">永久删除「{deletingThread.title}」？</div>
+          <p className="text-xs leading-relaxed text-[var(--muted)]">
+            永久删除后无法恢复，相关历史消息与隔离 Worktree 会一并清理（不会影响本地项目主目录文件）。
+          </p>
+          <div className="flex items-center justify-end gap-2 pt-1">
+            <button
+              type="button"
+              disabled={deletingBusy}
+              onClick={() => setDeletingThread(null)}
+              className="h-8 rounded-lg border border-[var(--border)] px-3 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] disabled:opacity-40 cursor-pointer"
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              disabled={deletingBusy}
+              onClick={() => void confirmDeleteActiveThread()}
+              className="h-8 rounded-lg bg-[var(--err)] px-3 text-xs font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50 cursor-pointer"
+            >
+              {deletingBusy ? "删除中…" : "确认永久删除"}
+            </button>
+          </div>
+        </div>
+      )}
+    </Dialog>
     {updateState.modalOpen && (
       <Suspense fallback={null}>
         <UpdateModal fallbackVersion={state.appVersion ?? undefined} />

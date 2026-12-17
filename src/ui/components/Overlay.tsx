@@ -4,6 +4,8 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { IconCheck, IconSectionClosed, IconSectionOpen } from "../icons";
+import { openExternalUrl } from "../desktop";
+import { buildFeedbackIssueUrl, exportDiagnosticBundle, reportClientError } from "../diagnostics";
 import { resolvePopoverPlacement } from "../popoverPlacement";
 
 type Side = "top" | "bottom";
@@ -70,20 +72,34 @@ function useOutsidePointer(active: boolean, refs: Array<RefObject<HTMLElement | 
   }, [active]);
 }
 
+export interface AnchorPoint {
+  x: number;
+  y: number;
+}
+
 function usePlacement(
-  active: boolean, anchorRef: RefObject<HTMLElement | null>, panelRef: RefObject<HTMLElement | null>,
+  active: boolean, anchorRef: RefObject<HTMLElement | null> | undefined, anchorPoint: AnchorPoint | null | undefined, panelRef: RefObject<HTMLElement | null>,
   side: Side, align: Align, offset: number, matchWidth = false,
 ): { style: CSSProperties; side: Side } {
   const [place, setPlace] = useState<{ top: number; left: number; width?: number; side: Side; maxHeight: number } | null>(null);
+  const pointX = anchorPoint?.x;
+  const pointY = anchorPoint?.y;
   useLayoutEffect(() => {
     if (!active) { setPlace(null); return; }
     const update = () => {
-      const anchor = anchorRef.current;
       const panel = panelRef.current;
-      if (!anchor || !panel) return;
-      const a = anchor.getBoundingClientRect();
+      if (!panel) return;
+      let a: { left: number; right: number; top: number; bottom: number; width: number };
+      if (pointX !== undefined && pointY !== undefined) {
+        a = { left: pointX, right: pointX, top: pointY, bottom: pointY, width: 0 };
+      } else {
+        const anchor = anchorRef?.current;
+        if (!anchor) return;
+        const rect = anchor.getBoundingClientRect();
+        a = { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom, width: rect.width };
+      }
       setPlace(resolvePopoverPlacement({
-        anchor: { left: a.left, right: a.right, top: a.top, bottom: a.bottom, width: a.width },
+        anchor: a,
         panel: { width: panel.offsetWidth, height: panel.offsetHeight },
         viewport: { width: window.innerWidth, height: window.innerHeight },
         side,
@@ -102,7 +118,7 @@ function usePlacement(
       window.removeEventListener("resize", update);
       window.removeEventListener("scroll", update, true);
     };
-  }, [active, anchorRef, panelRef, side, align, offset, matchWidth]);
+  }, [active, anchorRef, pointX, pointY, panelRef, side, align, offset, matchWidth]);
   const finalSide = place?.side ?? side;
   return {
     side: finalSide,
@@ -125,11 +141,12 @@ function focusInto(panel: HTMLElement | null): void {
 }
 
 export function Popover({
-  open, onClose, anchorRef, children, side = "bottom", align = "start", offset = 6, matchWidth = false, autoFocus = true, className = "",
+  open, onClose, anchorRef, anchorPoint, children, side = "bottom", align = "start", offset = 6, matchWidth = false, autoFocus = true, className = "",
 }: {
   open: boolean;
   onClose: () => void;
-  anchorRef: RefObject<HTMLElement | null>;
+  anchorRef?: RefObject<HTMLElement | null>;
+  anchorPoint?: AnchorPoint | null;
   children: ReactNode;
   side?: Side;
   align?: "start" | "end";
@@ -140,24 +157,25 @@ export function Popover({
 }) {
   const { mounted, closing } = usePresence(open, 120);
   const panelRef = useRef<HTMLDivElement>(null);
-  const placement = usePlacement(mounted, anchorRef, panelRef, side, align, offset, matchWidth);
+  const placement = usePlacement(mounted, anchorRef, anchorPoint, panelRef, side, align, offset, matchWidth);
   useLayer(open, onClose);
-  useOutsidePointer(open, [panelRef, anchorRef], onClose);
+  useOutsidePointer(open, !anchorPoint && anchorRef ? [panelRef, anchorRef] : [panelRef], onClose);
 
   useEffect(() => {
     if (!open || !autoFocus) return;
     focusInto(panelRef.current);
     return () => {
       const activeEl = document.activeElement;
-      if (!activeEl || activeEl === document.body || panelRef.current?.contains(activeEl)) anchorRef.current?.focus({ preventScroll: true });
+      if (!anchorPoint && anchorRef && (!activeEl || activeEl === document.body || panelRef.current?.contains(activeEl))) anchorRef.current?.focus({ preventScroll: true });
     };
-  }, [open, autoFocus, anchorRef]);
+  }, [open, autoFocus, anchorRef, anchorPoint]);
 
   if (!mounted) return null;
   return createPortal(
     <div
       ref={panelRef}
       onClick={(e) => e.stopPropagation()}
+      onContextMenu={(e) => e.preventDefault()}
       style={placement.style}
       className={`z-50 surface-popover rounded-xl border border-[var(--border-strong)] ${closing ? "pointer-events-none animate-pop-out" : "animate-pop-in"} ${className}`}
     >
@@ -177,14 +195,16 @@ export interface MenuItem {
   danger?: boolean;
   checked?: boolean;
   keepOpen?: boolean;
+  separator?: boolean;
 }
 
 export function Menu({
-  open, onClose, anchorRef, items, side = "bottom", align = "start", className = "w-44",
+  open, onClose, anchorRef, anchorPoint, items, side = "bottom", align = "start", className = "w-44",
 }: {
   open: boolean;
   onClose: () => void;
-  anchorRef: RefObject<HTMLElement | null>;
+  anchorRef?: RefObject<HTMLElement | null>;
+  anchorPoint?: AnchorPoint | null;
   items: MenuItem[];
   side?: Side;
   align?: "start" | "end";
@@ -222,24 +242,26 @@ export function Menu({
   }
 
   return (
-    <Popover open={open} onClose={onClose} anchorRef={anchorRef} side={side} align={align} className={`p-1 ${className}`}>
+    <Popover open={open} onClose={onClose} anchorRef={anchorRef} anchorPoint={anchorPoint} side={side} align={anchorPoint ? "start" : align} offset={anchorPoint ? 2 : 6} className={`p-1 ${className}`}>
       <div role="menu" tabIndex={-1} data-autofocus onKeyDown={onKeyDown} className="outline-none">
         {items.map((item, idx) => (
-          <button
-            key={item.key}
-            type="button"
-            role="menuitem"
-            tabIndex={-1}
-            disabled={item.disabled}
-            onPointerEnter={() => setActive(idx)}
-            onClick={() => select(item)}
-            className={`flex h-8 w-full items-center gap-2 rounded-lg px-3 text-left text-ui transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${idx === active ? "surface-selected" : ""} ${item.danger ? "text-[var(--err)]" : "text-[var(--text)]"}`}
-          >
-            {item.icon && <span className="flex shrink-0 items-center text-[var(--muted)]">{item.icon}</span>}
-            <span className="min-w-0 flex-1 truncate">{item.label}</span>
-            {item.hint && <span className="shrink-0 text-xs text-[var(--muted)]">{item.hint}</span>}
-            {item.checked && <IconCheck size={14} className="shrink-0 text-[var(--brand)]" />}
-          </button>
+          <div key={item.key}>
+            {item.separator && idx > 0 && <div role="separator" className="my-1 border-t border-[var(--border)]" />}
+            <button
+              type="button"
+              role="menuitem"
+              tabIndex={-1}
+              disabled={item.disabled}
+              onPointerEnter={() => setActive(idx)}
+              onClick={() => select(item)}
+              className={`flex h-8 w-full items-center gap-2 rounded-lg px-3 text-left text-ui transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${idx === active ? "surface-selected" : ""} ${item.danger ? "text-[var(--err)]" : "text-[var(--text)]"}`}
+            >
+              {item.icon && <span className={`flex shrink-0 items-center ${item.danger ? "text-[var(--err)]" : "text-[var(--muted)]"}`}>{item.icon}</span>}
+              <span className="min-w-0 flex-1 truncate">{item.label}</span>
+              {item.hint && <span className="shrink-0 text-xs text-[var(--muted)]">{item.hint}</span>}
+              {item.checked && <IconCheck size={14} className="shrink-0 text-[var(--brand)]" />}
+            </button>
+          </div>
         ))}
       </div>
     </Popover>
@@ -314,26 +336,67 @@ type TriggerProps = {
 };
 
 
-export class ErrorBoundary extends Component<{ children: ReactNode; label?: string }, { error: string | null }> {
-  state = { error: null as string | null };
+export class ErrorBoundary extends Component<
+  { children: ReactNode; label?: string },
+  { error: string | null; errorId: string | null; exporting: boolean }
+> {
+  state = { error: null as string | null, errorId: null as string | null, exporting: false };
   static getDerivedStateFromError(error: unknown): { error: string } {
     return { error: error instanceof Error ? error.message : String(error) };
   }
   componentDidCatch(error: unknown): void {
     console.error("render crash:", error);
+    const err = error instanceof Error ? error : undefined;
+    const errorId = reportClientError({
+      source: "error_boundary",
+      message: err?.message ?? String(error),
+      stack: err?.stack,
+      label: this.props.label,
+    });
+    this.setState({ errorId });
   }
+  private handleExport = (): void => {
+    this.setState({ exporting: true });
+    void exportDiagnosticBundle().catch(() => undefined).finally(() => this.setState({ exporting: false }));
+  };
+  private handleFeedback = (): void => {
+    openExternalUrl(buildFeedbackIssueUrl({
+      errorId: this.state.errorId ?? undefined,
+      errorSummary: `${this.props.label ? `[${this.props.label}] ` : ""}${this.state.error ?? ""}`,
+    }));
+  };
   render(): ReactNode {
     if (this.state.error !== null) {
       return (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
-          <div className="text-sm text-[var(--err)]">界面渲染出错{this.props.label ? `（${this.props.label}）` : ""}：{this.state.error}</div>
-          <button
-            type="button"
-            onClick={() => this.setState({ error: null })}
-            className="h-8 rounded-lg border border-[var(--border)] px-3 text-ui text-[var(--text)] transition-colors hover:bg-[var(--hover)] cursor-pointer"
-          >
-            重试渲染
-          </button>
+          <div className="max-w-lg text-sm text-[var(--err)]">界面渲染出错{this.props.label ? `（${this.props.label}）` : ""}：{this.state.error}</div>
+          {this.state.errorId && (
+            <div className="font-mono text-xs text-[var(--muted)]">错误编号：{this.state.errorId}（已写入本地错误日志）</div>
+          )}
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <button
+              type="button"
+              onClick={() => this.setState({ error: null, errorId: null })}
+              className="h-8 rounded-lg bg-[var(--brand)] px-3 text-ui font-medium text-[var(--on-solid)] transition-opacity hover:opacity-90 cursor-pointer"
+            >
+              重试渲染
+            </button>
+            <button
+              type="button"
+              disabled={this.state.exporting}
+              onClick={this.handleExport}
+              className="h-8 rounded-lg border border-[var(--border)] px-3 text-ui text-[var(--text)] transition-colors hover:bg-[var(--hover)] disabled:opacity-50 cursor-pointer"
+            >
+              {this.state.exporting ? "导出中…" : "导出诊断包"}
+            </button>
+            <button
+              type="button"
+              onClick={this.handleFeedback}
+              className="h-8 rounded-lg border border-[var(--border)] px-3 text-ui text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
+            >
+              反馈问题
+            </button>
+          </div>
         </div>
       );
     }
@@ -347,7 +410,7 @@ export function Tooltip({ content, shortcut, side = "top", children }: { content
   const timer = useRef<number | undefined>(undefined);
   const [open, setOpen] = useState(false);
   const { mounted, closing } = usePresence(open, 120);
-  const placement = usePlacement(mounted, triggerRef, tipRef, side, "center", 6);
+  const placement = usePlacement(mounted, triggerRef, null, tipRef, side, "center", 6);
   useEffect(() => () => window.clearTimeout(timer.current), []);
 
   if (!content) return children;
