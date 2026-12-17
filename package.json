@@ -25,6 +25,7 @@
     "build:ui": "vite build",
     "dev:ui": "vite",
     "test": "tsx --test --test-concurrency=1 test/*.test.ts",
+    "test:perf": "tsx --test --test-concurrency=1 test/perf/*.test.ts",
     "check": "npm run typecheck && npm run typecheck:ui && npm run typecheck:tests && npm test",
     "start": "tsx src/cli.ts",
     "daemon": "tsx src/daemon.ts",

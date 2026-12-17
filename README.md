@@ -152,7 +152,8 @@ tomia artifact get <uri> [--offset N] [--limit N]
 ## 开发与构建
 
 ```bash
-npm run check          # 全量 TypeScript 检查与单元/集成测试
+npm run check          # 全量 TypeScript 检查与默认 correctness 测试（不含 wall-clock 性能 acceptance）
+npm run test:perf      # 独立性能 acceptance（不纳入默认 CI correctness）
 npm run build          # 构建后端与 Web UI（输出至 dist/）
 npm run desktop:test   # 桌面端单元测试
 npm run desktop:pack   # 当前平台本地试打包（输出至 desktop/release/）
