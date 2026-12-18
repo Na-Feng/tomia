@@ -11,6 +11,7 @@
     :root {
       --cream: #FBF8F1;
       --cream-2: #F5EDDC;
+      --art-bg: #FCF9F2;
       --card: #FFFFFF;
       --ink: #17233B;
       --ink-2: #3C4759;
@@ -40,6 +41,8 @@
       text-rendering: optimizeLegibility;
     }
     a { color: inherit; text-decoration: none; }
+    a:focus-visible, button:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
+    section[id] { scroll-margin-top: 68px; }
     img { display: block; max-width: 100%; }
     .wrap { width: 100%; max-width: var(--maxw); margin: 0 auto; padding: 0 24px; }
     .eyebrow {
@@ -64,6 +67,7 @@
     .nav-links { display: flex; align-items: center; gap: 30px; }
     .nav-links a { font-size: 14.5px; font-weight: 500; color: var(--ink-2); transition: color .15s; }
     .nav-links a:hover { color: var(--blue); }
+    .nav-mobile-only { display: none; }
     .nav-cta { display: flex; align-items: center; gap: 10px; }
     .btn {
       display: inline-flex; align-items: center; justify-content: center; gap: 8px;
@@ -95,13 +99,13 @@
       align-items: center; padding: 76px 0 64px;
     }
     .hero h1 {
-      font-size: clamp(34px, 4.6vw, 58px); line-height: 1.06; letter-spacing: -.025em;
-      margin: 20px 0 0; font-weight: 850;
+      font-size: clamp(32px, 3.8vw, 48px); line-height: 1.2; letter-spacing: -.02em;
+      margin: 20px 0 0; font-weight: 800; text-wrap: balance;
     }
     .hero h1 .accent { color: var(--blue); }
     .hero p.lead {
-      font-size: clamp(16px, 1.5vw, 19px); color: var(--ink-2);
-      margin: 22px 0 0; max-width: 34ch;
+      font-size: clamp(16px, 1.45vw, 18.5px); color: var(--ink-2);
+      line-height: 1.7; margin: 20px 0 0; max-width: 44ch;
     }
     .hero-actions { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 32px; }
     .hero-meta { display: flex; flex-wrap: wrap; gap: 10px 22px; margin-top: 26px; color: var(--muted); font-size: 13.5px; }
@@ -109,12 +113,11 @@
     .hero-meta svg { width: 16px; height: 16px; color: var(--green); }
     .hero-art { position: relative; }
     .hero-art .frame {
-      background: linear-gradient(180deg, #FFFDF7, #F7F0E1);
-      border: 1px solid var(--line); border-radius: 28px;
-      padding: 14px; box-shadow: var(--shadow);
-      transform: rotate(.4deg);
+      background: var(--art-bg);
+      border: 1px solid var(--line); border-radius: 26px;
+      padding: 12px; box-shadow: var(--shadow);
     }
-    .hero-art img { border-radius: 18px; width: 100%; height: auto; }
+    .hero-art img { border-radius: 16px; width: 100%; height: auto; }
     .float-tag {
       position: absolute; display: inline-flex; align-items: center; gap: 8px;
       background: #fff; border: 1px solid var(--line); border-radius: 999px;
@@ -122,8 +125,8 @@
       box-shadow: var(--shadow);
     }
     .float-tag .pin { width: 9px; height: 9px; border-radius: 50%; }
-    .float-tag.t1 { top: 8%; left: -18px; }
-    .float-tag.t2 { bottom: 12%; right: -14px; }
+    .float-tag.t1 { top: -14px; left: 20px; }
+    .float-tag.t2 { bottom: -14px; right: 20px; }
 
     /* ---------- engines strip ---------- */
     .engines { border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: #fff; }
@@ -140,26 +143,89 @@
     /* ---------- section heading ---------- */
     section.block { padding: 88px 0; }
     .sec-head { max-width: 720px; }
-    .sec-head h2 { font-size: clamp(26px, 3.2vw, 40px); line-height: 1.12; letter-spacing: -.02em; margin: 14px 0 0; font-weight: 820; }
+    .sec-head h2 { font-size: clamp(26px, 3.2vw, 40px); line-height: 1.2; letter-spacing: -.02em; margin: 14px 0 0; font-weight: 800; }
     .sec-head p { color: var(--ink-2); font-size: 17px; margin: 16px 0 0; }
+
+    /* ---------- workbench preview ---------- */
+    .workbench { padding: 84px 0 72px; }
+    .wb-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; flex-wrap: wrap; }
+    .theme-switch {
+      display: inline-flex; align-items: center; gap: 4px;
+      background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 4px;
+      box-shadow: var(--shadow-sm);
+    }
+    .theme-btn {
+      display: inline-flex; align-items: center; gap: 6px;
+      background: transparent; border: none; border-radius: 9px;
+      padding: 7px 14px; font-size: 13.5px; font-weight: 600; color: var(--muted);
+      cursor: pointer; transition: background .15s, color .15s;
+    }
+    .theme-btn:hover { color: var(--ink); }
+    .theme-btn.active { background: var(--ink); color: #fff; }
+    .theme-btn svg { width: 15px; height: 15px; }
+    .wb-frame {
+      margin-top: 34px; border-radius: 18px; overflow: hidden;
+      background: #111113;
+      box-shadow: 0 28px 64px -26px rgba(23,35,59,.38), 0 0 0 1px rgba(23,35,59,.12);
+      transition: background .25s ease, box-shadow .25s ease;
+    }
+    .wb-frame[data-theme="light"] {
+      background: #FFFFFF;
+      box-shadow: 0 24px 56px -26px rgba(23,35,59,.24), 0 0 0 1px var(--line-strong);
+    }
+    .wb-chrome {
+      display: flex; align-items: center; justify-content: space-between;
+      height: 36px; padding: 0 14px;
+      background: #18181B; border-bottom: 1px solid #26262C;
+      transition: background .25s ease, border-color .25s ease;
+    }
+    .wb-frame[data-theme="light"] .wb-chrome { background: #F4F4F5; border-bottom-color: #E4E4E7; }
+    .wb-dots { display: flex; align-items: center; gap: 7px; }
+    .wb-dots i { width: 10px; height: 10px; border-radius: 50%; display: block; background: #3A3A42; }
+    .wb-frame[data-theme="light"] .wb-dots i { background: #D4D4D8; }
+    .wb-title {
+      font-size: 12px; font-weight: 500; color: #8A8A94;
+      font-family: "SF Mono", ui-monospace, "JetBrains Mono", Menlo, Consolas, monospace;
+    }
+    .wb-frame[data-theme="light"] .wb-title { color: #71717A; }
+    .wb-chrome-spacer { width: 44px; }
+    .wb-stage { position: relative; aspect-ratio: 1440 / 860; overflow: hidden; }
+    .wb-stage img {
+      position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
+      transition: opacity .25s ease;
+    }
+    .wb-stage img.wb-light { opacity: 0; pointer-events: none; }
+    .wb-frame[data-theme="light"] .wb-stage img.wb-dark { opacity: 0; pointer-events: none; }
+    .wb-frame[data-theme="light"] .wb-stage img.wb-light { opacity: 1; pointer-events: auto; }
+    .wb-highlights {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px;
+      margin-top: 28px; padding-top: 26px; border-top: 1px solid var(--line);
+    }
+    .wb-highlights h4 { margin: 0 0 6px; font-size: 15.5px; font-weight: 700; color: var(--ink); }
+    .wb-highlights p { margin: 0; font-size: 14px; color: var(--ink-2); line-height: 1.6; }
 
     /* ---------- features ---------- */
     .features .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 26px; margin-top: 48px; }
     .feature {
-      display: grid; grid-template-columns: 200px 1fr; gap: 22px; align-items: center;
+      display: flex; flex-direction: column; overflow: hidden;
       background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
-      padding: 24px; box-shadow: var(--shadow-sm);
+      box-shadow: var(--shadow-sm);
       transition: transform .18s ease, box-shadow .2s ease, border-color .2s;
     }
     .feature:hover { transform: translateY(-3px); box-shadow: var(--shadow); border-color: var(--line-strong); }
     .feature .thumb {
-      background: linear-gradient(180deg, #FFFDF8, #F6EEDD);
-      border: 1px solid var(--line); border-radius: 16px; padding: 10px;
+      background: var(--art-bg); border-bottom: 1px solid var(--line);
+      aspect-ratio: 4 / 3; overflow: hidden;
     }
-    .feature .thumb img { width: 100%; height: auto; border-radius: 10px; }
-    .feature h3 { font-size: 19.5px; margin: 0 0 8px; letter-spacing: -.01em; font-weight: 760; }
+    .feature .thumb img {
+      width: 100%; height: 100%; object-fit: cover; object-position: center;
+      transition: transform .35s ease;
+    }
+    .feature:hover .thumb img { transform: scale(1.02); }
+    .feature .body { padding: 24px 26px 28px; display: flex; flex-direction: column; flex: 1; }
+    .feature h3 { font-size: 20px; line-height: 1.3; margin: 0 0 10px; letter-spacing: -.01em; font-weight: 700; }
     .feature .tagline { font-size: 13px; font-weight: 700; letter-spacing: .02em; margin-bottom: 8px; }
-    .feature p { color: var(--ink-2); font-size: 14.5px; margin: 0; }
+    .feature p { color: var(--ink-2); font-size: 15px; line-height: 1.68; margin: 0; }
     .c-blue { color: var(--blue); } .c-green { color: var(--green); }
     .c-purple { color: var(--purple); } .c-amber { color: var(--amber); }
 
@@ -167,12 +233,13 @@
     .modes { background: var(--cream-2); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
     .mode-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px; margin-top: 44px; }
     .mode {
+      display: flex; flex-direction: column;
       background: #fff; border: 1px solid var(--line); border-radius: 18px; padding: 22px;
     }
     .mode .k { display: inline-flex; align-items: center; gap: 8px; font-weight: 800; font-size: 13px; letter-spacing: .03em; text-transform: uppercase; }
     .mode h4 { margin: 12px 0 6px; font-size: 17px; }
-    .mode p { margin: 0; font-size: 13.5px; color: var(--muted); }
-    .mode .bar { height: 4px; width: 34px; border-radius: 4px; margin-top: 14px; }
+    .mode p { margin: 0; font-size: 13.5px; color: var(--muted); flex: 1; }
+    .mode .bar { height: 4px; width: 34px; border-radius: 4px; margin-top: 18px; }
 
     /* ---------- safety ---------- */
     .safety-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px 40px; margin-top: 42px; }
@@ -186,16 +253,37 @@
     .safety-item p { margin: 0; color: var(--ink-2); font-size: 14px; }
 
     /* ---------- quickstart ---------- */
-    .quickstart { background: var(--ink); color: #E9EDF4; border-radius: 28px; padding: 48px; display: grid; grid-template-columns: .9fr 1.1fr; gap: 40px; align-items: center; }
-    .quickstart h2 { color: #fff; font-size: clamp(24px, 3vw, 34px); margin: 0; letter-spacing: -.02em; }
+    .quickstart { background: var(--ink); color: #E9EDF4; border-radius: 28px; padding: 48px; display: grid; grid-template-columns: .82fr 1.18fr; gap: 40px; align-items: center; }
+    .quickstart h2 { color: #fff; font-size: clamp(24px, 3vw, 34px); line-height: 1.2; margin: 0; letter-spacing: -.02em; font-weight: 800; }
     .quickstart p { color: #AEB8C8; margin: 14px 0 0; font-size: 15px; }
     .quickstart .req { display: flex; gap: 18px; margin-top: 22px; flex-wrap: wrap; font-size: 13.5px; color: #C6CFDD; }
     .quickstart .req b { color: #fff; }
-    pre.code {
-      background: #0E1728; border: 1px solid #24344F; border-radius: 16px;
-      padding: 22px; margin: 0; overflow-x: auto;
+    .quickstart .btn-primary { background: var(--cream); color: var(--ink); box-shadow: none; }
+    .quickstart .btn-primary:hover { background: #fff; box-shadow: 0 12px 28px -12px rgba(0,0,0,.45); }
+    .quickstart .btn-primary:focus-visible { outline-color: var(--cream); }
+    .code-wrap { color-scheme: dark; background: #0E1728; border: 1px solid #24344F; border-radius: 16px; overflow: hidden; }
+    .code-bar {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 10px 16px; border-bottom: 1px solid #1C2B44;
+      font-size: 12px; color: #8A99B3;
       font-family: "SF Mono", ui-monospace, "JetBrains Mono", Menlo, Consolas, monospace;
-      font-size: 13.5px; line-height: 1.75; color: #D6DEEA;
+    }
+    .copy-btn {
+      display: inline-flex; align-items: center; gap: 6px;
+      background: rgba(255,255,255,.06); color: #D6DEEA;
+      border: 1px solid #2B3D5C; border-radius: 8px;
+      padding: 4px 10px; font-size: 12px; font-weight: 500; cursor: pointer;
+      transition: background .15s, border-color .15s, color .15s;
+    }
+    .copy-btn:hover { background: rgba(255,255,255,.12); border-color: #46618C; color: #fff; }
+    .copy-btn:focus-visible { outline-color: var(--cream); }
+    .copy-btn.copied { color: #7FD1A6; border-color: rgba(127,209,166,.45); }
+    .copy-btn svg { width: 14px; height: 14px; }
+    pre.code {
+      background: transparent; border: none; border-radius: 0;
+      padding: 20px 22px 22px; margin: 0; overflow-x: auto;
+      font-family: "SF Mono", ui-monospace, "JetBrains Mono", Menlo, Consolas, monospace;
+      font-size: 13px; line-height: 1.75; color: #D6DEEA;
     }
     pre.code .c { color: #6E7C93; }
     pre.code .cmd { color: #7FD1A6; }
@@ -209,7 +297,7 @@
         radial-gradient(50% 120% at 50% 0%, rgba(51,92,133,.12), transparent 70%),
         var(--cream);
     }
-    .cta h2 { font-size: clamp(28px, 3.6vw, 44px); letter-spacing: -.025em; margin: 0; font-weight: 840; }
+    .cta h2 { font-size: clamp(28px, 3.6vw, 44px); line-height: 1.18; letter-spacing: -.02em; margin: 0; font-weight: 800; }
     .cta p { color: var(--ink-2); font-size: 17px; margin: 16px auto 0; max-width: 52ch; }
     .cta .hero-actions { justify-content: center; }
 
@@ -227,13 +315,14 @@
     @media (prefers-reduced-motion: reduce) {
       html { scroll-behavior: auto; }
       .js .reveal { opacity: 1; transform: none; transition: none; }
-      .feature:hover { transform: none; }
+      .feature:hover, .feature:hover .thumb img { transform: none; }
     }
 
     /* ---------- responsive ---------- */
     @media (max-width: 980px) {
-      .hero-grid { grid-template-columns: 1fr; gap: 36px; padding: 52px 0 48px; }
-      .hero-art { order: -1; max-width: 560px; }
+      .hero-grid { grid-template-columns: 1fr; gap: 40px; padding: 52px 0 48px; }
+      .hero-art { order: -1; max-width: 560px; width: 100%; margin: 0 auto; }
+      .wb-highlights { grid-template-columns: 1fr; gap: 18px; }
       .features .grid { grid-template-columns: 1fr; }
       .mode-grid { grid-template-columns: repeat(2, 1fr); }
       .quickstart { grid-template-columns: 1fr; padding: 34px; }
@@ -250,8 +339,7 @@
         padding: 12px 24px 20px;
       }
       .nav.open .nav-links a { padding: 10px 0; font-size: 16px; }
-      .feature { grid-template-columns: 1fr; }
-      .feature .thumb { max-width: 240px; }
+      .nav.open .nav-mobile-only { display: block; }
       .mode-grid { grid-template-columns: 1fr; }
       section.block { padding: 64px 0; }
       .float-tag { display: none; }
@@ -270,12 +358,13 @@
         </svg>
         Tomia
       </a>
-      <nav class="nav-links">
+      <nav class="nav-links" id="navLinks">
+        <a href="#workbench">工作台</a>
         <a href="#features">核心能力</a>
         <a href="#modes">工作模式</a>
         <a href="#safety">安全</a>
         <a href="#start">快速开始</a>
-        <a href="https://github.com/Na-Feng/tomia" target="_blank" rel="noopener">GitHub</a>
+        <a class="nav-mobile-only" href="https://github.com/Na-Feng/tomia" target="_blank" rel="noopener">GitHub</a>
       </nav>
       <div class="nav-cta">
         <a class="btn btn-ghost" href="https://github.com/Na-Feng/tomia" target="_blank" rel="noopener">查看源码</a>
@@ -283,7 +372,7 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0 4-4m-4 4-4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
           下载
         </a>
-        <button class="menu-toggle" id="menuToggle" aria-label="菜单" aria-expanded="false">
+        <button class="menu-toggle" id="menuToggle" aria-label="菜单" aria-expanded="false" aria-controls="navLinks">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#17233B" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
         </button>
       </div>
@@ -313,7 +402,7 @@
         </div>
         <div class="hero-art">
           <div class="frame">
-            <img src="./assets/hero.webp" width="1280" height="854" alt="白猫吉祥物在工作台前调度多个编码智能体" fetchpriority="high" />
+            <img src="./assets/hero.webp" width="1280" height="853" alt="白猫吉祥物在工作台前调度多个编码智能体" fetchpriority="high" />
           </div>
           <span class="float-tag t1"><span class="pin" style="background:var(--green)"></span>双擎 · 多角色协作</span>
           <span class="float-tag t2"><span class="pin" style="background:var(--amber)"></span>确定性流水线</span>
@@ -335,6 +424,54 @@
       </div>
     </div>
 
+    <!-- WORKBENCH PREVIEW -->
+    <section class="workbench" id="workbench">
+      <div class="wrap">
+        <div class="wb-head">
+          <div class="sec-head">
+            <span class="eyebrow"><span class="dot"></span>真实工作台</span>
+            <h2>打开即可上手的桌面与 Web 工作台</h2>
+            <p>会话编排、工作区文件树、语法高亮 Git Diff 与提交工具集中在一屏，支持深浅色主题自适应。</p>
+          </div>
+          <div class="theme-switch" role="tablist" aria-label="工作台主题预览">
+            <button type="button" class="theme-btn active" role="tab" aria-selected="true" data-wb-theme="dark">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+              暗色
+            </button>
+            <button type="button" class="theme-btn" role="tab" aria-selected="false" data-wb-theme="light">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg>
+              亮色
+            </button>
+          </div>
+        </div>
+        <div class="wb-frame reveal" id="wbFrame" data-theme="dark">
+          <div class="wb-chrome" aria-hidden="true">
+            <div class="wb-dots"><i></i><i></i><i></i></div>
+            <span class="wb-title">Tomia · Desktop &amp; Web Workbench</span>
+            <span class="wb-chrome-spacer"></span>
+          </div>
+          <div class="wb-stage">
+            <img class="wb-dark" src="./assets/workbench-dark.webp" width="1440" height="860" alt="Tomia 暗色模式工作台界面，包含左侧工作区侧栏、中央开发会话与右侧代码变更 Diff 面板" loading="lazy" />
+            <img class="wb-light" src="./assets/workbench-light.webp" width="1440" height="860" alt="Tomia 亮色模式工作台界面，包含左侧工作区侧栏、中央开发会话与右侧代码变更 Diff 面板" loading="lazy" />
+          </div>
+        </div>
+        <div class="wb-highlights reveal">
+          <div>
+            <h4>多工作区与命令面板</h4>
+            <p>按项目目录隔离会话与本机守护进程，支持 ⌘K 命令面板快速检索与跳转。</p>
+          </div>
+          <div>
+            <h4>一屏切换四种协作模式</h4>
+            <p>同一输入框直达编码、规划、双擎与协作模式，随时调用 @助手 与调节推理强度。</p>
+          </div>
+          <div>
+            <h4>内建 Git Diff 与提交助手</h4>
+            <p>右侧面板实时呈现工作区变更、行内语法高亮 Diff、一键生成提交说明与分支管理。</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- FEATURES -->
     <section class="block features" id="features">
       <div class="wrap">
@@ -346,7 +483,7 @@
         <div class="grid">
           <article class="feature reveal">
             <div class="thumb"><img src="./assets/engines.webp" width="900" height="900" alt="统一接入多种编码引擎" loading="lazy" /></div>
-            <div>
+            <div class="body">
               <div class="tagline c-blue">多引擎统一接入</div>
               <h3>一套协议，接多家引擎</h3>
               <p>通过官方 SDK / 协议接入 Claude Code、Codex、Antigravity、Pi 与通用 ACP Agent，支持本机原生账号与自定义供应商隔离路由。</p>
@@ -354,7 +491,7 @@
           </article>
           <article class="feature reveal">
             <div class="thumb"><img src="./assets/fusion.webp" width="900" height="900" alt="双擎协作 Fusion" loading="lazy" /></div>
-            <div>
+            <div class="body">
               <div class="tagline c-amber">双擎协作 · Fusion</div>
               <h3>Lead 主控 + Sidekick 副手</h3>
               <p>两个持久会话跨引擎混搭：主引擎规划与主控，副手并行执行，增量 Diff 裁剪，一个盯全局、一个补细节。</p>
@@ -362,7 +499,7 @@
           </article>
           <article class="feature reveal">
             <div class="thumb"><img src="./assets/collab.webp" width="900" height="900" alt="多角色协作闭环" loading="lazy" /></div>
-            <div>
+            <div class="body">
               <div class="tagline c-green">多角色协作 · Collab</div>
               <h3>需求 → 执行 ↔ 审查 → 交付</h3>
               <p>严格串行闭环，支持方案确认门、断点恢复与随时原地接管，让每一轮改动都被审查、被交付。</p>
@@ -370,7 +507,7 @@
           </article>
           <article class="feature reveal">
             <div class="thumb"><img src="./assets/pipeline.webp" width="900" height="900" alt="确定性流水线" loading="lazy" /></div>
-            <div>
+            <div class="body">
               <div class="tagline c-purple">确定性流水线</div>
               <h3>YAML 任务图，Git Worktree 集成</h3>
               <p>范围互斥调度、独立 Worktree、不可变检查点门禁与收敛熔断；状态变迁先写 SQLite WAL 事件日志，可回放、可恢复。</p>
@@ -396,10 +533,10 @@
             <div class="bar" style="background:var(--blue)"></div>
           </div>
           <div class="mode reveal">
-            <span class="k c-green">Plan</span>
+            <span class="k c-purple">Plan</span>
             <h4>规划</h4>
             <p>只读探索架构与方案，支持跨引擎结构化问答，一键切回编码执行。</p>
-            <div class="bar" style="background:var(--green)"></div>
+            <div class="bar" style="background:var(--purple)"></div>
           </div>
           <div class="mode reveal">
             <span class="k c-amber">Fusion</span>
@@ -408,10 +545,10 @@
             <div class="bar" style="background:var(--amber)"></div>
           </div>
           <div class="mode reveal">
-            <span class="k c-purple">Collab</span>
+            <span class="k c-green">Collab</span>
             <h4>多角色协作</h4>
             <p>需求确认 → 执行 ↔ 审查 → 终审交付的严格串行闭环，断点可恢复。</p>
-            <div class="bar" style="background:var(--purple)"></div>
+            <div class="bar" style="background:var(--green)"></div>
           </div>
         </div>
       </div>
@@ -462,7 +599,15 @@
               <a class="btn btn-primary" href="https://github.com/Na-Feng/tomia" target="_blank" rel="noopener">前往 GitHub 仓库</a>
             </div>
           </div>
-          <pre class="code"><code><span class="c"># 克隆并构建</span>
+          <div class="code-wrap">
+            <div class="code-bar">
+              <span>shell · quickstart</span>
+              <button type="button" class="copy-btn" id="copyCode" aria-label="复制启动命令">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                <span>复制</span>
+              </button>
+            </div>
+            <pre class="code"><code id="quickstartCode"><span class="c"># 克隆并构建</span>
 <span class="cmd">git clone</span> <span class="arg">https://github.com/Na-Feng/tomia.git</span>
 <span class="cmd">cd</span> tomia
 <span class="cmd">npm install</span>
@@ -472,6 +617,7 @@
 <span class="cmd">node</span> <span class="arg">/path/to/tomia/dist/cli.js</span> <span class="win">init</span>
 <span class="cmd">node</span> <span class="arg">/path/to/tomia/dist/cli.js</span> <span class="win">daemon start</span>
 <span class="cmd">node</span> <span class="arg">/path/to/tomia/dist/cli.js</span> <span class="win">daemon status</span>  <span class="c"># 查看回环地址与令牌</span></code></pre>
+          </div>
         </div>
       </div>
     </section>
@@ -494,7 +640,9 @@
       <a class="brand" href="#top">
         <svg viewBox="0 0 32 32" aria-hidden="true" style="width:26px;height:26px">
           <path d="M7 12.5 10.2 7l3.4 3.3h4.8L21.8 7 25 12.5V20a6.5 6.5 0 0 1-6.5 6.5h-5A6.5 6.5 0 0 1 7 20z" fill="none" stroke="#17233B" stroke-width="2.1" stroke-linejoin="round"/>
+          <path d="M10.2 7 12 9.9M21.8 7 20 9.9" stroke="#335C85" stroke-width="2.1" stroke-linecap="round"/>
           <circle cx="12.6" cy="17" r="1.5" fill="#17233B"/><circle cx="19.4" cy="17" r="1.5" fill="#17233B"/>
+          <path d="M14.6 20.4q1.4 1.1 2.8 0" stroke="#17233B" stroke-width="1.6" fill="none" stroke-linecap="round"/>
         </svg>
         Tomia
       </a>
@@ -520,6 +668,57 @@
         });
         nav.querySelectorAll('.nav-links a').forEach(function (a) {
           a.addEventListener('click', function () { nav.classList.remove('open'); toggle.setAttribute('aria-expanded', 'false'); });
+        });
+        document.addEventListener('keydown', function (e) {
+          if (e.key === 'Escape' && nav.classList.contains('open')) {
+            nav.classList.remove('open');
+            toggle.setAttribute('aria-expanded', 'false');
+            toggle.focus();
+          }
+        });
+      }
+      var copyBtn = document.getElementById('copyCode');
+      var codeEl = document.getElementById('quickstartCode');
+      if (copyBtn && codeEl) {
+        var copyLabel = copyBtn.querySelector('span');
+        var copyTimer = null;
+        copyBtn.addEventListener('click', function () {
+          var text = codeEl.textContent || '';
+          var done = function () {
+            copyBtn.classList.add('copied');
+            if (copyLabel) copyLabel.textContent = '已复制';
+            clearTimeout(copyTimer);
+            copyTimer = setTimeout(function () {
+              copyBtn.classList.remove('copied');
+              if (copyLabel) copyLabel.textContent = '复制';
+            }, 1800);
+          };
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(done, function () {});
+          } else {
+            var ta = document.createElement('textarea');
+            ta.value = text;
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.select();
+            try { document.execCommand('copy'); done(); } finally { document.body.removeChild(ta); }
+          }
+        });
+      }
+      var wbFrame = document.getElementById('wbFrame');
+      var wbBtns = document.querySelectorAll('[data-wb-theme]');
+      if (wbFrame && wbBtns.length) {
+        wbBtns.forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            var theme = btn.getAttribute('data-wb-theme') || 'dark';
+            wbFrame.setAttribute('data-theme', theme);
+            wbBtns.forEach(function (b) {
+              var active = b === btn;
+              b.classList.toggle('active', active);
+              b.setAttribute('aria-selected', active ? 'true' : 'false');
+            });
+          });
         });
       }
       var els = document.querySelectorAll('.reveal');
