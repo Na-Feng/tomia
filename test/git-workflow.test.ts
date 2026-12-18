@@ -30,6 +30,12 @@ const TINY_PNG_2 = Buffer.from(
   "base64",
 );
 
+async function mustGit(cwd: string, args: string[]) {
+  const result = await runGit(cwd, args);
+  assert.equal(result.code, 0, `git ${args.join(" ")} failed in ${cwd}: ${result.stderr || result.stdout}`);
+  return result;
+}
+
 test("diffParse handles UTF-8/quoted/spaced paths, linear tokenIndex, hunkIndex and wordDiff", () => {
   const raw = [
     'diff --git "a/src/\\344\\270\\255\\346\\226\\207 file.ts" "b/src/\\344\\270\\255\\346\\226\\207 file.ts"',
@@ -214,13 +220,13 @@ test("Phase 3: branch safety, stash lifecycle, safe push with --force-with-lease
   const repo = await makeRepo("git-branch-p3");
   const clone2 = resolve(testRoot, `clone2-${randomUUID().slice(0, 8)}`);
   mkdirSync(bareDir, { recursive: true });
-  await runGit(bareDir, ["init", "--bare"]);
+  const defaultBranch = (await mustGit(repo, ["rev-parse", "--abbrev-ref", "HEAD"])).stdout.trim();
+  await mustGit(bareDir, ["init", "--bare", "-b", defaultBranch]);
   writeFileSync(resolve(repo, "app.txt"), "v1\n");
-  await runGit(repo, ["add", "-A"]);
-  await runGit(repo, ["-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-m", "chore: v1"]);
-  await runGit(repo, ["remote", "add", "origin", bareDir]);
-  const defaultBranch = (await runGit(repo, ["rev-parse", "--abbrev-ref", "HEAD"])).stdout.trim();
-  await runGit(repo, ["push", "-u", "origin", defaultBranch]);
+  await mustGit(repo, ["add", "-A"]);
+  await mustGit(repo, ["-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-m", "chore: v1"]);
+  await mustGit(repo, ["remote", "add", "origin", bareDir]);
+  await mustGit(repo, ["push", "-u", "origin", defaultBranch]);
 
   const daemon = new TomiaDaemon(repo);
   await daemon.start();
@@ -253,11 +259,11 @@ test("Phase 3: branch safety, stash lifecycle, safe push with --force-with-lease
     await rpc("workspace.discard", { thread_id: thread.id, path: "app.txt" });
 
     // Diverge remote via second clone, then test safe push & --force-with-lease
-    await runGit(testRoot, ["clone", bareDir, clone2]);
+    await mustGit(testRoot, ["clone", bareDir, clone2]);
     writeFileSync(resolve(clone2, "remote.txt"), "from remote\n");
-    await runGit(clone2, ["add", "-A"]);
-    await runGit(clone2, ["-c", "user.name=Other", "-c", "user.email=other@example.com", "commit", "-m", "chore: remote commit"]);
-    await runGit(clone2, ["push", "origin", defaultBranch]);
+    await mustGit(clone2, ["add", "-A"]);
+    await mustGit(clone2, ["-c", "user.name=Other", "-c", "user.email=other@example.com", "commit", "-m", "chore: remote commit"]);
+    await mustGit(clone2, ["push", "origin", defaultBranch]);
 
     await rpc("workspace.fetch", { thread_id: thread.id });
     // Local has 0 ahead, 1 behind -> must block force/push
