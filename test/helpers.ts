@@ -24,6 +24,7 @@ export async function gitInit(root: string): Promise<void> {
   await runCommand("git", ["init", "-q", "-b", "main"], root);
   await runCommand("git", ["config", "user.email", "test@localhost"], root);
   await runCommand("git", ["config", "user.name", "Test"], root);
+  await runCommand("git", ["config", "core.autocrlf", "false"], root);
   writeFileSync(resolve(root, ".tomia-placeholder"), "x\n");
   await runCommand("git", ["add", "."], root);
   await runCommand("git", ["commit", "-qm", "init"], root);
