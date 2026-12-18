@@ -273,8 +273,8 @@ export function classifyNotificationEvent(event: EventRecord, context: Notificat
     return {
       kind: "pipeline",
       payload: {
-        title: "Tomia 多角色协作已完成",
-        body: `${title} 已完成协作`,
+        title: "Tomia Ensemble 已完成",
+        body: `${title} 已完成 Ensemble 交付`,
         ...(threadId ? { threadId } : {}),
       },
     };
@@ -283,8 +283,8 @@ export function classifyNotificationEvent(event: EventRecord, context: Notificat
     return {
       kind: "error",
       payload: {
-        title: "Tomia 多角色协作失败",
-        body: `${title} 协作失败`,
+        title: "Tomia Ensemble 失败",
+        body: `${title} Ensemble 执行失败`,
         ...(threadId ? { threadId } : {}),
       },
     };
@@ -334,7 +334,7 @@ const PRIVATE_BODY_BY_KIND: Record<NotificationEventKind, string> = {
   approval: "有一项操作等待你的审批",
   question: "智能体正在等待你的回答",
   error: "执行过程中遇到异常",
-  pipeline: "协作或流水线任务已更新",
+  pipeline: "Ensemble 或流水线任务已更新",
 };
 
 export function applyPrivacyToPayload(kind: NotificationEventKind, payload: DesktopNotifyPayload, hideBody: boolean): DesktopNotifyPayload {

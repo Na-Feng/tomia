@@ -139,7 +139,7 @@ export function CollabTeamButton({ thread, disabled, onError }: { thread: Thread
         ref={anchorRef}
         type="button"
         disabled={disabled}
-        aria-label="配置协作角色编队"
+        aria-label="配置 Ensemble 角色编队"
         onClick={() => (open ? closePopover() : setOpen(true))}
         className="flex h-8 max-w-[260px] items-center gap-2 rounded-lg px-2 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
       >
@@ -153,7 +153,7 @@ export function CollabTeamButton({ thread, disabled, onError }: { thread: Thread
       </button>
       <Popover open={open} onClose={closePopover} anchorRef={anchorRef} side="top" align="end" className="max-h-[min(80vh,640px)] overflow-y-auto w-96 max-w-[calc(100vw-32px)] p-3">
         <div className="mb-2 flex items-center justify-between gap-2">
-          <div className="font-medium">4 角色编队（当前会话）</div>
+          <div className="font-medium">Ensemble 编队（当前会话）</div>
           <div className="flex items-center gap-1 text-xs">
             {hasOverrides && <button type="button" onClick={() => { updateDraft({ text: "", edited: false }); setRoleSelector(null); save({}); }} className="rounded-md px-2 py-1 text-[var(--warn)] transition-colors hover:bg-[var(--warn-soft)] cursor-pointer">恢复默认</button>}
             <button type="button" onClick={() => { closePopover(); store.openSettings("collab"); }} className="rounded-md px-2 py-1 text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer">全局设置</button>

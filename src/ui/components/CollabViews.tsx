@@ -29,10 +29,10 @@ function rec(value: unknown): Record<string, unknown> {
 function statusText(run: CollabRunRecord): { text: string; cls: string } {
   if (run.phase === "COMPLETED") return { text: "终审通过", cls: "bg-[var(--ok-soft)] text-[var(--ok)]" };
   if (run.phase === "FAILED_DELIVERY") return { text: "终审未通过", cls: "bg-[var(--err-soft)] text-[var(--err)]" };
-  if (run.phase === "CANCELLED") return { text: run.recoverable ? "协作中断 · 可恢复" : "已中断", cls: "bg-[var(--warn-soft)] text-[var(--warn)]" };
-  if (run.phase === "ERROR") return { text: "协作异常", cls: "bg-[var(--err-soft)] text-[var(--err)]" };
+  if (run.phase === "CANCELLED") return { text: run.recoverable ? "Ensemble 中断 · 可恢复" : "已中断", cls: "bg-[var(--warn-soft)] text-[var(--warn)]" };
+  if (run.phase === "ERROR") return { text: "Ensemble 异常", cls: "bg-[var(--err-soft)] text-[var(--err)]" };
   if (run.phase === "ANALYZING") return { text: "方案确认中", cls: "bg-[var(--panel-alt)] text-[var(--text-secondary)]" };
-  return { text: "协作运行中", cls: "bg-[var(--panel-alt)] text-[var(--text-secondary)]" };
+  return { text: "Ensemble 运行中", cls: "bg-[var(--panel-alt)] text-[var(--text-secondary)]" };
 }
 
 export function CollabProgressBar({ thread, run }: { thread: ThreadRecord; run: CollabRunRecord }) {
@@ -57,10 +57,10 @@ export function CollabProgressBar({ thread, run }: { thread: ThreadRecord; run: 
           <span className={`ml-1 rounded-full px-2 py-1 font-medium ${status.cls}`}>{status.text}</span>
           {run.recoverable && (
             <button type="button" onClick={() => void store.resumeCollab(thread.id)} className="flex h-6 items-center gap-1 rounded-md px-2 font-medium text-[var(--warn)] transition-colors hover:bg-[var(--warn-soft)] cursor-pointer">
-              <IconPlay size={12} />继续协作
+              <IconPlay size={12} />继续 Ensemble
             </button>
           )}
-          <button type="button" aria-label="展开协作详情" onClick={() => setOpen((value) => !value)} className="ml-auto flex h-6 w-6 items-center justify-center rounded-md text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer">
+          <button type="button" aria-label="展开 Ensemble 详情" onClick={() => setOpen((value) => !value)} className="ml-auto flex h-6 w-6 items-center justify-center rounded-md text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer">
             <IconChevronRight size={12} className={`transition-transform duration-160 ${open ? "rotate-90" : ""}`} />
           </button>
         </div>

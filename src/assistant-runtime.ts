@@ -85,7 +85,7 @@ export class AssistantManager {
 
   validateDispatch(thread: ThreadRecord, assistantIds: string[]): AssistantRecord[] {
     const mode = thread.interaction_mode ?? "code";
-    if (mode === "collab") throw new Error("协作模式不支持唤起助手，请切换到编码、规划或 Fusion 模式");
+    if (mode === "collab") throw new Error("Ensemble 模式不支持唤起助手，请切换到编码、规划或 Tandem 模式");
     if (assistantIds.length === 0) throw new Error("至少需要选择一个助手");
     if (assistantIds.length > MAX_ASSISTANTS_PER_DISPATCH) throw new Error(`单次最多唤起 ${MAX_ASSISTANTS_PER_DISPATCH} 个助手`);
     if (new Set(assistantIds).size !== assistantIds.length) throw new Error("重复的助手");

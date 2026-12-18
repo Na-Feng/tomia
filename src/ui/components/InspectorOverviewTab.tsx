@@ -71,7 +71,7 @@ export function InspectorOverviewTab() {
         </div>
         <div className="flex-1 overflow-y-auto px-5 py-5">
           <div className="mx-auto w-full max-w-3xl space-y-5">
-            <Suspense fallback={<div className="text-xs text-[var(--muted)]">正在加载协作文档...</div>}>
+            <Suspense fallback={<div className="text-xs text-[var(--muted)]">正在加载 Ensemble 文档...</div>}>
               <CollabDocInspector docs={collabDocs} content={inspectorContent} />
             </Suspense>
           </div>
@@ -207,7 +207,7 @@ export function InspectorOverviewTab() {
       {collabDocs.length > 0 && (
         <section className="p-3 space-y-2">
           <div className="flex items-center justify-between text-xs font-semibold text-[var(--text)]">
-            <span className="flex items-center gap-1.5"><IconWorkflow size={12} className="text-[var(--muted)]" />协作文档</span>
+            <span className="flex items-center gap-1.5"><IconWorkflow size={12} className="text-[var(--muted)]" />Ensemble 文档</span>
             <span className="font-mono text-2xs tabular-nums text-[var(--muted)]">{collabDocs.length}</span>
           </div>
           <div className="space-y-1">

@@ -764,20 +764,20 @@ function ThreadRow({
 }
 
 function CollabSubtitle({ summary }: { summary?: CollabSummary }) {
-  if (!summary) return <span>协作 · 4 角色待命</span>;
+  if (!summary) return <span>Ensemble · 4 角色待命</span>;
   const idx = Math.min(summary.task_index + 1, Math.max(summary.task_total, 1));
   const total = summary.task_total;
   const data: Record<string, [string, string]> = {
-    ANALYZING: ["协作 · 方案确认中", ""],
-    EXECUTING: [`协作 · 任务 ${idx}/${total} 执行`, ""],
-    REVIEWING: [`协作 · 任务 ${idx}/${total} 审查`, ""],
-    DELIVERING: [`协作 · 第 ${summary.delivery_round} 轮终审`, ""],
+    ANALYZING: ["Ensemble · 方案确认中", ""],
+    EXECUTING: [`Ensemble · 任务 ${idx}/${total} 执行`, ""],
+    REVIEWING: [`Ensemble · 任务 ${idx}/${total} 审查`, ""],
+    DELIVERING: [`Ensemble · 第 ${summary.delivery_round} 轮终审`, ""],
     COMPLETED: ["终审通过", "text-[var(--ok)]"],
     FAILED_DELIVERY: ["终审未通过", "text-[var(--err)]"],
-    ERROR: ["协作异常", "text-[var(--err)]"],
-    CANCELLED: [summary.recoverable ? "协作中断 · 可恢复" : "协作已停止", summary.recoverable ? "text-[var(--warn)]" : ""],
+    ERROR: ["Ensemble 异常", "text-[var(--err)]"],
+    CANCELLED: [summary.recoverable ? "Ensemble 中断 · 可恢复" : "Ensemble 已停止", summary.recoverable ? "text-[var(--warn)]" : ""],
   };
-  const [text, cls] = data[summary.phase] ?? ["协作 · 4 角色待命", ""];
+  const [text, cls] = data[summary.phase] ?? ["Ensemble · 4 角色待命", ""];
   return <span className={cls}>{text}</span>;
 }
 

@@ -8,7 +8,7 @@ export function resolveComposerPlaceholder(options: {
 }): string {
   if (options.hasSuggestion) return "";
   if (options.interactionMode === "collab") {
-    return options.isRunning ? "协作运行中，可点击右侧停止按钮或按 Esc 中断…" : "输入需求，四角色将按方案→逐任务执行审查→终审运行…";
+    return options.isRunning ? "Ensemble 运行中，可点击右侧停止按钮或按 Esc 中断…" : "输入需求，Ensemble 四角色将按方案→逐任务执行审查→终审运行…";
   }
   if (options.isRunning) return "输入补充指令插话纠偏…";
   if (options.isStandalone) return "直接开始对话，可粘贴长文本/代码或图片…";

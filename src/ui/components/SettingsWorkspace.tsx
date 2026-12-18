@@ -41,7 +41,7 @@ const NAV_GROUPS: Array<{ label: string; items: Array<{ id: SettingsTab; label: 
     items: [
       { id: "providers", label: "供应商与模型", icon: IconPlug, keywords: "供应商 模型 api key base url anthropic openai deepseek openrouter ollama magpie 自动发现 预设" },
       { id: "fusion", label: "Tandem 配对", icon: IconFusion, keywords: "Tandem fusion lead sidekick 主控 副手 配对 省钱 日常 委派" },
-      { id: "collab", label: "协作角色", icon: IconCollab, keywords: "协作 角色 需求确认者 执行者 审查者 交付者 返工 打回 编排" },
+      { id: "collab", label: "Ensemble 角色", icon: IconCollab, keywords: "Ensemble collab 协作 角色 需求确认者 执行者 审查者 交付者 返工 打回 编排" },
       { id: "assistants", label: "自定义助手", icon: IconMention, keywords: "助手 assistant 自定义 头像 提示词 模型 唤起 @ 多助手 只读" },
       { id: "pipeline", label: "流水线", icon: IconWorkflow, keywords: "流水线 pipeline 角色 门禁 build test 预算 回环 规划 planner coder reviewer" },
       { id: "policy", label: "审批与策略", icon: IconShieldLock, keywords: "安全 权限 审批 策略 规则 白名单 黑名单 命令 受保护路径 域名" },
@@ -337,7 +337,7 @@ function ShortcutsTab() {
         [send, "发送消息"],
         [newline, "换行"],
         ["↑ / ↓", "在空输入框浏览历史发送记录"],
-        ["⇧Tab", "切换编码 / 规划 / 协作模式"],
+        ["⇧Tab", "切换编码 / 规划 / Tandem / Ensemble 模式"],
         ["@", "引用工作区文件、Git 变更或网页"],
         ["/", "斜杠命令与项目技能"],
       ],

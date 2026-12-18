@@ -243,7 +243,7 @@ export function ComposerWorkspaceControls({ thread }: { thread: ThreadRecord | u
             <span className="max-w-36 truncate font-mono">{copied ? "已复制" : dirName}</span>
           </button>
         </Tooltip>
-        <Tooltip content={isCollab ? "协作模式严格串行原地执行，不创建 Worktree" : thread.workspace_mode === "worktree" ? "Worktree 独立分支隔离" : "本地工作目录"}>
+        <Tooltip content={isCollab ? "Ensemble 模式严格串行原地执行，不创建 Worktree" : thread.workspace_mode === "worktree" ? "Worktree 独立分支隔离" : "本地工作目录"}>
           <span tabIndex={0} className="flex h-7 min-w-0 items-center gap-1 rounded-lg px-2 text-xs text-[var(--muted)]">
             {branch && <IconBranch size={14} className="shrink-0" />}
             {branch && <span className="max-w-28 truncate font-mono">{branch}</span>}
@@ -319,7 +319,7 @@ export function ComposerWorkspaceControls({ thread }: { thread: ThreadRecord | u
           { key: "none", label: "自由对话", hint: "不绑定目录", icon: <IconChat size={14} />, checked: mode === "none", onSelect: () => store.setDraftMode("none") },
           { key: "dir", label: ws ? "更换目录…" : "选择目录…", icon: <IconFolder size={14} />, onSelect: () => setPicking(true) },
           { key: "project", label: "本地", hint: "直接修改目录", checked: mode === "project", onSelect: () => { if (ws) store.setDraftMode("project"); else setPicking(true); } },
-          { key: "worktree", label: "Worktree", hint: isCollab ? "协作模式严格串行原地执行，不创建 Worktree" : "独立分支隔离", icon: <IconBranch size={14} />, checked: mode === "worktree", disabled: !ws || !isGit || isCollab, onSelect: () => store.setDraftMode("worktree") },
+          { key: "worktree", label: "Worktree", hint: isCollab ? "Ensemble 模式严格串行原地执行，不创建 Worktree" : "独立分支隔离", icon: <IconBranch size={14} />, checked: mode === "worktree", disabled: !ws || !isGit || isCollab, onSelect: () => store.setDraftMode("worktree") },
         ]}
       />
       {picking && (

@@ -16,8 +16,8 @@ const EVENT_META: Record<NotificationEventKind, { label: string; description: st
   turn_complete: { label: "对话回答完成", description: "普通对话或生图回合正常结束时" },
   approval: { label: "需要审批", description: "智能体请求执行命令或受保护操作权限时" },
   question: { label: "智能体提问", description: "智能体暂停并等待你补充回答或做选择时" },
-  error: { label: "执行失败", description: "会话、协作或流水线任务遇到错误中断时" },
-  pipeline: { label: "协作与流水线完成", description: "多角色协作、单任务或整条流水线结束时" },
+  error: { label: "执行失败", description: "会话、Ensemble 或流水线任务遇到错误中断时" },
+  pipeline: { label: "Ensemble 与流水线完成", description: "Ensemble 多角色交付、单任务或整条流水线结束时" },
 };
 
 const TONE_LABELS: Record<NotificationTone, string> = {

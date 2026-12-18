@@ -34,7 +34,7 @@ function DocSection({ title, children }: { title: string; children: ReactNode })
 export function CollabDocInspector({ docs, content }: { docs: ThreadItemRecord[]; content: Extract<InspectorDoc, { kind: "collab_doc" }> }) {
   const item = docs.find((row) => row.thread_id === content.threadId && row.seq === content.itemSeq) ?? docs.at(-1);
   if (!item) {
-    return <div className="rounded-xl border border-[var(--border)] bg-[var(--panel)] p-6 text-center text-ui text-[var(--muted)]">未找到对应的协作文档，可能尚未加载完成。</div>;
+    return <div className="rounded-xl border border-[var(--border)] bg-[var(--panel)] p-6 text-center text-ui text-[var(--muted)]">未找到对应的 Ensemble 文档，可能尚未加载完成。</div>;
   }
   return (
     <>

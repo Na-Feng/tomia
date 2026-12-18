@@ -285,7 +285,7 @@ export function PolicySettingsTab({ registerGuard }: { registerGuard?: (handle: 
             <>
               <div className="px-4 py-3">
                 <div className="mb-3 rounded-lg border border-[var(--warn)]/30 bg-[var(--warn-soft)] px-3 py-2 text-xs text-[var(--warn)]">
-                  这是全局硬边界，不是当前选中项目的独立配置；过严的网络或路径规则会同时影响交互会话、协作与流水线。
+                  这是全局硬边界，不是当前选中项目的独立配置；过严的网络或路径规则会同时影响交互会话、Ensemble 与流水线。
                 </div>
                 <div className="grid gap-3 md:grid-cols-2">
                   <PolicyTextArea label="允许命令" description="每行一个命令通配模式" value={allowText} rows={4} onChange={(value) => { setMessage(undefined); setError(undefined); setAllowText(value); }} />

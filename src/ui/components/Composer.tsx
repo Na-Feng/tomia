@@ -393,7 +393,7 @@ export function Composer({
   async function handleSend(delivery?: "queue" | "steer" | "interrupt") {
     if (sendingRef.current) return;
     if (!isRunning && slashQuery === null && await tryExecuteTypedSlash()) return;
-    if (isRunning && interactionMode === "collab") { setError("协作流水线严格串行运行中，请先停止当前协作"); return; }
+    if (isRunning && interactionMode === "collab") { setError("Ensemble 严格串行运行中，请先停止当前运行"); return; }
     if (images.some((img) => img.uploading)) { setError("图片上传中，请稍候"); return; }
     if (fileUploading > 0) { setError("文件上传中，请稍候"); return; }
     const readyImages = images.map((img) => img.attachment).filter((a): a is ImageAttachment => Boolean(a));
@@ -504,9 +504,9 @@ export function Composer({
     { key: "code" as const, label: "编码", hint: "读写执行", icon: IconModeCode },
     { key: "plan" as const, label: "规划", hint: "只读分析", icon: IconModePlan },
     { key: "fusion" as const, label: "Tandem", hint: "主控 + 副手", icon: IconFusion, disabled: isStandalone },
-    { key: "collab" as const, label: "协作", hint: "四角色全自动", icon: IconCollab, disabled: isStandalone || thread?.workspace_mode === "worktree" },
+    { key: "collab" as const, label: "Ensemble", hint: "四角色全自动", icon: IconCollab, disabled: isStandalone || thread?.workspace_mode === "worktree" },
   ];
-  const composerModeLabel = interactionMode === "collab" ? "协作" : interactionMode === "fusion" ? "Tandem" : interactionMode === "plan" ? "规划" : "编码";
+  const composerModeLabel = interactionMode === "collab" ? "Ensemble" : interactionMode === "fusion" ? "Tandem" : interactionMode === "plan" ? "规划" : "编码";
   const slashEntries = slashQuery !== null ? buildSlashEntries(slashQuery, slashSkills, Boolean(thread)) : [];
 
   return (
@@ -567,7 +567,7 @@ export function Composer({
             <div className="space-y-1">
               {modeOptions.map((option) => {
                 const OptionIcon = option.icon;
-                const disabledReason = option.disabled ? (isStandalone ? "自由对话（无目录）不支持该模式" : "Worktree 会话不支持协作模式") : "";
+                const disabledReason = option.disabled ? (isStandalone ? "自由对话（无目录）不支持该模式" : "Worktree 会话不支持 Ensemble 模式") : "";
                 const button = (
                   <button
                     type="button"
@@ -927,12 +927,12 @@ export function Composer({
           <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 px-3 py-2">
             <div className="flex min-w-0 flex-wrap items-center gap-1">
               <ComposerWorkspaceControls thread={thread} />
-              <Tooltip content={isRunning ? "回合进行中无法切换模式" : interactionMode === "collab" ? "协作模式 · 四角色全自动" : interactionMode === "fusion" ? "Tandem 模式 · 主控 Lead + 副手 Sidekick" : interactionMode === "plan" ? "规划模式 · 只读分析" : "编码模式 · 读写执行"} shortcut="⇧Tab">
+              <Tooltip content={isRunning ? "回合进行中无法切换模式" : interactionMode === "collab" ? "Ensemble 模式 · 四角色全自动" : interactionMode === "fusion" ? "Tandem 模式 · 主控 Lead + 副手 Sidekick" : interactionMode === "plan" ? "规划模式 · 只读分析" : "编码模式 · 读写执行"} shortcut="⇧Tab">
                 <button
                   ref={modeButtonRef}
                   type="button"
                   aria-disabled={isRunning}
-                  aria-label="切换编码 / 规划 / Tandem / 协作模式"
+                  aria-label="切换编码 / 规划 / Tandem / Ensemble 模式"
                   onClick={() => { if (!isRunning) setModeMenu((v) => !v); }}
                   className={`flex h-7 items-center gap-2 rounded-lg px-2 text-xs font-medium transition-colors cursor-pointer aria-disabled:opacity-45 aria-disabled:cursor-not-allowed ${interactionMode === "plan" || interactionMode === "collab" || interactionMode === "fusion" ? "bg-[var(--panel)] text-[var(--text)] ring-1 ring-[var(--border-strong)]" : "text-[var(--text-secondary)] hover:bg-[var(--hover)] hover:text-[var(--text)]"}`}
                 >

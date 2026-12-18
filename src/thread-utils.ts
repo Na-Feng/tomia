@@ -528,7 +528,7 @@ export function formatConfigureNotice(thread: ThreadRecord): string {
     source === "magpie" ? `Magpie(${thread.model ?? thread.provider_id ?? "default"})` : source === "custom" ? `自定义(${thread.model ?? thread.provider_id ?? "default"})` : (thread.model ?? "原生默认"),
     thread.effort ?? "",
   ].filter(Boolean).join(" · ");
-  const modeLabel = (thread.interaction_mode ?? "code") === "plan" ? " · 规划模式" : (thread.interaction_mode ?? "code") === "collab" ? " · 协作模式" : (thread.interaction_mode ?? "code") === "fusion" ? " · Tandem 模式" : "";
+  const modeLabel = (thread.interaction_mode ?? "code") === "plan" ? " · 规划模式" : (thread.interaction_mode ?? "code") === "collab" ? " · Ensemble 模式" : (thread.interaction_mode ?? "code") === "fusion" ? " · Tandem 模式" : "";
   return `已切换模型配置：${label}${modeLabel}`;
 }
 

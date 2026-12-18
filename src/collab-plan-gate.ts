@@ -17,7 +17,7 @@ export function buildPlanConfirmQuestion(plan: PlanBundle): NormalizedQuestionDe
       options: [
         { label: "批准并开始执行", description: "按当前方案进入任务执行阶段" },
         { label: "按补充意见调整方案", description: "填写修改意见，由分析者修订方案后再次确认" },
-        { label: "取消协作", description: "终止本次协作运行" },
+        { label: "取消 Ensemble", description: "终止本次 Ensemble 运行" },
       ],
     }],
   };
@@ -32,7 +32,7 @@ export function parsePlanConfirmDecision(decision: unknown): { action: "approve"
   const field = answer?.answers?.plan_confirm;
   const selected = field?.selected?.[0] ?? (typeof decision === "string" ? decision : "");
   const other = field?.otherText?.trim() || field?.text?.trim() || "";
-  if (selected === "取消协作") return { action: "cancel" };
+  if (selected === "取消 Ensemble" || selected === "取消协作") return { action: "cancel" };
   if (selected === "按补充意见调整方案" || (other && selected !== "批准并开始执行")) {
     return { action: "revise", feedback: other || "请重新审视并优化方案" };
   }

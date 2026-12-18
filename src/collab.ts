@@ -43,7 +43,7 @@ export interface CollabManagerOptions {
 const REVIEW_STAGE: StageSpec = { id: "collab-review", type: "agent", block_on: ["blocker", "major"], max_bounces: 3, on: {} };
 
 class CollabCancelled extends Error {
-  constructor() { super("协作运行已取消"); }
+  constructor() { super("Ensemble 运行已取消"); }
 }
 
 export class CollabManager {
@@ -93,7 +93,7 @@ export class CollabManager {
         this.options.db.put("thread", thread.id, thread);
         const item = this.options.db.appendThreadItem(run.thread_id, "notice", {
           kind: "collab_interrupted", run_id: run.id,
-          message: "守护进程已重启，协作运行已安全中断（保留已完成产出），可一键恢复继续或切回「编码」人工接管。",
+          message: "守护进程已重启，Ensemble 运行已安全中断（保留已完成产出），可一键恢复继续或切回「编码」人工接管。",
         });
         this.options.db.append("collab.recovered", { run_id: run.id, thread_id: run.thread_id });
         this.options.db.append("thread.item", { thread_id: run.thread_id, item });
@@ -105,13 +105,13 @@ export class CollabManager {
     const thread = this.options.db.get<ThreadRecord>("thread", threadId);
     if (!thread) throw new Error(`Thread not found: ${threadId}`);
     if (thread.status === "ARCHIVED") throw new Error(`Thread is archived: ${threadId}`);
-    if (this.activeRuns.has(threadId)) throw new Error("当前线程已有协作运行正在执行");
-    if (thread.workspace_mode === "none") throw new Error("自由对话未绑定工作目录，不支持协作模式");
-    if (thread.workspace_mode === "worktree") throw new Error("协作模式严格串行原地执行，不支持 Worktree 会话");
+    if (this.activeRuns.has(threadId)) throw new Error("当前线程已有 Ensemble 运行正在执行");
+    if (thread.workspace_mode === "none") throw new Error("自由对话未绑定工作目录，不支持 Ensemble 模式");
+    if (thread.workspace_mode === "worktree") throw new Error("Ensemble 模式严格串行原地执行，不支持 Worktree 会话");
     const text = input.text.trim();
     const images = input.images ?? [];
-    if (!text && images.length === 0) throw new Error("协作需求不能为空");
-    if (images.length > 5) throw new Error("协作需求最多附带 5 张图片");
+    if (!text && images.length === 0) throw new Error("Ensemble 需求不能为空");
+    if (images.length > 5) throw new Error("Ensemble 需求最多附带 5 张图片");
     const discovery = this.options.getDiscovery?.();
     const base = this.options.collabConfig.get({
       defaultEngine: (Object.values(this.options.config.pipeline.roles)[0]?.engine ?? "codex") as WorkerRecord["engine"],
@@ -151,7 +151,7 @@ export class CollabManager {
     const active = this.activeRuns.get(threadId);
     if (!active) return undefined;
     active.cancelled = true;
-    if (active.currentWorkerId) this.options.approvals.cancelPendingForWorker(active.currentWorkerId, "协作已手动停止");
+    if (active.currentWorkerId) this.options.approvals.cancelPendingForWorker(active.currentWorkerId, "Ensemble 已手动停止");
     if (active.currentHandle) {
       if (active.currentAdapter) {
         await active.currentAdapter.interrupt(active.currentHandle).catch(() => undefined);
@@ -165,9 +165,9 @@ export class CollabManager {
 
   async resume(threadId: string): Promise<CollabRunRecord> {
     const run = this.getRunForThread(threadId);
-    if (!run) throw new Error("当前线程没有协作运行");
-    if (!run.recoverable) throw new Error("协作运行不可恢复");
-    if (this.activeRuns.has(threadId)) throw new Error("协作运行已在执行");
+    if (!run) throw new Error("当前线程没有 Ensemble 运行");
+    if (!run.recoverable) throw new Error("Ensemble 运行不可恢复");
+    if (this.activeRuns.has(threadId)) throw new Error("Ensemble 运行已在执行");
     validateCollabConfig(run.config_snapshot, {
       adapters: this.options.adapters,
       ...(this.options.providers ? { providers: this.options.providers } : {}),
@@ -568,7 +568,7 @@ export class CollabManager {
   private async openRoleSession(run: CollabRunRecord, active: ActiveRun, role: CollabRoleId, systemPrompt: string, taskId?: string, resumeRef?: string): Promise<RoleSession> {
     const profile = run.config_snapshot.roles[role];
     const adapter = this.options.adapters.get(profile.engine);
-    if (!adapter) throw new Error(`协作角色「${COLLAB_ROLE_LABELS[role]}」引擎不可用：${profile.engine}`);
+    if (!adapter) throw new Error(`Ensemble 角色「${COLLAB_ROLE_LABELS[role]}」引擎不可用：${profile.engine}`);
     const seq = ++active.turnSeq;
     const worker: WorkerRecord = {
       id: `cw-${run.id}-${role}-${seq}`,
@@ -881,8 +881,8 @@ export class CollabManager {
     this.finishThread(run, "IDLE");
     this.persistRun(run);
     this.appendNotice(run, reason === "manual"
-      ? "协作已手动停止，已保留工作区改动与已完成产出，可切回「编码」继续接管。"
-      : "守护进程停止，协作运行已安全中断，可在重启后恢复。", reason === "manual" ? "collab_stopped" : "collab_interrupted");
+      ? "Ensemble 已手动停止，已保留工作区改动与已完成产出，可切回「编码」继续接管。"
+      : "守护进程停止，Ensemble 运行已安全中断，可在重启后恢复。", reason === "manual" ? "collab_stopped" : "collab_interrupted");
     this.options.db.append("collab.cancelled", { run_id: run.id, thread_id: run.thread_id, reason });
     this.options.db.append("thread.idle", { thread_id: run.thread_id });
   }

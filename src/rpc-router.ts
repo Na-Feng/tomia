@@ -336,7 +336,7 @@ export class RpcRouter {
     if (method === "thread.rename") return ctx.threads.rename(required(params.thread_id), required(params.title));
     if (method === "thread.configure") {
       const threadId = required(params.thread_id);
-      if (ctx.collab.isRunning(threadId)) throw new Error("协作运行正在执行，请先停止后再修改配置");
+      if (ctx.collab.isRunning(threadId)) throw new Error("Ensemble 正在执行，请先停止后再修改配置");
       const source = maybeString(params.provider_source);
       return ctx.threads.configure(threadId, {
         engine: required(params.engine) as EngineName,
@@ -420,7 +420,7 @@ export class RpcRouter {
     }
     if (method === "thread.switch_and_retry") {
       const threadId = required(params.thread_id);
-      if (ctx.collab.isRunning(threadId)) throw new Error("协作运行正在执行，请先停止后再切换模型续跑");
+      if (ctx.collab.isRunning(threadId)) throw new Error("Ensemble 正在执行，请先停止后再切换模型续跑");
       const source = maybeString(params.provider_source);
       return ctx.threads.switchModelAndRetry(threadId, {
         engine: required(params.engine) as EngineName,
@@ -445,7 +445,7 @@ export class RpcRouter {
       const { thread } = ctx.threads.get(threadId);
       const attachments = Array.isArray(params.attachments) ? params.attachments as ContextAttachment[] : [];
       const assistants = Array.isArray(params.assistants) ? params.assistants.filter((id): id is string => typeof id === "string" && id.length > 0) : [];
-      if (assistants.length > 0 && (thread.interaction_mode ?? "code") === "collab") throw new Error("协作模式不支持唤起助手，请切换到编码、规划或 Fusion 模式");
+      if (assistants.length > 0 && (thread.interaction_mode ?? "code") === "collab") throw new Error("Ensemble 模式不支持唤起助手，请切换到编码、规划或 Tandem 模式");
       const input = {
         text: typeof params.text === "string" ? params.text : "",
         ...(Array.isArray(params.images) ? { images: params.images as ImageAttachment[] } : {}),

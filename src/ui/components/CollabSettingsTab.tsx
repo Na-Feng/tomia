@@ -91,7 +91,7 @@ export function CollabSettingsTab({ registerGuard }: { registerGuard?: (handle: 
     return () => registerGuard(null);
   }, [registerGuard]);
 
-  if (!draft) return <div className="text-ui text-[var(--muted)]">正在加载协作角色配置…</div>;
+  if (!draft) return <div className="text-ui text-[var(--muted)]">正在加载 Ensemble 角色配置…</div>;
 
   function patchRole(role: CollabRoleId, profile: CollabRoleProfile) {
     setError(undefined);
@@ -137,18 +137,18 @@ export function CollabSettingsTab({ registerGuard }: { registerGuard?: (handle: 
 
   return (
     <div>
-      <SettingsPageHeader title="协作角色" description="配置四角色协作编队的默认模型、附加约束与返工上限。" />
+      <SettingsPageHeader title="Ensemble 角色" description="配置 Ensemble 四角色编队的默认模型、附加约束与返工上限。" />
       <div className="space-y-5">
         <section className="rounded-xl border border-[var(--border)] bg-[var(--panel)] px-4 py-3 surface-card">
           <div className="mb-2 flex items-center justify-between gap-2">
-            <div className="text-xs font-medium text-[var(--muted)]">协作流转总览</div>
+            <div className="text-xs font-medium text-[var(--muted)]">Ensemble 流转总览</div>
             {state.fusionConfig && (
               <button
                 type="button"
                 onClick={applyFusionPair}
                 className="rounded-md border border-[var(--border)] bg-[var(--panel-alt)] px-2 py-1 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
               >
-                从Tandem 配对一键填充
+                从 Tandem 配对一键填充
               </button>
             )}
           </div>

@@ -134,7 +134,7 @@ export class ThreadManager {
     const interactionMode: ThreadInteractionMode = input.interaction_mode === "plan" || input.interaction_mode === "collab" || input.interaction_mode === "fusion" ? input.interaction_mode : "code";
     const requestedMode: WorkspaceMode = input.workspace_mode ?? "project";
     if (requestedMode === "none" && (interactionMode === "collab" || interactionMode === "fusion")) {
-      throw new Error("自由对话未绑定工作目录，不支持 Tandem 或协作模式");
+      throw new Error("自由对话未绑定工作目录，不支持 Tandem 或 Ensemble 模式");
     }
     const fusionOverrides = normalizeFusionOverrides(input.fusion_overrides);
     const fusionLead = interactionMode === "fusion" && this.options.resolveFusionConfig
@@ -235,10 +235,10 @@ export class ThreadManager {
     const target = resolveConfigureTarget(thread, input, nextMode, nextFusionConfig);
     assertEngineProviderSource(target.engine, target.provider_source);
     if (thread.workspace_mode === "none" && (target.interaction_mode === "collab" || target.interaction_mode === "fusion")) {
-      throw new Error("自由对话未绑定工作目录，不支持切换为 Tandem 或协作模式");
+      throw new Error("自由对话未绑定工作目录，不支持切换为 Tandem 或 Ensemble 模式");
     }
     if (target.interaction_mode === "collab" && thread.workspace_mode === "worktree") {
-      throw new Error("Worktree 会话不支持切换为协作模式，请新建本地目录会话");
+      throw new Error("Worktree 会话不支持切换为 Ensemble 模式，请新建本地目录会话");
     }
     const overridesProvided = input.collab_overrides !== undefined;
     const nextOverrides = normalizeCollabOverrides(input.collab_overrides);
