@@ -79,7 +79,6 @@ export class AssistantManager {
   private readonly threadsWithDispatch = new Set<string>();
   private readonly cancelledThreads = new Set<string>();
   private readonly cancelledRuns = new Set<string>();
-  private readonly workerToThread = new Map<string, string>();
   private stopping = false;
 
   constructor(private readonly options: AssistantManagerOptions) {}
@@ -291,13 +290,6 @@ export class AssistantManager {
     }
   }
 
-  threadIdForWorker(workerId: string): string | undefined {
-    const cached = this.workerToThread.get(workerId);
-    if (cached) return cached;
-    const worker = this.options.db.get<WorkerRecord>("worker", workerId);
-    return worker?.run_id.startsWith("assistant:") ? worker.run_id.slice(10) : undefined;
-  }
-
   async reapIdleSessions(now = Date.now(), idleMs = DEFAULT_IDLE_SUSPEND_MS): Promise<number> {
     let count = 0;
     for (const [key, session] of [...this.sessions]) {
@@ -505,7 +497,6 @@ export class AssistantManager {
       permission_mode: thread.permission_mode ?? "ask", compacted_count: 0, leases: {},
     };
     this.options.db.put("worker", worker.id, worker);
-    this.workerToThread.set(worker.id, thread.id);
     const mcp = this.options.getInteractiveMcp?.(worker.id);
     const discoveredModel = assistant.profile.model ? this.options.getDiscovery?.()?.magpie.models.find((model) => model.id === assistant.profile.model) : undefined;
     const routed = buildRoutedSessionSpec({

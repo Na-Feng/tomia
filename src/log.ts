@@ -61,10 +61,6 @@ export class Logger {
     this.level = level;
   }
 
-  logDir(): string {
-    return this.dir;
-  }
-
   filePath(): string {
     return this.file;
   }

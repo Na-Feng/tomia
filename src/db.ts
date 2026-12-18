@@ -78,10 +78,6 @@ export class Database {
     this.entityStore.setDependency(taskId, dependsOn);
   }
 
-  dependencies(taskId: string): string[] {
-    return this.entityStore.dependencies(taskId);
-  }
-
   addArtifact(artifact: ArtifactRecord): void {
     this.artifactIndex.add(artifact);
   }

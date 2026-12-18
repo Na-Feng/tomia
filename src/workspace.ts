@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { accessSync, closeSync, constants, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { accessSync, closeSync, constants, existsSync, fsyncSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, resolve, win32 } from "node:path";
 import { commitAll, currentBranch, currentCommit, git, isGitRepository, literalPathspec, resolveGitIdentityArgs, runGit, withRepoGitLock } from "./git.js";
@@ -254,27 +254,6 @@ export function readWorkspaceImage(cwd: string, relPath: string): { path: string
     return { path: relativeWithinDirectory(root, absolute), bytes: raw, mime: "image/svg+xml" };
   }
   throw new Error("不支持的图片格式或非图片文件");
-}
-
-export function saveWorkspaceImage(cwd: string, relPath: string, bytes: Buffer): string {
-  const rel = relPath.trim().replace(/\\/g, "/");
-  if (!rel || rel.startsWith("/") || /^[A-Za-z]:/.test(rel) || rel.split("/").includes("..")) throw new Error("不支持写入工作区外文件");
-  if (bytes.length === 0) throw new Error("图片内容为空");
-  const root = realpathSync(cwd);
-  const candidate = resolve(root, rel);
-  if (!isWithinDirectory(root, candidate)) throw new Error("不支持写入工作区外文件");
-  const forbidden = isForbiddenWorkspacePath(candidate);
-  if (forbidden) throw new Error(forbidden);
-  let ancestor = existsSync(candidate) ? candidate : dirname(candidate);
-  while (!existsSync(ancestor) && ancestor !== root && isWithinDirectory(root, ancestor)) ancestor = dirname(ancestor);
-  if (!existsSync(ancestor)) throw new Error("不支持写入工作区外文件");
-  const realAncestor = realpathSync(ancestor);
-  if (!isWithinDirectory(root, realAncestor)) throw new Error("不支持写入工作区外文件");
-  const realForbidden = isForbiddenWorkspacePath(realAncestor);
-  if (realForbidden) throw new Error(realForbidden);
-  mkdirSync(dirname(candidate), { recursive: true });
-  writeFileSync(candidate, bytes);
-  return relativeWithinDirectory(root, candidate);
 }
 
 export function isRuntimeWorkspacePath(realPath: string, runtimeDir?: string): boolean {

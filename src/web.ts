@@ -215,13 +215,6 @@ export class WebConsole {
       res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ ...data, approvals: this.options.orchestrator.pendingApprovals() }));
       return;
     }
-    if (url.pathname === "/api/approve" && req.method === "POST") {
-      const body = await readJsonBody(req);
-      if (typeof body.id !== "string" || typeof body.approved !== "boolean") { res.writeHead(400).end("id and approved required"); return; }
-      await this.options.orchestrator.decideApproval(body.id, body.approved, "web", body.value);
-      res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ ok: true }));
-      return;
-    }
     if (url.pathname === "/api/rpc" && req.method === "POST") {
       await this.handleRpc(req, res);
       return;

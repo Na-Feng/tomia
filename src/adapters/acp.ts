@@ -8,7 +8,7 @@ import { TOMIA_VERSION } from "../version.js";
 import { AsyncQueue } from "./util.js";
 import { ACP_CLIENT_CAPABILITIES, applyAcpSessionUpdate, handleAcpElicitation, buildAcpMcpServers, buildAcpPrompt, mapAcpPromptUsage, selectAcpPermissionOutcome, type RecordValue } from "./acp-shared.js";
 
-export { buildAcpPrompt, mapAcpUsage } from "./acp-shared.js";
+export { mapAcpUsage } from "./acp-shared.js";
 
 interface AcpState {
   spec: SessionSpec;

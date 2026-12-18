@@ -1,7 +1,6 @@
 import type { ThreadItemRecord } from "../../types";
 import { store, useWorkbenchSelector } from "../store";
-import { groupAssistantRuns } from "../assistantTimeline";
-import { assistantStatusMeta, type AssistantRunView } from "../assistantTimeline";
+import { assistantStatusMeta, groupAssistantRuns, type AssistantRunView } from "../assistantTimeline";
 import { IconSpinner } from "../icons";
 import { AssistantAvatar } from "./AssistantAvatar";
 import { MarkdownView } from "./MarkdownView";
@@ -16,7 +15,7 @@ export function AssistantReplyCardForItem({ item, threadId, onOpenFile }: { item
   return <AssistantReplyCard run={run} threadId={threadId} onOpenFile={onOpenFile} />;
 }
 
-export function AssistantReplyCard({ run, threadId, onOpenFile }: {
+function AssistantReplyCard({ run, threadId, onOpenFile }: {
   run: AssistantRunView;
   threadId?: string;
   onOpenFile?: (file: string) => void;

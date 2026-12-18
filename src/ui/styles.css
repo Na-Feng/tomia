@@ -211,7 +211,6 @@
   --tok-flag: #0550AE;
   --tok-op: #CF222E;
   --tok-var: #953800;
-  --radius-control: 8px;
   --radius-card: 12px;
 }
 
@@ -278,7 +277,6 @@
     --tok-flag: #79C0FF;
     --tok-op: #FF7B72;
     --tok-var: #FFA657;
-    --radius-control: 8px;
     --radius-card: 12px;
   }
 }
@@ -345,7 +343,6 @@
   --tok-flag: #79C0FF;
   --tok-op: #FF7B72;
   --tok-var: #FFA657;
-  --radius-control: 8px;
   --radius-card: 12px;
 }
 
@@ -512,10 +509,6 @@ kbd {
   animation: live-beam 1.6s ease-in-out infinite;
 }
 
-.brand-live-dot {
-  animation: subtle-pulse 1.8s ease-in-out infinite;
-}
-
 @keyframes running-dot {
   0%, 80%, 100% { opacity: 0.28; transform: scale(0.75); }
   40% { opacity: 1; transform: scale(1); }
@@ -559,24 +552,6 @@ kbd {
 
 .animate-mascot-float {
   animation: mascot-float 2.4s ease-in-out infinite;
-}
-
-@keyframes mascot-breathe {
-  0%, 100% { transform: scale(1); }
-  50% { transform: scale(1.06); }
-}
-
-@keyframes mascot-bounce {
-  0%, 60%, 100% { transform: translateY(0); }
-  30% { transform: translateY(-4px); }
-}
-
-.animate-mascot-breathe {
-  animation: mascot-breathe 1.8s ease-in-out infinite;
-}
-
-.animate-mascot-bounce {
-  animation: mascot-bounce 1.4s ease-in-out infinite;
 }
 
 .desktop-drag-region {

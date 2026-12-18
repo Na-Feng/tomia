@@ -13,6 +13,5 @@
     "sourceMap": true,
     "declaration": true
   },
-  "include": ["src/**/*.ts"],
-  "exclude": ["src/preload.cts"]
+  "include": ["src/**/*.ts"]
 }

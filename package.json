@@ -66,7 +66,6 @@
     "@codemirror/state": "6.7.6",
     "@codemirror/view": "6.44.2",
     "@lezer/highlight": "1.2.5",
-    "@lobehub/icons-static-svg": "1.104.0",
     "@tailwindcss/vite": "4.3.5",
     "@types/katex": "0.16.7",
     "@types/node": "^24.0.0",

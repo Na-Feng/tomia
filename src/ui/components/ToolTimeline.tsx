@@ -4,8 +4,7 @@ import type { TodoItem } from "../../tool-meta";
 import { groupTimelineEntries, isTodoTool, summarizeExploreGroup, summarizeTraceHeader, toolCategory, toolItemPath, truncateParamPreview } from "../timelineUtils";
 import { formatLiveElapsed, formatSmartDuration } from "../formatUtils";
 import { useNowTick } from "../store";
-export { groupTimelineEntries, isExploreTool, isTodoTool, summarizeExploreGroup, type TimelineEntry } from "../timelineUtils";
-export { groupExecutionTraces, isTraceProcessItem, summarizeTraceHeader, truncateParamPreview, type ExecutionTraceGroup, type TurnTimelineBlock } from "../timelineUtils";
+export { groupExecutionTraces, type TurnTimelineBlock } from "../timelineUtils";
 import { IconCheck, IconChevronRight, IconCopy, IconDone, IconFailed, IconImage, IconSpinner, IconThinking, IconTools, IconEdit, IconFile, IconSearch, IconTerminal, IconGlobe, type Icon, type IconSize } from "../icons";
 import { Collapse, CollapseCaret, Tooltip } from "./Overlay";
 

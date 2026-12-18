@@ -54,7 +54,7 @@ test("assistant store saves, lists, renames uniquely, duplicates and deletes", a
     store.save(input("Reviewer"));
     assert.throws(() => store.save(input("reviewer")), /名称已存在/);
 
-    const second = store.save(input("测试工程师", { access: "read_only" }));
+    store.save(input("测试工程师", { access: "read_only" }));
     const list = store.list();
     assert.equal(list.length, 3);
     assert.deepEqual(new Set(list.map((item) => item.name)), new Set(["审查员", "测试工程师", "Reviewer"]));

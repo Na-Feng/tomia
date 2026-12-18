@@ -168,7 +168,6 @@ export interface WorkerRecord {
   idle_since?: string;
   pgid?: number;
   leases: Record<string, string>;
-  current_turn_id?: string;
 }
 
 export interface RunRecord {
@@ -340,13 +339,7 @@ export interface ThreadUsage {
 }
 
 import type { ImageGenerationToolHandlers } from "./image-service.js";
-export type { ImageOutputFormat } from "./image-gen.js";
-export type {
-  ImageGenerateToolInput,
-  ImageGenerateToolResult,
-  ImageGenerationToolHandlers,
-  ImageToolModelInfo,
-} from "./image-service.js";
+export type { ImageGenerationToolHandlers } from "./image-service.js";
 
 export interface SessionSpec {
   sessionId: string;

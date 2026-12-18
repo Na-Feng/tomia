@@ -63,7 +63,7 @@ export class PipelineStoreController {
       rpc<PipelineTasksPayload>("pipeline.tasks.list"),
       rpc<PipelineConfigPayload>("pipeline.config.get"),
     ]);
-    this.host.setState({ pipelineStatus: status, pipelineInitialized: status.initialized, pipelineTasks: tasks, pipelineConfig: config });
+    this.host.setState({ pipelineStatus: status, pipelineTasks: tasks, pipelineConfig: config });
   }
 
   async initPipeline(): Promise<{ created: string[]; pipeline: PipelineSpec }> {
@@ -74,7 +74,7 @@ export class PipelineStoreController {
 
   async loadPipelineConfig(): Promise<void> {
     const config = await rpc<PipelineConfigPayload>("pipeline.config.get");
-    this.host.setState({ pipelineConfig: config, pipelineInitialized: config.initialized });
+    this.host.setState({ pipelineConfig: config });
   }
 
   async savePipelineConfig(pipeline: PipelineSpec): Promise<PipelineSpec> {
@@ -160,7 +160,7 @@ export class PipelineStoreController {
   async mergeRun(runId: string, mode: "auto" | "ff-only" = "auto"): Promise<RunMergeResult> {
     const result = await rpc<RunMergeResult>("run.merge", { run_id: runId, mode });
     const [status] = await Promise.all([rpc<PipelineStatusPayload>("pipeline.status"), this.loadRunDetail(runId)]);
-    this.host.setState({ pipelineStatus: status, pipelineInitialized: status.initialized });
+    this.host.setState({ pipelineStatus: status });
     return result;
   }
 

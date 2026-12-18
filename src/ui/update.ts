@@ -192,13 +192,6 @@ export function dismissUpdateVersion(version: string): void {
   setState({ dismissedVersion: version });
 }
 
-export function clearDismissedUpdate(): void {
-  if (typeof localStorage !== "undefined") {
-    try { localStorage.removeItem(DISMISS_KEY); } catch { /* ignore */ }
-  }
-  setState({ dismissedVersion: null });
-}
-
 export async function checkForUpdates(force = false, options: { skipDesktop?: boolean } = {}): Promise<UpdateCheckInfo | null> {
   if (state.checking) return state.info;
   setState({ checking: true });

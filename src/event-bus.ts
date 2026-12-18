@@ -8,7 +8,7 @@ export class CommittedEventBus {
   private readonly unsubscribe: () => void;
   private closed = false;
 
-  constructor(private readonly db: Database, private readonly onSinkError?: (error: unknown, event: EventRecord) => void) {
+  constructor(db: Database, private readonly onSinkError?: (error: unknown, event: EventRecord) => void) {
     this.unsubscribe = db.onEvent((event) => this.dispatch(event));
   }
 
@@ -16,10 +16,6 @@ export class CommittedEventBus {
     if (this.closed) return () => undefined;
     this.sinks.add(sink);
     return () => { this.sinks.delete(sink); };
-  }
-
-  latestSeq(): number {
-    return this.db.latestSeq();
   }
 
   close(): void {

@@ -1,4 +1,4 @@
-import test from "node:test";
+import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -18,8 +18,10 @@ import type {
   WorkspaceStashEntry,
   WorkspaceWorktreeEntry,
 } from "../src/types.js";
-import { makeRepo, testRoot } from "./helpers.js";
+import { cleanup, makeRepo, testRoot } from "./helpers.js";
 import { TomiaClient } from "../src/rpc-client.js";
+
+after(cleanup);
 
 const TINY_PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",

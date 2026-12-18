@@ -184,8 +184,6 @@ export interface GenerateMagpieImageOptions {
   signal?: AbortSignal;
 }
 
-export type GenerateImageOptions = GenerateMagpieImageOptions;
-
 export interface GenerateMagpieImageResult {
   text: string;
   images: ImageAttachment[];

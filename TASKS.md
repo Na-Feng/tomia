@@ -4,9 +4,6 @@
 
 ## 1. 待办与已知遗留
 
-### 开发体验
-- [x] 修复 `vite.config.ts` 的 `/api` 代理前缀同时匹配 `/api.ts` 导致 `npm run dev:ui` 无法加载的问题（改为匹配 `^/api/`）。
-
 ### 架构整改残余
 - [ ] 补齐其余只读/低风险 RPC 方法与 MCP 工具参数的 Zod Schema 校验；收口 Web / Unix Socket / MCP 三通道权限一致性。
 - [ ] 将长驻引擎子进程（ACP / Codex `RpcProcess` 等）逐步迁入 `ProcessSupervisor` 统一监管。

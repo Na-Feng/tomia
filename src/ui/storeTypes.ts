@@ -56,9 +56,7 @@ export interface WorkbenchState {
   streamStatsByThread: Record<string, StreamStats>;
   appVersion?: string;
   daemonBuildId?: string;
-  buildMismatch?: boolean;
   taskDetail: TaskDetailPayload | null;
-  pipelineInitialized: boolean;
   pipelineStatus: PipelineStatusPayload | null;
   pipelineConfig: PipelineConfigPayload | null;
   pipelineTasks: PipelineTasksPayload | null;
@@ -70,8 +68,6 @@ export interface WorkbenchState {
   plannedDraftTasks: TaskBrief[] | null;
   branch: string;
   changes: WorkspaceFileChange[];
-  selectedFile: string | null;
-  diffText: string;
   discovery: DiscoverySnapshot | null;
   discoveryLoading: boolean;
   collabConfig: CollabConfig | null;

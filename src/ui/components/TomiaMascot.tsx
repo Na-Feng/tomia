@@ -3,7 +3,7 @@ import type { CollabRoleId } from "../../types";
 import { illustration, type IllustrationKey } from "../mascotAssets";
 
 export type MascotMood =
-  | "idle" | "loading" | "thinking" | "coding" | "happy" | "sleep"
+  | "idle" | "thinking" | "coding" | "happy" | "sleep"
   | "alert" | "idea" | "thinking-talk" | "waiting" | "shield" | "crown";
 
 export type MascotAccessory = "none" | "laptop" | "crown" | "pen" | "magnifier" | "pack" | "shield";
@@ -20,7 +20,6 @@ type MouthKind = "smile" | "grin" | "open" | "sleep" | "flat";
 
 const MOOD: Record<MascotMood, { eye: EyeKind; mouth: MouthKind }> = {
   idle: { eye: "normal", mouth: "smile" },
-  loading: { eye: "sparkle", mouth: "smile" },
   thinking: { eye: "sparkle", mouth: "flat" },
   coding: { eye: "focus", mouth: "smile" },
   happy: { eye: "happy", mouth: "grin" },
@@ -34,7 +33,7 @@ const MOOD: Record<MascotMood, { eye: EyeKind; mouth: MouthKind }> = {
 };
 
 const ACCESSORY: Record<MascotMood, MascotAccessory> = {
-  idle: "none", loading: "none", thinking: "none", coding: "laptop", happy: "none",
+  idle: "none", thinking: "none", coding: "laptop", happy: "none",
   sleep: "none", alert: "none", idea: "none", "thinking-talk": "none", waiting: "none",
   shield: "shield", crown: "crown",
 };
@@ -254,19 +253,16 @@ export function TomiaMascot({
   size = 32,
   alt = "",
   className = "",
-  motion = "none",
 }: {
   name?: MascotMood;
   role?: CollabRoleId;
   size?: number;
   alt?: string;
   className?: string;
-  motion?: "none" | "float" | "pulse" | "bounce" | "breathe";
 }) {
   const uid = useId().replace(/:/g, "");
   const mood = role ? ROLE[role].mood : name ?? "idle";
   const accessory = role ? ROLE[role].accessory : ACCESSORY[mood];
-  const motionClass = motion === "float" ? "animate-mascot-float" : motion === "pulse" ? "animate-pulse" : motion === "bounce" ? "animate-mascot-bounce" : motion === "breathe" ? "animate-mascot-breathe" : "";
   const furFill = S.fur;
   const earFill = S.aqua;
   return (
@@ -278,7 +274,7 @@ export function TomiaMascot({
       aria-label={alt || undefined}
       aria-hidden={alt ? undefined : true}
       focusable={false}
-      className={`select-none shrink-0 overflow-visible ${motionClass} ${className}`.trim()}
+      className={`select-none shrink-0 overflow-visible ${className}`.trim()}
       style={{ width: size, height: size }}
     >
       <Body mood={mood} accessory={accessory} furFill={furFill} tailFill={earFill} />

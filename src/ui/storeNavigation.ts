@@ -113,7 +113,6 @@ interface RoutePatch {
   activeTaskId?: string | null;
   lastWorkbenchRoute?: WorkbenchRoute;
   lastThreadId?: string;
-  selectedFile?: null;
   inspector?: { open: boolean; maximized: boolean; content: InspectorDoc; tab?: InspectorTab; focusAssistantRunId?: string };
 }
 
@@ -137,7 +136,6 @@ export function routeViewPatch(route: AppRoute, inspector: { open: boolean; maxi
     patch.activeRunId = null;
     patch.activeTaskId = null;
     patch.lastThreadId = route.threadId;
-    patch.selectedFile = null;
     threadToLoad = route.threadId;
   } else if (route.kind === "pipeline_new") {
     patch.activeKind = "pipeline_new";
@@ -162,7 +160,6 @@ export function routeViewPatch(route: AppRoute, inspector: { open: boolean; maxi
     patch.activeThreadId = null;
     patch.activeRunId = null;
     patch.activeTaskId = null;
-    patch.selectedFile = null;
   }
   const nextThreadId = route.kind === "thread" ? route.threadId : null;
   const content = inspector.content;

@@ -51,10 +51,6 @@ export class RuntimeLifecycle {
 
   constructor(private readonly hooks: RuntimeLifecycleHooks) {}
 
-  getState(): RuntimeState {
-    return this.state;
-  }
-
   isReady(): boolean {
     return this.state === "ready";
   }

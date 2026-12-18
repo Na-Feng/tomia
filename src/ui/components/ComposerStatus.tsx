@@ -4,25 +4,16 @@ import type { FusionUsage, QueuedMessageSummary, ThreadPermissionMode, ThreadRec
 import { formatCacheUsageSummary as formatCacheUsageSummaryBase } from "../composerStatusUtils";
 import { pathBaseName } from "../directoryPickerUtils";
 import { formatTokenCount } from "../formatUtils";
-import { effortTooltip as buildEffortTooltip, formatEffortLabel as buildEffortLabel } from "../effortUtils";
 import { shallowEqual, store, useWorkbenchSelector } from "../store";
 import { Collapse, Menu, Popover, Tooltip } from "./Overlay";
 import { TomiaMascot } from "./TomiaMascot";
 
 const DirectoryPickerModal = lazy(() => import("./DirectoryPickerModal").then((m) => ({ default: m.DirectoryPickerModal })));
 
+export { formatEffortLabel } from "../effortUtils";
+
 export function isTurnActive(thread: ThreadRecord | undefined): boolean {
   return Boolean(thread && (thread.status === "RUNNING" || thread.status === "WAITING_APPROVAL" || thread.status === "WAITING_INPUT"));
-}
-
-export { formatTokenCount } from "../formatUtils";
-
-export function formatTokens(n: number): string {
-  return formatTokenCount(n);
-}
-
-export function formatCacheUsageSummary(usage: ThreadUsage): string | undefined {
-  return formatCacheUsageSummaryBase(usage, formatTokens);
 }
 
 export function formatContextWindow(value?: number): string | undefined {
@@ -33,34 +24,26 @@ export function contextWindowTooltip(value: number): string {
   return `最大上下文容量：约 ${value.toLocaleString("en-US")} tokens（单次对话可容纳的文本与代码量）`;
 }
 
-export function formatEffortLabel(effort?: string): string {
-  return buildEffortLabel(effort);
-}
-
-export function effortTooltip(effort?: string): string {
-  return buildEffortTooltip(effort);
-}
-
 export function ContextUsage({ usage, fallbackWindow, fusionUsage }: { usage: ThreadUsage | undefined; fallbackWindow: number | undefined; fusionUsage?: FusionUsage }) {
   if (!usage) return null;
   const leadTotal = fusionUsage ? fusionUsage.lead.input_tokens + fusionUsage.lead.output_tokens : 0;
   const sidekickTotal = fusionUsage ? fusionUsage.sidekick.input_tokens + fusionUsage.sidekick.output_tokens : 0;
   const fusionNote = fusionUsage && (leadTotal > 0 || sidekickTotal > 0)
-    ? ` · 主控 ${formatTokens(leadTotal)}${fusionUsage.lead.cost_usd > 0 ? ` ($${fusionUsage.lead.cost_usd.toFixed(3)})` : ""} / 副手 ${formatTokens(sidekickTotal)}${fusionUsage.sidekick.cost_usd > 0 ? ` ($${fusionUsage.sidekick.cost_usd.toFixed(3)})` : ""}（卸载 ${Math.round((sidekickTotal / Math.max(1, leadTotal + sidekickTotal)) * 100)}%）`
+    ? ` · 主控 ${formatTokenCount(leadTotal)}${fusionUsage.lead.cost_usd > 0 ? ` ($${fusionUsage.lead.cost_usd.toFixed(3)})` : ""} / 副手 ${formatTokenCount(sidekickTotal)}${fusionUsage.sidekick.cost_usd > 0 ? ` ($${fusionUsage.sidekick.cost_usd.toFixed(3)})` : ""}（卸载 ${Math.round((sidekickTotal / Math.max(1, leadTotal + sidekickTotal)) * 100)}%）`
     : "";
-  const cacheSummary = formatCacheUsageSummaryBase(usage, formatTokens);
-  const totals = `本会话累计 输入 ${formatTokens(usage.input_tokens)} / 输出 ${formatTokens(usage.output_tokens)}${usage.cost_usd > 0 ? ` · $${usage.cost_usd.toFixed(2)}` : ""}${fusionNote}${cacheSummary ? ` · ${cacheSummary}` : ""}`;
+  const cacheSummary = formatCacheUsageSummaryBase(usage, formatTokenCount);
+  const totals = `本会话累计 输入 ${formatTokenCount(usage.input_tokens)} / 输出 ${formatTokenCount(usage.output_tokens)}${usage.cost_usd > 0 ? ` · $${usage.cost_usd.toFixed(2)}` : ""}${fusionNote}${cacheSummary ? ` · ${cacheSummary}` : ""}`;
   if (usage.context_tokens === undefined) {
     return (
       <Tooltip content={totals}>
-        <span tabIndex={0} className="flex items-center gap-1 text-2xs tabular-nums text-[var(--muted)]">{formatTokens(usage.input_tokens + usage.output_tokens)}</span>
+        <span tabIndex={0} className="flex items-center gap-1 text-2xs tabular-nums text-[var(--muted)]">{formatTokenCount(usage.input_tokens + usage.output_tokens)}</span>
       </Tooltip>
     );
   }
   const window = usage.context_window ?? fallbackWindow;
   const ratio = window ? Math.min(1, usage.context_tokens / window) : undefined;
   const color = ratio === undefined || ratio < 0.8 ? "var(--muted)" : ratio < 0.95 ? "var(--warn)" : "var(--err)";
-  const tip = `上下文 ${formatTokens(usage.context_tokens)}${window ? ` / ${formatTokens(window)}` : ""} · ${totals}`;
+  const tip = `上下文 ${formatTokenCount(usage.context_tokens)}${window ? ` / ${formatTokenCount(window)}` : ""} · ${totals}`;
   const circumference = 2 * Math.PI * 6;
   return (
     <Tooltip content={tip}>
@@ -71,7 +54,7 @@ export function ContextUsage({ usage, fallbackWindow, fusionUsage }: { usage: Th
             <circle cx="8" cy="8" r="6" fill="none" stroke={color} strokeWidth="1.5" strokeLinecap="round" strokeDasharray={circumference} strokeDashoffset={circumference * (1 - ratio)} />
           </svg>
         )}
-        <span>{ratio !== undefined ? `${Math.round(ratio * 100)}%` : formatTokens(usage.context_tokens)}</span>
+        <span>{ratio !== undefined ? `${Math.round(ratio * 100)}%` : formatTokenCount(usage.context_tokens)}</span>
       </span>
     </Tooltip>
   );

@@ -46,8 +46,6 @@ class CollabCancelled extends Error {
   constructor() { super("协作运行已取消"); }
 }
 
-export { buildCollabSummary } from "./collab-utils.js";
-
 export class CollabManager {
   private readonly activeRuns = new Map<string, ActiveRun>();
   private readonly drivers = new Set<Promise<void>>();

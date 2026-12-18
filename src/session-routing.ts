@@ -5,7 +5,7 @@ import { discoverExternalMcpServers } from "./external-mcp.js";
 import { assertEngineProviderSource, type ProviderStore } from "./providers.js";
 import { collectSessionSkillDirs } from "./skills.js";
 
-export { ANTIGRAVITY_NATIVE_ONLY_ERROR, assertEngineProviderSource } from "./providers.js";
+export { assertEngineProviderSource } from "./providers.js";
 import { buildWorkerEnvironment } from "./session-env.js";
 import type { DiscoveredModel, EngineName, EnvironmentSpec, ProviderSource, RoleSpec, SessionSpec, WorkerRecord } from "./types.js";
 

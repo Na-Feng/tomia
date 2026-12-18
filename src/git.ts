@@ -137,10 +137,6 @@ export async function changedFiles(cwd: string, base: string, head: string): Pro
   return output ? output.split("\0").filter(Boolean) : [];
 }
 
-export async function diff(cwd: string, base: string, head: string): Promise<string> {
-  return git(cwd, ["diff", "--no-ext-diff", "--unified=3", base, head]);
-}
-
 export async function removeWorktree(root: string, path: string, options: { deleteBranch?: string } = {}): Promise<void> {
   await withRepoGitLock(root, async () => {
     const result = await runGit(root, ["worktree", "remove", "--force", path]);

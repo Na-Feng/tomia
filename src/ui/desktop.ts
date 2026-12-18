@@ -124,11 +124,6 @@ export function notifyDesktopEvent(
   dispatchNotificationEvent(event, normalized, onClickTarget ? { onClickTarget } : {});
 }
 
-export function bindDesktopFocusThread(onSelectThread: (threadId: string) => void): () => void {
-  const bridge = getDesktopBridge();
-  return bridge?.onFocusThread ? bridge.onFocusThread(onSelectThread) : () => undefined;
-}
-
 export function bindDesktopFocusTarget(onTarget: (target: DesktopFocusTarget) => void): () => void {
   const bridge = getDesktopBridge();
   if (bridge?.onFocusTarget) return bridge.onFocusTarget(onTarget);

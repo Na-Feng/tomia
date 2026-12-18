@@ -25,9 +25,4 @@ export class EntityStore {
   setDependency(taskId: string, dependsOn: string): void {
     this.connection.raw.prepare("INSERT OR IGNORE INTO task_deps(task_id,depends_on) VALUES(?,?)").run(taskId, dependsOn);
   }
-
-  dependencies(taskId: string): string[] {
-    const rows = this.connection.raw.prepare("SELECT depends_on FROM task_deps WHERE task_id=?").all(taskId) as Array<{ depends_on: string }>;
-    return rows.map((row) => row.depends_on);
-  }
 }

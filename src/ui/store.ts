@@ -5,8 +5,7 @@ import type {
 } from "../types";
 import { EventStream, UnauthorizedError, loginWithToken, rpc, scrubTokenFromUrl, workspaceImageUrl } from "./api";
 import { isPreviewableImagePath } from "./markdown";
-import { readBrowserRoute, syncBrowserUrl } from "./router";
-import type { AppRoute, InspectorDoc, SettingsTab, WorkbenchRoute } from "./router";
+import { readBrowserRoute, syncBrowserUrl, type AppRoute, type InspectorDoc, type SettingsTab, type WorkbenchRoute } from "./router";
 import { reconcileBootstrapRoute, routeViewPatch } from "./storeNavigation";
 import { bindDesktopFocusTarget, pickDesktopDirectory, type DesktopFocusTarget } from "./desktop";
 import { checkForUpdatesAuto } from "./update";
@@ -14,18 +13,17 @@ import { applyDurableEvent, mergeThreadItem, reconcileThreadsList, refreshThread
 import { PipelineStoreController } from "./pipelineStore";
 import { useStoreSelector } from "./storeHooks";
 import type { ModelSelection } from "./components/ModelSelector";
-export { shallowEqual, subscribeNowTick, useMediaQuery, useNowTick } from "./storeHooks";
-import { applyDomTheme, formatRpcError, loadInspectorOpen, loadInspectorTab, loadPreferences, type InspectorTab, loadSavedDraftModel, loadSavedTheme, resolveBootstrapWorkspaceCandidates, resolveDraftStateWhenNoWorkspace, resolveInitialDraftModel, resolveNewThreadDraftPatch, threadConfigureInput, upsertById } from "./storeTypes";
-import type {
-  BootstrapResult, DirectoryBrowseResult, DraftModelSpec, StreamStats, ThemeMode, ThreadConfigureInput, ThreadCreateInput, UserPreferences, WorkerQueueMessage, WorkspaceInspectResult, WorkbenchState,
+export { shallowEqual, useMediaQuery, useNowTick } from "./storeHooks";
+import {
+  applyDomTheme, formatRpcError, loadInspectorOpen, loadInspectorTab, loadPreferences, loadSavedDraftModel, loadSavedTheme,
+  resolveBootstrapWorkspaceCandidates, resolveDraftStateWhenNoWorkspace, resolveInitialDraftModel, resolveNewThreadDraftPatch,
+  threadConfigureInput, upsertById,
+  type BootstrapResult, type DirectoryBrowseResult, type DraftModelSpec, type InspectorTab, type StreamStats, type ThemeMode,
+  type ThreadConfigureInput, type ThreadCreateInput, type UserPreferences, type WorkerQueueMessage, type WorkspaceInspectResult, type WorkbenchState,
 } from "./storeTypes";
 
-export type { AppRoute, InspectorDoc, SettingsTab, WorkbenchRoute } from "./router";
-export type {
-  DirectoryBrowseResult, DraftModelSpec, PipelineConfigPayload, PipelineStatusPayload, PipelineTasksPayload, RunDetailPayload, RunDiffPayload,
-  RunMergeResult, StreamStats, TaskDetailPayload, ThemeMode, UserPreferences, WorkerQueueMessage, WorkspaceInspectResult, WorkbenchState,
-} from "./storeTypes";
-export type { ActiveKind } from "./storeNavigation";
+export type { SettingsTab } from "./router";
+export type { DirectoryBrowseResult, RunMergeResult, StreamStats, WorkerQueueMessage, WorkspaceInspectResult } from "./storeTypes";
 
 declare const __TOMIA_UI_BUILD_ID__: string | undefined;
 
@@ -48,9 +46,9 @@ class WorkbenchStore {
     draftInteractionMode: loadPreferences().defaultInteractionMode, draftPermissionMode: loadPreferences().defaultPermissionMode,
     queuedByThread: {}, itemsByThread: {}, liveDeltaByThread: {}, livePhaseByThread: {}, liveThinkingByThread: {}, liveToolOutputByKey: {}, promptSuggestionByThread: {},
     filePreview: null, streamStatsByThread: {}, taskDetail: null,
-    pipelineInitialized: false, pipelineStatus: null, pipelineConfig: null, pipelineTasks: null,
+    pipelineStatus: null, pipelineConfig: null, pipelineTasks: null,
     runDetail: null, runDiff: null, runDiffSelectedFile: null, runReport: null, planningActive: false, plannedDraftTasks: null,
-    branch: "", changes: [], selectedFile: null, diffText: "", discovery: null, discoveryLoading: false,
+    branch: "", changes: [], discovery: null, discoveryLoading: false,
     collabConfig: null, collabRunsByThread: {}, draftCollabOverrides: {}, fusionConfig: null, draftFusionOverrides: {}, assistants: [], prefs: loadPreferences(), presets: [],
     route: initialRoute, lastWorkbenchRoute: initialWorkbenchRoute, lastThreadId: initialThreadId, settingsDirty: false,
     inspector: { open: loadInspectorOpen(), maximized: false, content: { kind: "diff" }, tab: loadInspectorTab() },
@@ -151,10 +149,10 @@ class WorkbenchStore {
       this.threadsVersion += 1;
       this.set({
         auth: "ready", error: buildMismatch ? "前端已更新但守护进程未重启，请运行 tomia daemon stop && tomia daemon start" : undefined,
-        appVersion: data.app_version, daemonBuildId: data.daemon_build_id, buildMismatch, project: data.project, threads: reconcileThreadsList(this.state.threads, data.threads),
+        appVersion: data.app_version, daemonBuildId: data.daemon_build_id, project: data.project, threads: reconcileThreadsList(this.state.threads, data.threads),
         archivedCount: data.archived_count ?? this.state.archivedCount, archivedRevision: this.state.archivedRevision + 1,
         recentWorkspaces: data.recent_workspaces ?? [], runs: data.runs, tasks: data.tasks, workers: data.workers ?? [], approvals: data.approvals,
-        pipelineInitialized: data.pipeline_initialized ?? false, appliedSeq: data.latest_seq,
+        appliedSeq: data.latest_seq,
         collabConfig: data.collab_config ?? this.state.collabConfig, fusionConfig: data.fusion_config ?? this.state.fusionConfig, assistants: data.assistants ?? this.state.assistants,
         route, lastWorkbenchRoute, lastThreadId, activeKind, activeThreadId, activeRunId, activeTaskId,
       });
@@ -265,7 +263,6 @@ class WorkbenchStore {
   async initPipeline(): Promise<{ created: string[]; pipeline: PipelineSpec }> { return this.pipeline.initPipeline(); }
   async loadPipelineConfig(): Promise<void> { return this.pipeline.loadPipelineConfig(); }
   async savePipelineConfig(pipeline: PipelineSpec): Promise<PipelineSpec> { return this.pipeline.savePipelineConfig(pipeline); }
-  async loadPipelineTasks(): Promise<void> { return this.pipeline.loadPipelineTasks(); }
   async savePipelineTasks(tasks: TaskBrief[], replaceAll = false): Promise<TaskBrief[]> { return this.pipeline.savePipelineTasks(tasks, replaceAll); }
   async deletePipelineTask(id: string): Promise<void> { return this.pipeline.deletePipelineTask(id); }
   async planRequirement(requirement: string, roleOverride?: Partial<RoleSpec>): Promise<TaskBrief[]> { return this.pipeline.planRequirement(requirement, roleOverride); }
@@ -381,7 +378,7 @@ class WorkbenchStore {
     const draft = resolveNewThreadDraftPatch(workspacePath, this.state.draftWorkspace, this.state.recentWorkspaces, this.state.prefs);
     const reqId = ++this.draftWorkspaceSeq;
     this.set({
-      route, lastWorkbenchRoute: route, selectedFile: null, diffText: "", changes: [], error: undefined,
+      route, lastWorkbenchRoute: route, changes: [], error: undefined,
       activeKind: "thread", activeThreadId: null, activeRunId: null, activeTaskId: null,
       ...draft, draftCollabOverrides: {},
       ...(content.kind === "collab_doc" ? { inspector: { ...this.state.inspector, content: { kind: "diff" } } } : {}),
@@ -478,7 +475,6 @@ class WorkbenchStore {
 
   async resetFusionSidekick(threadId: string): Promise<void> { await rpc("fusion.sidekick.reset", { thread_id: threadId }); await this.loadThread(threadId); }
   async resumeCollab(threadId: string): Promise<void> { await rpc("collab.resume", { thread_id: threadId }); await this.loadThread(threadId); }
-  async stopCollab(threadId: string): Promise<void> { await rpc("collab.stop", { thread_id: threadId }); await this.loadThread(threadId); }
 
   async cancelQueuedMessage(threadId: string, messageId: string): Promise<QueuedMessageSummary | null> {
     const res = await rpc<{ removed: QueuedMessageSummary | null; queued_messages: QueuedMessageSummary[] }>("thread.queue.cancel", { thread_id: threadId, message_id: messageId });
@@ -544,7 +540,7 @@ class WorkbenchStore {
       ? this.state.unreadCompletedThreadIds.filter((id) => id !== threadId)
       : undefined;
     this.set({
-      route, lastWorkbenchRoute: route, lastThreadId: threadId, selectedFile: null, error: undefined,
+      route, lastWorkbenchRoute: route, lastThreadId: threadId, error: undefined,
       activeKind: "thread", activeThreadId: threadId, activeRunId: null, activeTaskId: null,
       ...(clearedUnread ? { unreadCompletedThreadIds: clearedUnread } : {}),
       ...(content.kind === "collab_doc" && content.threadId !== threadId ? { inspector: { ...this.state.inspector, content: { kind: "diff" } } } : {}),
@@ -592,7 +588,7 @@ class WorkbenchStore {
     const route: WorkbenchRoute = { view: "workbench", kind: "thread", threadId: thread.id };
     const content = this.state.inspector.content;
     this.set({
-      threads, recentWorkspaces, route, lastWorkbenchRoute: route, lastThreadId: thread.id, selectedFile: null, error: undefined,
+      threads, recentWorkspaces, route, lastWorkbenchRoute: route, lastThreadId: thread.id, error: undefined,
       activeKind: "thread", activeThreadId: thread.id, activeRunId: null, activeTaskId: null,
       itemsByThread: { ...this.state.itemsByThread, [thread.id]: [] },
       ...(content.kind === "collab_doc" && content.threadId !== thread.id ? { inspector: { ...this.state.inspector, content: { kind: "diff" } } } : {}),
@@ -706,11 +702,6 @@ class WorkbenchStore {
     }
   }
 
-  async startRunFromTasks(): Promise<void> {
-    await rpc("run.start_from_tasks");
-    await this.bootstrap();
-  }
-
   async runAction(action: "pause" | "resume" | "cancel", runId: string): Promise<void> { return this.pipeline.runAction(action, runId); }
 
   async taskAction(action: "retry" | "skip", taskId: string): Promise<void> { return this.pipeline.taskAction(action, taskId); }
@@ -718,14 +709,9 @@ class WorkbenchStore {
   async refreshWorkspace(threadId: string | null): Promise<void> {
     try {
       const res = await rpc<{ branch: string; files: WorkspaceFileChange[] }>("workspace.changes", threadId ? { thread_id: threadId } : {});
-      const selected = this.state.selectedFile && res.files.some((f) => f.path === this.state.selectedFile)
-        ? this.state.selectedFile
-        : (res.files[0]?.path ?? null);
-      this.set({ branch: res.branch, changes: res.files, selectedFile: selected });
-      if (selected) await this.loadDiff(threadId, selected);
-      else this.set({ diffText: "" });
+      this.set({ branch: res.branch, changes: res.files });
     } catch {
-      this.set({ branch: "", changes: [], selectedFile: null, diffText: "" });
+      this.set({ branch: "", changes: [] });
     }
   }
 
@@ -738,7 +724,6 @@ class WorkbenchStore {
       return;
     }
     this.set({ inspector: { ...this.state.inspector, open: true, content: { kind: "diff" }, tab: "changes" } });
-    await this.selectFile(file);
   }
 
   async openFilePreview(path: string, line?: number): Promise<void> {
@@ -781,16 +766,6 @@ class WorkbenchStore {
 
   openSandboxPreview(payload: { title: string; lang: "html" | "svg"; code: string }): void {
     this.set({ inspector: { ...this.state.inspector, open: true, content: { kind: "preview", ...payload }, tab: "files" } });
-  }
-
-  async selectFile(file: string): Promise<void> {
-    this.set({ selectedFile: file });
-    await this.loadDiff(this.state.activeKind === "thread" ? this.state.activeThreadId : null, file);
-  }
-
-  async loadDiff(threadId: string | null, file?: string): Promise<void> {
-    const res = await rpc<{ diff: string }>("workspace.diff", { ...(threadId ? { thread_id: threadId } : {}), ...(file ? { file } : {}) });
-    this.set({ diffText: res.diff });
   }
 
   async mergeWorktree(threadId: string): Promise<{ status: "merged" | "conflict"; message?: string }> {

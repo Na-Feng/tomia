@@ -85,7 +85,6 @@ export function findFreeLoopbackPort(): Promise<number> {
 export class SshTunnelManager {
   private readonly tunnels = new Map<string, TunnelRecord>();
   private readonly pending = new Map<string, Promise<SshTunnelInfo>>();
-  private readonly states = new Map<string, { state: ConnectionStatus; error?: string }>();
 
   constructor(private readonly onStateChange?: (id: string, state: ConnectionStatus, error?: string) => void) {}
 
@@ -137,10 +136,6 @@ export class SshTunnelManager {
     const results = await Promise.allSettled([...this.tunnels.keys()].map((id) => this.disconnect(id)));
     const failed = results.find((result) => result.status === "rejected");
     if (failed?.status === "rejected") throw failed.reason instanceof Error ? failed.reason : new Error(String(failed.reason));
-  }
-
-  getState(id: string): { state: ConnectionStatus; error?: string } {
-    return this.states.get(id) ?? { state: "idle" };
   }
 
   private async establish(profile: SshConnectionProfile, tokenOverride?: string): Promise<SshTunnelInfo> {
@@ -257,7 +252,6 @@ export class SshTunnelManager {
   }
 
   private emit(id: string, state: ConnectionStatus, error?: string): void {
-    this.states.set(id, { state, ...(error ? { error } : {}) });
     this.onStateChange?.(id, state, error);
   }
 }
