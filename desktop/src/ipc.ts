@@ -1,7 +1,7 @@
 import { BrowserWindow, dialog, ipcMain, Notification, shell, type IpcMainInvokeEvent, type WebContents } from "electron";
 import type {
-  DesktopDiagnosticsMeta, DesktopExportDiagnosticsInput, DesktopExportDiagnosticsResult,
-  DesktopNotifyPayload, DesktopRendererErrorPayload, DesktopThemeMode, DesktopUpdateState, WindowConnectionMeta,
+  DesktopAttentionLevel, DesktopDiagnosticsMeta, DesktopExportDiagnosticsInput, DesktopExportDiagnosticsResult,
+  DesktopFocusTarget, DesktopNotifyPayload, DesktopRendererErrorPayload, DesktopThemeMode, DesktopUpdateState, WindowConnectionMeta,
 } from "./types.js";
 
 export interface DesktopIpcContext {
@@ -13,6 +13,9 @@ export interface DesktopIpcContext {
   downloadUpdate?: () => DesktopUpdateState | void | Promise<DesktopUpdateState | void>;
   installUpdate?: () => boolean;
   setTheme?: (theme: DesktopThemeMode) => void;
+  requestAttention?: (sender: WebContents, level: DesktopAttentionLevel) => boolean;
+  setBadge?: (count: number) => boolean;
+  openNotificationSettings?: () => Promise<boolean> | boolean;
   openLogsDir?: () => Promise<boolean> | boolean;
   exportDiagnostics?: (sender: WebContents, input?: DesktopExportDiagnosticsInput) => Promise<DesktopExportDiagnosticsResult>;
   reportRendererError?: (sender: WebContents, payload: DesktopRendererErrorPayload) => boolean;
@@ -48,18 +51,45 @@ export function registerDesktopIpc(context: DesktopIpcContext): void {
 
   ipcMain.handle("desktop:notify", (event, payload) => {
     if (!isNotifyPayload(payload)) throw new Error("notification payload requires title and body");
+    if (!Notification.isSupported()) return false;
     const sender = event.sender;
     const notification = new Notification({ title: payload.title, body: payload.body });
     notification.on("click", () => {
       const window = BrowserWindow.fromWebContents(sender);
-      if (!window) return;
+      if (!window || window.isDestroyed()) return;
       if (window.isMinimized()) window.restore();
       window.show();
       window.focus();
+      const target: DesktopFocusTarget = {
+        ...(payload.threadId ? { threadId: payload.threadId } : {}),
+        ...(payload.runId ? { runId: payload.runId } : {}),
+        ...(payload.taskId ? { taskId: payload.taskId } : {}),
+      };
+      if (target.threadId || target.runId || target.taskId) {
+        window.webContents.send("desktop:focus-target", target);
+      }
       if (payload.threadId) window.webContents.send("desktop:focus-thread", payload.threadId);
     });
     notification.show();
     return true;
+  });
+
+  ipcMain.handle("desktop:request-attention", (event, level) => {
+    if (level !== null && level !== "informational" && level !== "critical") {
+      throw new Error(`Invalid attention level: ${String(level)}`);
+    }
+    return context.requestAttention?.(event.sender, level) ?? false;
+  });
+
+  ipcMain.handle("desktop:set-badge", (_event, count) => {
+    if (typeof count !== "number" || !Number.isFinite(count) || count < 0) {
+      throw new Error(`Invalid badge count: ${String(count)}`);
+    }
+    return context.setBadge?.(Math.min(999, Math.trunc(count))) ?? false;
+  });
+
+  ipcMain.handle("desktop:open-notification-settings", async () => {
+    return await context.openNotificationSettings?.() ?? false;
   });
 
   ipcMain.handle("desktop:open-connection-manager", () => {
@@ -134,7 +164,11 @@ function requireLocalConnection(event: IpcMainInvokeEvent, context: DesktopIpcCo
 function isNotifyPayload(payload: unknown): payload is DesktopNotifyPayload {
   if (typeof payload !== "object" || payload === null) return false;
   const record = payload as Record<string, unknown>;
-  return typeof record.title === "string" && typeof record.body === "string" && (record.threadId === undefined || typeof record.threadId === "string");
+  return typeof record.title === "string"
+    && typeof record.body === "string"
+    && (record.threadId === undefined || typeof record.threadId === "string")
+    && (record.runId === undefined || typeof record.runId === "string")
+    && (record.taskId === undefined || typeof record.taskId === "string");
 }
 
 export interface ManagerIpcContext {

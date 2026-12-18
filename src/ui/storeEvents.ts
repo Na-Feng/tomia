@@ -1,5 +1,6 @@
 import type { AssistantRecord, CollabConfig, FusionConfig, QueuedMessageSummary, EventRecord, ThreadItemRecord, ThreadRecord, ThreadUsage } from "../types.js";
-import { notifyDesktopEvent } from "./desktop.js";
+import { notifyDesktopEvent, type DesktopFocusTarget } from "./desktop.js";
+import { isThreadFocusedOnScreen } from "./notifications.js";
 import type { WorkbenchState } from "./storeTypes.js";
 import { rpc } from "./api.js";
 
@@ -19,6 +20,7 @@ export interface StoreEventsHost {
   threadsVersion: number;
   scheduleThreadsRefresh(): void;
   scheduleThreadReload(threadId: string): void;
+  onNotificationClick?: (target: DesktopFocusTarget) => void;
 }
 
 export function reconcileThreadsList(prev: ThreadRecord[], incoming: ThreadRecord[]): ThreadRecord[] {
@@ -46,20 +48,36 @@ function applyThreadPatch(host: StoreEventsHost, threadId: string, patch: Partia
   if (threads !== host.state.threads) host.set({ threads });
 }
 
+function addUnreadThread(list: string[] | undefined, threadId: string): string[] | undefined {
+  const current = list ?? [];
+  if (current.includes(threadId)) return undefined;
+  return [...current, threadId];
+}
+
+function removeUnreadThread(list: string[] | undefined, threadId: string): string[] | undefined {
+  const current = list ?? [];
+  if (!current.includes(threadId)) return undefined;
+  return current.filter((id) => id !== threadId);
+}
+
 export function applyDurableEvent(host: StoreEventsHost, event: EventRecord): void {
   host.lastStreamActivityAt = Date.now();
   if (event.seq <= host.state.appliedSeq) return;
   host.set({ appliedSeq: event.seq });
   const threadId = typeof event.payload.thread_id === "string" ? event.payload.thread_id : undefined;
   const eventThread = threadId ? host.state.threads.find((thread) => thread.id === threadId) : host.state.threads.find((thread) => thread.worker_id === event.worker_id);
+  const taskId = typeof event.payload.task_id === "string" ? event.payload.task_id : event.task_id;
+  const eventTask = taskId ? (host.state.tasks ?? []).find((task) => task.id === taskId) : undefined;
   const notifyEvent = threadId || !eventThread ? event : { ...event, payload: { ...event.payload, thread_id: eventThread.id } };
-  notifyDesktopEvent(notifyEvent, eventThread?.title);
+  notifyDesktopEvent(notifyEvent, { threadTitle: eventThread?.title, taskTitle: eventTask?.brief.title }, host.onNotificationClick);
   if (threadId && event.type === "thread.running") {
     host.startStreamStats(threadId);
     applyThreadPatch(host, threadId, { status: "RUNNING", error: undefined });
+    const nextUnread = removeUnreadThread(host.state.unreadCompletedThreadIds, threadId);
     host.set({
       livePhaseByThread: { ...host.state.livePhaseByThread, [threadId]: { phase: "starting" } },
       promptSuggestionByThread: { ...host.state.promptSuggestionByThread, [threadId]: undefined },
+      ...(nextUnread ? { unreadCompletedThreadIds: nextUnread } : {}),
     });
   }
   if (threadId && event.type === "thread.waiting") {
@@ -83,10 +101,16 @@ export function applyDurableEvent(host: StoreEventsHost, event: EventRecord): vo
       status: event.type === "thread.idle" ? "IDLE" : "ERROR",
       ...(event.type === "thread.failed" && typeof event.payload.error === "string" ? { error: event.payload.error } : {}),
     });
+    const markUnread = event.type === "thread.idle"
+      && event.payload.outcome === "done"
+      && !threadId.startsWith("ptask:")
+      && !isThreadFocusedOnScreen(host.state.activeThreadId ?? null, host.state.activeKind ?? "thread", host.state.route?.view ?? "workbench", threadId);
+    const nextUnread = markUnread ? addUnreadThread(host.state.unreadCompletedThreadIds, threadId) : undefined;
     host.set({
       livePhaseByThread: { ...host.state.livePhaseByThread, [threadId]: undefined },
       liveThinkingByThread: { ...host.state.liveThinkingByThread, [threadId]: undefined },
       liveToolOutputByKey: outputs,
+      ...(nextUnread ? { unreadCompletedThreadIds: nextUnread } : {}),
       ...(event.type === "thread.failed" ? { promptSuggestionByThread: { ...host.state.promptSuggestionByThread, [threadId]: undefined } } : {}),
     });
   }
@@ -104,6 +128,10 @@ export function applyDurableEvent(host: StoreEventsHost, event: EventRecord): vo
   if (event.type.startsWith("collab.")) {
     if (event.type === "collab.config.saved" && event.payload.config) host.set({ collabConfig: event.payload.config as CollabConfig });
     else {
+      if (event.type === "collab.completed" && threadId && !isThreadFocusedOnScreen(host.state.activeThreadId ?? null, host.state.activeKind ?? "thread", host.state.route?.view ?? "workbench", threadId)) {
+        const nextUnread = addUnreadThread(host.state.unreadCompletedThreadIds, threadId);
+        if (nextUnread) host.set({ unreadCompletedThreadIds: nextUnread });
+      }
       host.threadsVersion += 1;
       host.scheduleThreadsRefresh();
       if (threadId && threadId === host.state.activeThreadId) {
@@ -170,9 +198,11 @@ export function applyDurableEvent(host: StoreEventsHost, event: EventRecord): vo
   if (event.type === "thread.deleted" && threadId) {
     host.threadsVersion += 1;
     const wasArchived = event.payload.was_archived === true;
+    const nextUnread = removeUnreadThread(host.state.unreadCompletedThreadIds, threadId);
     host.set({
       threads: host.state.threads.filter((item) => item.id !== threadId),
       archivedRevision: (host.state.archivedRevision ?? 0) + 1,
+      ...(nextUnread ? { unreadCompletedThreadIds: nextUnread } : {}),
       ...(wasArchived ? { archivedCount: Math.max(0, (host.state.archivedCount ?? 0) - 1) } : {}),
     });
     if (host.state.activeThreadId === threadId) host.startNewThreadDraft();
@@ -181,8 +211,10 @@ export function applyDurableEvent(host: StoreEventsHost, event: EventRecord): vo
   if (event.type === "thread.archived" && threadId) {
     host.threadsVersion += 1;
     const existed = host.state.threads.some((item) => item.id === threadId);
+    const nextUnread = removeUnreadThread(host.state.unreadCompletedThreadIds, threadId);
     host.set({
       ...(existed ? { threads: host.state.threads.filter((item) => item.id !== threadId), archivedCount: (host.state.archivedCount ?? 0) + 1 } : {}),
+      ...(nextUnread ? { unreadCompletedThreadIds: nextUnread } : {}),
       archivedRevision: (host.state.archivedRevision ?? 0) + 1,
     });
     if (host.state.activeThreadId === threadId) host.startNewThreadDraft();

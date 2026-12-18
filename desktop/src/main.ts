@@ -13,6 +13,7 @@ import { computeTrayPopoverBounds, renderTrayPopoverPage, TRAY_POPOVER_MAX_HEIGH
 import { DesktopUpdateController } from "./updater.js";
 import { SshTunnelManager } from "./ssh-tunnel.js";
 import { readWindowStateFile, resolveWindowState, writeWindowStateFile } from "./window-state.js";
+import { createWindowAttention, notificationSettingsUrl, resolveMacBundleId } from "./window-attention.js";
 import type { ConnectionProfile, ConnectionStatus, DaemonReadyInfo, DesktopThemeMode, DesktopUpdateState, TrayPopoverState, WindowConnectionMeta } from "./types.js";
 
 const { autoUpdater } = electronUpdaterPkg as typeof import("electron-updater");
@@ -24,6 +25,13 @@ const connectionByWebContents = new Map<number, WindowConnectionMeta>();
 const workspaceWindows = new Set<BrowserWindow>();
 const windowsByConnection = new Map<string, Set<BrowserWindow>>();
 const connectionStates = new Map<string, { state: ConnectionStatus; error?: string }>();
+const windowAttention = createWindowAttention({
+  platform: process.platform,
+  dock: {
+    bounce: (type) => app.dock?.bounce(type) ?? -1,
+    cancelBounce: (id) => { app.dock?.cancelBounce(id); },
+  },
+});
 
 let connectionStore: ConnectionStore | undefined;
 let sshTunnels: SshTunnelManager | undefined;
@@ -131,6 +139,7 @@ export function openWorkspaceWindow(meta: WindowConnectionMeta, targetUrl: strin
   window.on("move", persistState);
   window.on("maximize", persistState);
   window.on("unmaximize", persistState);
+  window.on("focus", () => { windowAttention(window, null); });
   window.once("ready-to-show", () => window.show());
   window.on("close", (event) => {
     if (!quitting && workspaceWindows.size === 1 && workspaceWindows.has(window)) {
@@ -139,6 +148,7 @@ export function openWorkspaceWindow(meta: WindowConnectionMeta, targetUrl: strin
     }
   });
   window.on("closed", () => {
+    windowAttention(window, null);
     if (persistTimer) clearTimeout(persistTimer);
     workspaceWindows.delete(window);
     removeWindowForConnection(meta.id, window);
@@ -760,6 +770,29 @@ async function bootstrap(): Promise<void> {
       downloadUpdate: () => desktopUpdater?.downloadUpdate(),
       installUpdate: () => desktopUpdater?.installUpdate() ?? false,
       setTheme: (theme) => applyDesktopTheme(theme, true),
+      requestAttention: (sender, level) => {
+        const target = BrowserWindow.fromWebContents(sender);
+        return windowAttention(target ?? undefined, level);
+      },
+      setBadge: (count) => {
+        try {
+          if (process.platform === "darwin") app.dock?.setBadge(count > 0 ? String(count) : "");
+          if (typeof app.setBadgeCount === "function") app.setBadgeCount(count);
+          return true;
+        } catch {
+          return false;
+        }
+      },
+      openNotificationSettings: async () => {
+        const url = notificationSettingsUrl(process.platform, process.platform === "darwin" ? resolveMacBundleId() : undefined);
+        if (!url) return false;
+        try {
+          await shell.openExternal(url);
+          return true;
+        } catch {
+          return false;
+        }
+      },
       openLogsDir: () => diagnostics.openLogsDir(),
       exportDiagnostics: (sender, input) => diagnostics.exportBundle(sender, input),
       reportRendererError: (sender, payload) => diagnostics.recordRendererError(sender, payload),

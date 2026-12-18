@@ -62,7 +62,17 @@ export interface DesktopNotifyPayload {
   title: string;
   body: string;
   threadId?: string;
+  runId?: string;
+  taskId?: string;
 }
+
+export interface DesktopFocusTarget {
+  threadId?: string;
+  runId?: string;
+  taskId?: string;
+}
+
+export type DesktopAttentionLevel = "informational" | "critical" | null;
 
 export type DesktopThemeMode = "system" | "light" | "dark";
 

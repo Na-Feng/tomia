@@ -28,6 +28,7 @@ export interface WorkbenchState {
   project: string;
   appliedSeq: number;
   threads: ThreadRecord[];
+  unreadCompletedThreadIds: string[];
   archivedCount: number;
   archivedRevision: number;
   recentWorkspaces: BoundWorkspace[];

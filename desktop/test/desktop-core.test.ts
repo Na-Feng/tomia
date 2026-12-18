@@ -8,6 +8,7 @@ import { parseReadyLine, resolveReadyTimeoutMs, resolveServerEntry, LocalDaemonH
 import { appendDesktopLog, serializeDesktopLogEntry } from "../src/desktop-log.js";
 import { mergeUniquePath, parseNullSeparatedEnv, resolveDesktopEnv } from "../src/env-path.js";
 import { defaultWindowSize, intersectsWorkArea, parseWindowState, readWindowStateFile, resolveWindowState, writeWindowStateFile } from "../src/window-state.js";
+import { createWindowAttention, notificationSettingsUrl } from "../src/window-attention.js";
 
 function testTempDir(name: string): string {
   return resolve(process.cwd(), "..", ".tmp", `${name}-${process.pid}-${randomUUID().slice(0, 8)}`);
@@ -250,4 +251,63 @@ test("readWindowStateFile and writeWindowStateFile round-trip in temp dir", () =
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("createWindowAttention handles macOS dock bounce and cancellation", () => {
+  const bounces: string[] = [];
+  const cancelled: number[] = [];
+  let focused = false;
+  let nextId = 10;
+  const win = { isDestroyed: () => false, isFocused: () => focused, flashFrame() {} };
+  const setAttention = createWindowAttention({
+    platform: "darwin",
+    dock: {
+      bounce(type = "informational") { bounces.push(type); return ++nextId; },
+      cancelBounce(id) { cancelled.push(id); },
+    },
+  });
+
+  assert.equal(setAttention(win, "informational"), true);
+  assert.deepEqual(bounces, ["informational"]);
+  assert.equal(setAttention(win, "critical"), true);
+  assert.deepEqual(bounces, ["informational", "critical"]);
+
+  // Clearing cancels all tracked bounces
+  assert.equal(setAttention(win, null), true);
+  assert.deepEqual(cancelled, [11, 12]);
+
+  // Focused window skips bounce
+  focused = true;
+  assert.equal(setAttention(win, "critical"), false);
+  assert.deepEqual(bounces, ["informational", "critical"]);
+});
+
+test("createWindowAttention flashes taskbar on Windows with auto-clear and critical priority", () => {
+  const flashes: boolean[] = [];
+  let pendingTimer: (() => void) | undefined;
+  const win = { isDestroyed: () => false, isFocused: () => false, flashFrame(flag: boolean) { flashes.push(flag); } };
+  const setAttention = createWindowAttention({
+    platform: "win32",
+    setTimer(fn) { pendingTimer = fn; return 1 as unknown as ReturnType<typeof setTimeout>; },
+    clearTimer() { pendingTimer = undefined; },
+  });
+
+  assert.equal(setAttention(win, "informational"), true);
+  assert.deepEqual(flashes, [true]);
+  pendingTimer?.();
+  assert.deepEqual(flashes, [true, false]);
+
+  assert.equal(setAttention(win, "critical"), true);
+  assert.deepEqual(flashes, [true, false, true]);
+  // Informational does not downgrade an active critical flash
+  assert.equal(setAttention(win, "informational"), false);
+  assert.equal(setAttention(win, null), true);
+  assert.deepEqual(flashes, [true, false, true, false]);
+});
+
+test("notificationSettingsUrl resolves platform deep links", () => {
+  assert.equal(notificationSettingsUrl("darwin", "ai.tomia.desktop"), "x-apple.systempreferences:com.apple.preference.notifications?id=ai.tomia.desktop");
+  assert.equal(notificationSettingsUrl("darwin"), "x-apple.systempreferences:com.apple.preference.notifications");
+  assert.equal(notificationSettingsUrl("win32"), "ms-settings:notifications");
+  assert.equal(notificationSettingsUrl("linux"), undefined);
 });

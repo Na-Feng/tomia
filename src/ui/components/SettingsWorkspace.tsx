@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import {
-  IconShieldLock, IconArrowLeft, IconCheck, IconCollab, IconCopy, IconFusion, IconPlug, IconRefresh, IconWorkflow, IconSearch, IconSettings, IconShortcut, IconSpinner,
+  IconBell, IconShieldLock, IconArrowLeft, IconCheck, IconCollab, IconCopy, IconFusion, IconPlug, IconRefresh, IconWorkflow, IconSearch, IconSettings, IconShortcut, IconSpinner,
   IconMoon, IconSun, IconDesktop, IconTools, IconMention, IconTrace, iconForBrand, type Icon,
 } from "../icons";
 import { engineBrandSlug } from "../../brands";
@@ -13,6 +13,7 @@ import { ProvidersSettingsTab } from "./ProvidersSettingsTab";
 import { CollabSettingsTab } from "./CollabSettingsTab";
 import { FusionSettingsTab } from "./FusionSettingsTab";
 import { AssistantsSettingsTab } from "./AssistantsSettingsTab";
+import { NotificationSettingsTab } from "./NotificationSettingsTab";
 import { MascotEmpty } from "./TomiaMascot";
 
 const PipelineSettingsTab = lazy(() => import("./PipelineSettingsTab").then((m) => ({ default: m.PipelineSettingsTab })));
@@ -30,6 +31,7 @@ const NAV_GROUPS: Array<{ label: string; items: Array<{ id: SettingsTab; label: 
     label: "工作台偏好",
     items: [
       { id: "general", label: "通用", icon: IconSettings, keywords: "通用 主题 亮色 暗色 系统 发送 快捷键 默认 模式 权限 工作区 worktree 连接 守护进程 版本 更新 升级 关于 github" },
+      { id: "notifications", label: "通知与提醒", icon: IconBell, keywords: "通知 提醒 声音 提示音 音量 dock 角标 闪烁 桌面通知 静默 隐私 测试 notification sound badge" },
       { id: "diagnostics", label: "日志与诊断", icon: IconTrace, keywords: "日志 错误 诊断 反馈 导出 崩溃 体检 log error debug bug issue doctor bundle" },
       { id: "shortcuts", label: "快捷键", icon: IconShortcut, keywords: "快捷键 keyboard esc tab shift 全宽 侧栏 变更 导航 保存" },
     ],
@@ -125,9 +127,9 @@ export function SettingsWorkspace() {
       <aside className="hidden md:flex h-full w-60 shrink-0 flex-col border-r border-[var(--border)] bg-[var(--sidebar)] select-none">
         <div className={`flex h-12 shrink-0 items-center justify-between gap-2 border-b border-[var(--border)] desktop-drag-region ${getDesktopBridge()?.platform === "darwin" ? "desktop-inset-macos pr-3" : "px-3"}`}>
           <Tooltip content="返回工作台" shortcut="Esc" side="bottom">
-            <button type="button" onClick={() => attemptNavigate({ type: "close" })} className="flex h-8 items-center gap-2 rounded-lg px-2 text-ui font-medium text-[var(--text)] transition-colors hover:bg-[var(--hover)] cursor-pointer">
-              <IconArrowLeft size={16} />
-              <span>返回工作台</span>
+            <button type="button" onClick={() => attemptNavigate({ type: "close" })} className="flex h-8 shrink-0 items-center gap-2 rounded-lg px-2 text-ui font-medium text-[var(--text)] transition-colors hover:bg-[var(--hover)] cursor-pointer">
+              <IconArrowLeft size={16} className="shrink-0" />
+              <span className="whitespace-nowrap">返回工作台</span>
             </button>
           </Tooltip>
           <BackgroundBadge />
@@ -180,9 +182,9 @@ export function SettingsWorkspace() {
 
       <div className="md:hidden shrink-0 border-b border-[var(--border)] bg-[var(--sidebar)]">
         <div className={`flex h-12 items-center justify-between desktop-drag-region ${getDesktopBridge()?.platform === "darwin" ? "desktop-inset-macos pr-3" : "px-3"}`}>
-          <button type="button" onClick={() => attemptNavigate({ type: "close" })} className="flex h-8 items-center gap-2 rounded-lg px-2 text-ui font-medium text-[var(--text)] transition-colors hover:bg-[var(--hover)] cursor-pointer">
-            <IconArrowLeft size={16} />
-            <span>返回工作台</span>
+          <button type="button" onClick={() => attemptNavigate({ type: "close" })} className="flex h-8 shrink-0 items-center gap-2 rounded-lg px-2 text-ui font-medium text-[var(--text)] transition-colors hover:bg-[var(--hover)] cursor-pointer">
+            <IconArrowLeft size={16} className="shrink-0" />
+            <span className="whitespace-nowrap">返回工作台</span>
           </button>
           <BackgroundBadge />
         </div>
@@ -207,6 +209,7 @@ export function SettingsWorkspace() {
         <main className="min-w-0 flex-1 overflow-y-auto bg-[var(--bg)] px-8 py-10">
           <div className={`mx-auto w-full ${wideSettingsTab(tab)}`}>
             {tab === "general" && <GeneralTab />}
+            {tab === "notifications" && <NotificationSettingsTab />}
             {tab === "diagnostics" && <Suspense fallback={<div className="text-ui text-[var(--muted)]">正在加载日志与诊断...</div>}><DiagnosticsSettingsTab /></Suspense>}
             {tab === "fusion" && <FusionSettingsTab registerGuard={registerGuard} />}
             {tab === "collab" && <CollabSettingsTab registerGuard={registerGuard} />}
@@ -234,13 +237,19 @@ function BackgroundBadge() {
   const state = useWorkbench();
   const waiting = state.threads.some((thread) => thread.status === "WAITING_APPROVAL" || thread.status === "WAITING_INPUT");
   const running = state.threads.some((thread) => thread.status === "RUNNING");
-  if (waiting) {
-    return <span className="flex items-center gap-2 text-xs text-[var(--muted)]"><span className="h-1.5 w-1.5 rounded-full bg-[var(--warn)] animate-pulse" />待确认</span>;
-  }
-  if (running) {
-    return <span className="flex items-center gap-2 text-xs text-[var(--muted)]"><IconSpinner size={12} className="animate-spin" />运行中</span>;
-  }
-  return null;
+  if (!waiting && !running) return null;
+  const compact = getDesktopBridge()?.platform === "darwin";
+  const label = waiting ? "有会话等待确认" : "有会话正在运行";
+  return (
+    <Tooltip content={label} side="bottom">
+      <span className="flex h-8 shrink-0 items-center gap-2 whitespace-nowrap px-1 text-xs text-[var(--muted)]">
+        {waiting
+          ? <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--warn)] animate-pulse" />
+          : <IconSpinner size={12} className="shrink-0 animate-spin" />}
+        {!compact && (waiting ? "待确认" : "运行中")}
+      </span>
+    </Tooltip>
+  );
 }
 
 function GeneralTab() {

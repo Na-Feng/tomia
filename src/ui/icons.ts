@@ -128,6 +128,8 @@ export const IconChat = icon(stroke("M2.25 4.5A2.25 2.25 0 0 1 4.5 2.25h7A2.25 2
 export const IconOutline = icon(stroke("M5.75 4h7.75M5.75 8h7.75M5.75 12h7.75") + `<circle cx="3" cy="4" r="0.9" fill="currentColor" stroke="none"/><circle cx="3" cy="8" r="0.9" fill="currentColor" stroke="none"/><circle cx="3" cy="12" r="0.9" fill="currentColor" stroke="none"/>`);
 export const IconPlug = icon(stroke("M6 1.75v3.5M10 1.75v3.5") + stroke("M4.25 5.25h7.5v1.75a3.75 3.75 0 0 1-7.5 0zM8 10.75v3.5"));
 export const IconShortcut = icon(stroke("M6.25 6.25a1.75 1.75 0 1 0-2 2.7h7.5a1.75 1.75 0 1 0-2-2.7M6.25 9.75a1.75 1.75 0 1 1-2-2.7h7.5a1.75 1.75 0 1 1 2 2.7"));
+export const IconBell = icon(stroke("M4 7a4 4 0 0 1 8 0c0 2.4.75 3.6 1.5 4.25H2.5C3.25 10.6 4 9.4 4 7zM6.5 13a1.65 1.65 0 0 0 3 0"));
+export const IconVolume = icon(stroke("M2.25 6.25h2.25l3-2.5v8.5l-3-2.5H2.25zM10.25 5.5a3.5 3.5 0 0 1 0 5M12.25 3.75a6 6 0 0 1 0 8.5"));
 
 export const BRAND_ICONS: Record<BrandSlug, Icon> = {
   claudecode: brandIcon("BrandClaudeCode", "claudecode"),

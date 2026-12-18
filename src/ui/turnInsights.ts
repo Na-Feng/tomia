@@ -120,9 +120,10 @@ export function summarizeThreadAttention(threads: ThreadRecord[]): ThreadAttenti
   return { waiting, running, errored };
 }
 
-export function computeDocumentTitle(threads: ThreadRecord[], activeThread?: ThreadRecord): string {
+export function computeDocumentTitle(threads: ThreadRecord[], activeThread?: ThreadRecord, unreadCount = 0): string {
   const { waiting, running } = summarizeThreadAttention(threads);
   if (waiting.length > 0) return `(${waiting.length} 待处理) Tomia`;
+  if (unreadCount > 0) return `(${unreadCount} 已完成) Tomia`;
   if (running.length > 0) return `● 运行中 (${running.length}) · Tomia`;
   if (activeThread?.title) return `${activeThread.title} · Tomia`;
   return "Tomia";

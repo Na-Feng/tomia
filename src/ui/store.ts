@@ -8,7 +8,7 @@ import { isPreviewableImagePath } from "./markdown";
 import { readBrowserRoute, syncBrowserUrl } from "./router";
 import type { AppRoute, InspectorDoc, SettingsTab, WorkbenchRoute } from "./router";
 import { reconcileBootstrapRoute, routeViewPatch } from "./storeNavigation";
-import { bindDesktopFocusThread, pickDesktopDirectory } from "./desktop";
+import { bindDesktopFocusTarget, pickDesktopDirectory, type DesktopFocusTarget } from "./desktop";
 import { checkForUpdatesAuto } from "./update";
 import { applyDurableEvent, mergeThreadItem, reconcileThreadsList, refreshThreadsListOp, type StoreEventsHost } from "./storeEvents";
 import { PipelineStoreController } from "./pipelineStore";
@@ -39,7 +39,7 @@ const initialActiveKind = initialRoute.view === "workbench" && initialRoute.kind
 class WorkbenchStore {
   private state: WorkbenchState = {
     theme: loadSavedTheme(), auth: "loading", connection: "connecting", project: "", appliedSeq: 0,
-    threads: [], archivedCount: 0, archivedRevision: 0, recentWorkspaces: [], runs: [], tasks: [], workers: [], approvals: [],
+    threads: [], unreadCompletedThreadIds: [], archivedCount: 0, archivedRevision: 0, recentWorkspaces: [], runs: [], tasks: [], workers: [], approvals: [],
     activeKind: initialActiveKind,
     activeThreadId: initialThreadId,
     activeRunId: initialRunId,
@@ -106,7 +106,7 @@ class WorkbenchStore {
       this.popstateBound = true;
       window.addEventListener("popstate", () => this.applyRoute(readBrowserRoute(), "none"));
     }
-    if (!this.desktopFocusBound) { this.desktopFocusBound = true; bindDesktopFocusThread((id) => { void this.selectThread(id); }); }
+    if (!this.desktopFocusBound) { this.desktopFocusBound = true; bindDesktopFocusTarget((target) => this.focusNotificationTarget(target)); }
     await this.bootstrap();
     if (this.state.auth === "ready") {
       this.startStream();
@@ -285,7 +285,10 @@ class WorkbenchStore {
 
   applyRoute(route: AppRoute, urlMode: "none" | "push" | "replace" = "none"): void {
     const view = routeViewPatch(route, this.state.inspector);
-    this.set({ ...view.patch, route, settingsDirty: false });
+    const clearedUnread = route.view === "workbench" && route.kind === "thread" && this.state.unreadCompletedThreadIds.includes(route.threadId)
+      ? this.state.unreadCompletedThreadIds.filter((id) => id !== route.threadId)
+      : undefined;
+    this.set({ ...view.patch, route, settingsDirty: false, ...(clearedUnread ? { unreadCompletedThreadIds: clearedUnread } : {}) });
     if (urlMode !== "none") syncBrowserUrl(route, urlMode);
     if (view.threadToLoad) void Promise.all([this.loadThread(view.threadToLoad), this.refreshWorkspace(view.threadToLoad)]);
     else if (view.loadPipelineLaunch) void this.loadPipelineLaunchData();
@@ -299,27 +302,14 @@ class WorkbenchStore {
     this.set({ inspector: { ...this.state.inspector, open, maximized: open ? this.state.inspector.maximized : false } });
   }
 
-  toggleInspector(): void {
-    this.setInspectorOpen(!this.state.inspector.open);
-  }
-
-  setInspectorMaximized(maximized: boolean): void {
-    this.set({ inspector: { ...this.state.inspector, maximized, open: maximized ? true : this.state.inspector.open } });
-  }
-
-  toggleInspectorMaximized(): void {
-    this.setInspectorMaximized(!this.state.inspector.maximized);
-  }
-
+  toggleInspector(): void { this.setInspectorOpen(!this.state.inspector.open); }
+  setInspectorMaximized(maximized: boolean): void { this.set({ inspector: { ...this.state.inspector, maximized, open: maximized ? true : this.state.inspector.open } }); }
+  toggleInspectorMaximized(): void { this.setInspectorMaximized(!this.state.inspector.maximized); }
   openInspectorDoc(content: InspectorDoc): void {
     const tab: InspectorTab = content.kind === "file" || content.kind === "preview" ? "files" : content.kind === "collab_doc" ? "overview" : "changes";
     this.set({ inspector: { ...this.state.inspector, open: true, content, tab } });
   }
-
-  showInspectorDiff(): void {
-    this.set({ inspector: { ...this.state.inspector, open: true, content: { kind: "diff" }, tab: "changes" } });
-  }
-
+  showInspectorDiff(): void { this.set({ inspector: { ...this.state.inspector, open: true, content: { kind: "diff" }, tab: "changes" } }); }
   setInspectorTab(tab: InspectorTab, focusAssistantRunId?: string): void {
     try { localStorage.setItem("tomia.inspectorTab", tab); } catch { /* ignore */ }
     const inspector = { ...this.state.inspector, open: true, tab };
@@ -327,10 +317,7 @@ class WorkbenchStore {
     else delete inspector.focusAssistantRunId;
     this.set({ inspector });
   }
-
-  openAssistantPanel(focusAssistantRunId?: string): void {
-    this.setInspectorTab("assistants", focusAssistantRunId);
-  }
+  openAssistantPanel(focusAssistantRunId?: string): void { this.setInspectorTab("assistants", focusAssistantRunId); }
 
   async saveAssistant(input: Record<string, unknown>): Promise<AssistantRecord> {
     const saved = await rpc<AssistantRecord>("assistant.save", input);
@@ -541,12 +528,25 @@ class WorkbenchStore {
     this.set({ recentWorkspaces });
   }
 
+  markThreadRead(threadId: string): void {
+    if (this.state.unreadCompletedThreadIds.includes(threadId)) this.set({ unreadCompletedThreadIds: this.state.unreadCompletedThreadIds.filter((id) => id !== threadId) });
+  }
+  focusNotificationTarget(target: DesktopFocusTarget): void {
+    if (target.threadId) void this.selectThread(target.threadId);
+    else if (target.taskId) void this.selectTask(target.taskId, target.runId);
+    else if (target.runId) void this.selectRun(target.runId);
+  }
+
   async selectThread(threadId: string): Promise<void> {
     const route: WorkbenchRoute = { view: "workbench", kind: "thread", threadId };
     const content = this.state.inspector.content;
+    const clearedUnread = this.state.unreadCompletedThreadIds.includes(threadId)
+      ? this.state.unreadCompletedThreadIds.filter((id) => id !== threadId)
+      : undefined;
     this.set({
       route, lastWorkbenchRoute: route, lastThreadId: threadId, selectedFile: null, error: undefined,
       activeKind: "thread", activeThreadId: threadId, activeRunId: null, activeTaskId: null,
+      ...(clearedUnread ? { unreadCompletedThreadIds: clearedUnread } : {}),
       ...(content.kind === "collab_doc" && content.threadId !== threadId ? { inspector: { ...this.state.inspector, content: { kind: "diff" } } } : {}),
     });
     syncBrowserUrl(route, "push");
@@ -981,6 +981,7 @@ class WorkbenchStore {
       set threadsVersion(value) { host.threadsVersion = value; },
       scheduleThreadsRefresh: () => host.scheduleThreadsRefresh(),
       scheduleThreadReload: (threadId) => host.scheduleThreadReload(threadId),
+      onNotificationClick: (target) => host.focusNotificationTarget(target),
     };
   }
   async refreshThreads(): Promise<void> { return this.refreshThreadsList(); }

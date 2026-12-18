@@ -50,6 +50,7 @@ function useQuickActions(
         run: () => openUpdateModal(true),
       },
       settings("general", "设置：通用"),
+      settings("notifications", "设置：通知与提醒"),
       settings("diagnostics", "设置：日志与诊断"),
       settings("providers", "设置：供应商与模型"),
       settings("collab", "设置：协作角色"),

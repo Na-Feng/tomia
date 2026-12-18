@@ -22,6 +22,7 @@ const MENU_ROW = "flex h-8 w-full items-center gap-3 rounded-lg px-3 text-ui fon
 export function Sidebar({ onCloseMobile, onOpenSettings, onPreloadSettings, onOpenPalette }: { onCloseMobile?: () => void; onOpenSettings: () => void; onPreloadSettings?: () => void; onOpenPalette?: () => void }) {
   const state = useWorkbenchSelector((s) => ({
     threads: s.threads,
+    unreadCompletedThreadIds: s.unreadCompletedThreadIds,
     project: s.project,
     activeKind: s.activeKind,
     activeThreadId: s.activeThreadId,
@@ -46,6 +47,7 @@ export function Sidebar({ onCloseMobile, onOpenSettings, onPreloadSettings, onOp
   const [showAllRuns, setShowAllRuns] = useState(false);
   const [threadFilter, setThreadFilter] = useState<"all" | "active">("all");
   const desktop = getDesktopBridge();
+  const unreadSet = useMemo(() => new Set(state.unreadCompletedThreadIds), [state.unreadCompletedThreadIds]);
   const attention = useMemo(() => summarizeThreadAttention(state.threads), [state.threads]);
   const hasAttention = attention.waiting.length > 0 || attention.running.length > 0;
   const effectiveFilter = hasAttention ? threadFilter : "all";
@@ -199,6 +201,7 @@ export function Sidebar({ onCloseMobile, onOpenSettings, onPreloadSettings, onOp
                           key={thread.id}
                           thread={thread}
                           selected={state.activeKind === "thread" && state.activeThreadId === thread.id}
+                          unread={unreadSet.has(thread.id)}
                           renaming={renamingId === thread.id}
                           renameText={renameText}
                           onRenameText={setRenameText}
@@ -615,11 +618,12 @@ function RunStatusGlyph({ status }: { status: RunRecord["status"] }) {
 }
 
 function ThreadRow({
-  thread, selected, renaming, renameText, onRenameText, onStartRename, onCommitRename, onCancelRename, onSelect, assistantRuns,
+  thread, selected, unread, renaming, renameText, onRenameText, onStartRename, onCommitRename, onCancelRename, onSelect, assistantRuns,
 }: {
   thread: ThreadRecord;
   assistantRuns: ReturnType<typeof groupAssistantRuns>;
   selected: boolean;
+  unread: boolean;
   renaming: boolean;
   renameText: string;
   onRenameText: (value: string) => void;
@@ -654,9 +658,9 @@ function ThreadRow({
     <div
       onClick={onSelect}
       onContextMenu={handleContextMenu}
-      className={`group relative flex items-center gap-2 rounded-lg px-3 py-2 text-ui transition-colors cursor-pointer ${selected ? "surface-selected font-medium" : thread.status === "RUNNING" ? "text-[var(--text)] hover:bg-[var(--hover)]" : "text-[var(--text-secondary)] hover:bg-[var(--hover)]"}`}
+      className={`group relative flex items-center gap-2 rounded-lg px-3 py-2 text-ui transition-colors cursor-pointer ${selected ? "surface-selected font-medium" : thread.status === "RUNNING" || unread ? "text-[var(--text)] hover:bg-[var(--hover)]" : "text-[var(--text-secondary)] hover:bg-[var(--hover)]"}`}
     >
-      <ThreadStatusIcon status={thread.status} collabSummary={thread.collab_summary} />
+      <ThreadStatusIcon status={thread.status} collabSummary={thread.collab_summary} unread={unread} />
       <div className="min-w-0 flex-1">
         {assistantRuns.length > 0 && (
           <div className="mb-1 flex items-center gap-1">
@@ -777,7 +781,7 @@ function CollabSubtitle({ summary }: { summary?: CollabSummary }) {
   return <span className={cls}>{text}</span>;
 }
 
-function ThreadStatusIcon({ status, collabSummary }: { status: ThreadRecord["status"]; collabSummary?: CollabSummary }) {
+function ThreadStatusIcon({ status, collabSummary, unread }: { status: ThreadRecord["status"]; collabSummary?: CollabSummary; unread?: boolean }) {
   if (status === "RUNNING") return <RunningDots />;
   if (status === "WAITING_APPROVAL" || status === "WAITING_INPUT") {
     return <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--warn)] animate-pulse" />;
@@ -786,5 +790,6 @@ function ThreadStatusIcon({ status, collabSummary }: { status: ThreadRecord["sta
   if (status === "IDLE" && collabSummary?.phase === "COMPLETED") return <IconDone size={14} className="shrink-0 text-[var(--ok)]" />;
   if (status === "IDLE" && collabSummary?.phase === "FAILED_DELIVERY") return <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--err)]" />;
   if (status === "IDLE" && collabSummary?.recoverable) return <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--warn)]" />;
+  if (status === "IDLE" && unread) return <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--ok)]" title="有新回复" />;
   return null;
 }

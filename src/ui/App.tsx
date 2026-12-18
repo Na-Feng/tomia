@@ -13,6 +13,7 @@ import { Composer, type ComposerExternalDraft } from "./components/Composer";
 import { ToastViewport } from "./components/ToastViewport";
 import { Dialog, ErrorBoundary, MOD_KEY, Tooltip, hasOpenLayer } from "./components/Overlay";
 import { getDesktopBridge } from "./desktop";
+import { bindAudioUnlock, clearDesktopAttention, syncDesktopBadge, useNotificationSettings } from "./notifications";
 import { initDesktopUpdateBridge, useUpdateState } from "./update";
 import { UpdateBanner } from "./components/UpdateBanner";
 
@@ -64,6 +65,7 @@ export function App() {
     activeRunId: s.activeRunId,
     activeTaskId: s.activeTaskId,
     threads: s.threads,
+    unreadCompletedThreadIds: s.unreadCompletedThreadIds,
     activeThread: s.activeKind === "thread" && s.activeThreadId ? s.threads.find((t) => t.id === s.activeThreadId) : undefined,
     runStatus: s.runDetail?.run.id === s.activeRunId ? s.runDetail?.run.status : s.runs.find((run) => run.id === s.activeRunId)?.status,
     taskBriefId: s.taskDetail?.task.brief_id ?? s.taskDetail?.task.brief.id,
@@ -95,10 +97,22 @@ export function App() {
   const macDesktop = desktopPlatform === "darwin";
   const overlayDesktop = desktopPlatform === "win32" || desktopPlatform === "linux";
   const updateState = useUpdateState();
+  const notificationSettings = useNotificationSettings();
 
   useEffect(() => {
     void store.init();
     const unbindUpdate = initDesktopUpdateBridge();
+    const unbindAudio = bindAudioUnlock();
+    function onWindowFocused() {
+      if (typeof document !== "undefined" && document.hidden) return;
+      clearDesktopAttention();
+      const snap = store.getSnapshot();
+      if (snap.route.view === "workbench" && snap.activeKind === "thread" && snap.activeThreadId) {
+        store.markThreadRead(snap.activeThreadId);
+      }
+    }
+    window.addEventListener("focus", onWindowFocused);
+    document.addEventListener("visibilitychange", onWindowFocused);
     function onKeyDown(e: KeyboardEvent) {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "b") {
         e.preventDefault();
@@ -156,6 +170,9 @@ export function App() {
       : window.setTimeout(preloadSettings, 500);
     return () => {
       unbindUpdate();
+      unbindAudio();
+      window.removeEventListener("focus", onWindowFocused);
+      document.removeEventListener("visibilitychange", onWindowFocused);
       window.removeEventListener("keydown", onKeyDown);
       if (typeof window.cancelIdleCallback === "function") window.cancelIdleCallback(idleId);
       else window.clearTimeout(idleId);
@@ -167,8 +184,13 @@ export function App() {
   }, [inSettings, settingsReady]);
 
   useEffect(() => {
-    document.title = computeDocumentTitle(state.threads, state.activeThread);
-  }, [state.threads, state.activeThread]);
+    document.title = computeDocumentTitle(state.threads, state.activeThread, state.unreadCompletedThreadIds.length);
+  }, [state.threads, state.activeThread, state.unreadCompletedThreadIds]);
+
+  useEffect(() => {
+    const waitingCount = summarizeThreadAttention(state.threads).waiting.length;
+    syncDesktopBadge(waitingCount + state.unreadCompletedThreadIds.length, notificationSettings);
+  }, [state.threads, state.unreadCompletedThreadIds, notificationSettings]);
 
   if (state.auth === "loading") {
     return <div className="h-full desktop-drag-region"><MascotLoading label="正在连接 Tomia 守护进程..." className="h-full" /></div>;

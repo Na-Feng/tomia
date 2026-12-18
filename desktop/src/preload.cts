@@ -1,4 +1,4 @@
-import type { ConnectionKind, DesktopNotifyPayload } from "./types";
+import type { ConnectionKind, DesktopAttentionLevel, DesktopFocusTarget, DesktopNotifyPayload } from "./types";
 
 const { contextBridge, ipcRenderer } = require("electron");
 
@@ -53,10 +53,18 @@ contextBridge.exposeInMainWorld("tomiaDesktop", {
   reportRendererError: (payload: unknown) => ipcRenderer.invoke("desktop:report-renderer-error", payload),
   getDiagnosticsMeta: () => ipcRenderer.invoke("desktop:get-diagnostics-meta"),
   notify: (payload: DesktopNotifyPayload) => ipcRenderer.invoke("desktop:notify", payload),
+  requestAttention: (level: DesktopAttentionLevel) => ipcRenderer.invoke("desktop:request-attention", level),
+  setBadge: (count: number) => ipcRenderer.invoke("desktop:set-badge", count),
+  openNotificationSettings: () => ipcRenderer.invoke("desktop:open-notification-settings"),
   onFocusThread: (handler: (threadId: string) => void) => {
     const listener = (_event: object, threadId: string) => handler(threadId);
     ipcRenderer.on("desktop:focus-thread", listener);
     return () => ipcRenderer.removeListener("desktop:focus-thread", listener);
+  },
+  onFocusTarget: (handler: (target: DesktopFocusTarget) => void) => {
+    const listener = (_event: object, target: DesktopFocusTarget) => handler(target);
+    ipcRenderer.on("desktop:focus-target", listener);
+    return () => ipcRenderer.removeListener("desktop:focus-target", listener);
   },
   openConnectionManager: () => ipcRenderer.invoke("desktop:open-connection-manager"),
   switchConnection: (id: string, newWindow?: boolean) => ipcRenderer.invoke("desktop:switch-connection", id, newWindow),
