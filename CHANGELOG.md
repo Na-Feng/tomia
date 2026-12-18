@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.7] - 2026-12-18
+
+### Added
+- Desktop notifications, sound cues and window attention controls: configurable per-event notifications (`turn_complete`, `approval`, `question`, `error`, `pipeline`), dock bounce / taskbar flash and badge counts, platform notification settings deep links, and a dedicated Notification Settings tab.
+- Landing page real workbench preview section with interactive dark/light theme toggle using real workbench screenshots.
+
+### Changed
+- Polished landing page typography, feature card framing, quickstart contrast and one-click command copy, mode card alignment, and accessibility focus indicators.
+
 ## [0.0.6] - 2026-12-18
 
 ### Added
