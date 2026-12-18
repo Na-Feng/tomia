@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.6] - 2026-12-18
+
+### Added
+- External MCP server reuse across engines: stdio, HTTP and SSE server configurations are discovered read-only from host Claude, Codex and Pi config files and adapted for every supported engine.
+- Global skill discovery from user-level skill directories, synced into isolated engine homes so skills work across engines without touching the real user home.
+
+### Changed
+- Engine sessions inherit the host environment except Tomia control variables, replacing the previous narrow passthrough whitelist; Claude engines now load user and project setting sources.
+
 ## [0.0.5] - 2026-12-17
 
 ### Added
