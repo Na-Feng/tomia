@@ -2,6 +2,7 @@ import { query, type CanUseTool, type ElicitationResult, type HookInput, type Op
 import type { EngineAdapter, EngineEvent, SessionHandle, SessionSpec, TurnInput, TurnReceipt, Usage } from "../types.js";
 import { isNonMutatingImageTool, isReadOnlyToolName } from "../approvals.js";
 import { isForbiddenWorkspacePath } from "../workspace.js";
+import { toClaudeMcpServers } from "../external-mcp.js";
 import { ProcessGroups } from "../isolation.js";
 import { isWithinDirectory } from "../platform.js";
 import { errorMessage } from "../log.js";
@@ -159,6 +160,11 @@ export class ClaudeCodeAdapter implements EngineAdapter {
     const env = state.spec.mcpToolTimeoutSec && !state.spec.env.MCP_TOOL_TIMEOUT
       ? { ...state.spec.env, MCP_TOOL_TIMEOUT: String(state.spec.mcpToolTimeoutSec * 1000) }
       : state.spec.env;
+    const mcpServers = toClaudeMcpServers(
+      state.spec.externalMcpServers ?? [],
+      state.spec.mcpUrl && state.spec.mcpToken ? { url: state.spec.mcpUrl, token: state.spec.mcpToken } : undefined,
+      env,
+    );
     const options: Options = {
       pathToClaudeCodeExecutable: claudeBinary,
       cwd: state.spec.cwd,
@@ -167,7 +173,7 @@ export class ClaudeCodeAdapter implements EngineAdapter {
       ...(state.spec.effort ? { effort: state.spec.effort as Options["effort"] } : {}),
       ...(state.ref || state.spec.engineSessionRef ? { resume: state.ref ?? state.spec.engineSessionRef } : {}),
       systemPrompt: { type: "preset", preset: "claude_code", append: state.spec.systemPrompt },
-      settingSources: ["project"],
+      settingSources: ["user", "project"],
       ...buildClaudeAccessOptions(state.spec),
       permissionPrompts: "host",
       includePartialMessages: true,
@@ -178,7 +184,7 @@ export class ClaudeCodeAdapter implements EngineAdapter {
       ...(input.outputSchema ? { outputFormat: { type: "json_schema" as const, schema: input.outputSchema as Record<string, unknown> } } : {}),
       ...(input.maxTurns ? { maxTurns: input.maxTurns } : {}),
       ...(input.maxBudgetUsd ? { maxBudgetUsd: input.maxBudgetUsd } : {}),
-      ...(state.spec.mcpUrl && state.spec.mcpToken ? { mcpServers: { tomia: { type: "http" as const, url: state.spec.mcpUrl, headers: { Authorization: `Bearer ${state.spec.mcpToken}` } } } } : {}),
+      ...(mcpServers ? { mcpServers } : {}),
       spawnClaudeCodeProcess: (spawn) => {
         const child = this.processes.spawn(state.spec.sessionId, spawn.command, spawn.args, { cwd: spawn.cwd ?? state.spec.cwd, env: spawn.env, sandbox: state.spec.sandbox });
         if (child.pid) state.spec.onProcess?.(child.pid);

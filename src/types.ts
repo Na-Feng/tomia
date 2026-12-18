@@ -364,6 +364,8 @@ export interface SessionSpec {
   mcpUrl?: string;
   mcpToken?: string;
   mcpToolTimeoutSec?: number;
+  skillDirs?: string[];
+  externalMcpServers?: ExternalMcpServer[];
   onSidekickRun?: (input: FusionDelegationInput) => Promise<FusionDelegationResult>;
   imageTools?: ImageGenerationToolHandlers;
   engineSessionRef?: string;
@@ -1125,11 +1127,25 @@ export interface ThreadExportResult {
   content: string;
 }
 
+export interface ExternalMcpServer {
+  name: string;
+  transport: "stdio" | "http" | "sse";
+  command?: string;
+  args?: string[];
+  env?: Record<string, string>;
+  cwd?: string;
+  url?: string;
+  headers?: Record<string, string>;
+  bearer_token_env_var?: string;
+  timeout_sec?: number;
+  source: string;
+}
+
 export interface DiscoveredSkill {
   name: string;
   description: string;
   path: string;
-  source: ".tomia" | ".agents";
+  source: ".tomia" | ".agents" | ".claude" | ".codex" | ".pi" | "global";
   body: string;
 }
 

@@ -3,26 +3,9 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { createBashTool, defineTool } from "@earendil-works/pi-coding-agent";
 import { terminateProcessTree } from "../platform.js";
+import { CONTROL_ENV_KEYS } from "../session-env.js";
 
 export const PI_SHELL_DEFAULT_TIMEOUT_SECONDS = 600;
-
-const CONTROL_ENV_KEYS = [
-  "TOMIA_DATA_DIR",
-  "TOMIA_DESKTOP_MODE",
-  "TOMIA_READY_STDOUT",
-  "TOMIA_SESSION_TOKEN",
-  "TOMIA_WEB_HOST",
-  "TOMIA_WEB_PORT",
-  "TOMIA_WEB_ALLOWED_HOSTS",
-  "TOMIA_WEB_TOKEN",
-  "TOMIA_WEB_ALLOW_QUERY_TOKEN",
-  "TOMIA_WEB_SESSION_TTL_SECONDS",
-  "TOMIA_IDLE_RELEASE_MS",
-  "TOMIA_STALL_MS",
-  "TOMIA_STALL_KILL_MS",
-  "TOMIA_DISABLE_STARTUP_WARMUP",
-  "ELECTRON_RUN_AS_NODE",
-];
 
 export function buildPiShellEnv(sessionEnv: Record<string, string>, baseEnv: NodeJS.ProcessEnv = process.env): Record<string, string> {
   const env: Record<string, string> = {};

@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { prepareSpawnCommand, terminateProcessTree } from "./platform.js";
+import { CONTROL_ENV_KEYS } from "./session-env.js";
 
 export interface ProcessCommandResult {
   code: number;
@@ -37,7 +38,9 @@ export class ProcessSupervisor {
   }
 
   spawn(command: string, args: string[], cwd: string, env: Record<string, string> = {}): ChildProcess {
-    const mergedEnv = { ...process.env, ...env };
+    const mergedEnv: NodeJS.ProcessEnv = { ...process.env };
+    for (const key of CONTROL_ENV_KEYS) delete mergedEnv[key];
+    Object.assign(mergedEnv, env);
     const prepared = prepareSpawnCommand(command, args, { env: mergedEnv });
     const spawnEnv = prepared.envPatch ? { ...mergedEnv, ...prepared.envPatch } : mergedEnv;
     const child = spawn(prepared.command, prepared.args, { cwd, env: spawnEnv, shell: prepared.shell, windowsHide: true, detached: process.platform !== "win32", stdio: ["pipe", "pipe", "pipe"] });

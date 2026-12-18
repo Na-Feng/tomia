@@ -1,8 +1,12 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync, symlinkSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, rmSync, writeFileSync, symlinkSync } from "node:fs";
 import { resolve } from "node:path";
-import { discoverWorkspaceSkills } from "../src/skills.js";
+import { DefaultResourceLoader, SettingsManager } from "@earendil-works/pi-coding-agent";
+import { defaultEnvironment } from "../src/config.js";
+import { discoverExternalMcpServers, parseCodexTomlMcpServers, parseJsonMcpServers, toAcpMcpServers, toClaudeMcpServers, toCodexMcpServers, toPiMcpConfig } from "../src/external-mcp.js";
+import { buildRoutedSessionSpec } from "../src/session-routing.js";
+import { collectSessionSkillDirs, discoverGlobalSkills, discoverWorkspaceSkills, syncSkillLinks } from "../src/skills.js";
 import { buildSlashEntries } from "../src/ui/slashUtils.js";
 import { makeRepo, cleanup, testRoot } from "./helpers.js";
 
@@ -54,4 +58,151 @@ test("buildSlashEntries filters builtins and skills", () => {
   const noThread = buildSlashEntries("", skills, false);
   assert.ok(!noThread.some((entry) => entry.id === "builtin:compact"), "thread-scoped entries hidden without active thread");
   assert.ok(noThread.some((entry) => entry.id === "builtin:new"));
+});
+
+test("global skills discovery, engine-home skill link syncing, and Pi DefaultResourceLoader integration", async () => {
+  const root = await makeRepo("global-skills");
+  const fakeHome = resolve(testRoot, "fake-home-skills");
+  const runtime = resolve(root, ".tomia/runtime");
+  mkdirSync(resolve(root, ".tomia/skills/review"), { recursive: true });
+  writeFileSync(resolve(root, ".tomia/skills/review/SKILL.md"), "---\nname: review\ndescription: workspace review\n---\nWorkspace body\n");
+
+  const egoSource = resolve(fakeHome, ".local/share/ego/ego-skills");
+  mkdirSync(egoSource, { recursive: true });
+  writeFileSync(resolve(egoSource, "SKILL.md"), "---\nname: ego-browser\ndescription: Control ego browser\n---\nUse ego-browser.\n");
+  mkdirSync(resolve(fakeHome, ".agents/skills"), { recursive: true });
+  symlinkSync(egoSource, resolve(fakeHome, ".agents/skills/ego-browser"), process.platform === "win32" ? "junction" : "dir");
+
+  mkdirSync(resolve(fakeHome, ".config/magpie/library/skills/kimi-webbridge"), { recursive: true });
+  writeFileSync(resolve(fakeHome, ".config/magpie/library/skills/kimi-webbridge/SKILL.md"), "---\nname: kimi-webbridge\ndescription: Magpie webbridge\n---\nBridge body\n");
+
+  mkdirSync(resolve(fakeHome, ".claude/skills/review"), { recursive: true });
+  writeFileSync(resolve(fakeHome, ".claude/skills/review/SKILL.md"), "---\nname: review\ndescription: global review shadowed by workspace\n---\nGlobal body\n");
+
+  mkdirSync(resolve(fakeHome, ".ssh/secret-skill"), { recursive: true });
+  writeFileSync(resolve(fakeHome, ".ssh/secret-skill/SKILL.md"), "---\nname: secret-skill\n---\nNever load\n");
+  symlinkSync(resolve(fakeHome, ".ssh/secret-skill"), resolve(fakeHome, ".agents/skills/secret-skill"), process.platform === "win32" ? "junction" : "dir");
+
+  const combined = discoverWorkspaceSkills(root, { force: true, home: fakeHome, xdgConfigHome: resolve(fakeHome, ".config") });
+  assert.equal(combined.find((s) => s.name === "review")?.source, ".tomia", "workspace skill overrides global duplicate");
+  assert.equal(combined.find((s) => s.name === "ego-browser")?.source, "global");
+  assert.equal(combined.find((s) => s.name === "kimi-webbridge")?.source, "global");
+  assert.equal(combined.find((s) => s.name === "secret-skill"), undefined, "symlink into ~/.ssh is blocked");
+
+  const globalOnly = discoverGlobalSkills({ force: true, home: fakeHome, xdgConfigHome: resolve(fakeHome, ".config") });
+  assert.ok(globalOnly.some((s) => s.name === "ego-browser"));
+  assert.ok(globalOnly.some((s) => s.name === "kimi-webbridge"));
+
+  const skillDirs = collectSessionSkillDirs(root, { home: fakeHome, xdgConfigHome: resolve(fakeHome, ".config") });
+  const loader = new DefaultResourceLoader({
+    cwd: root,
+    agentDir: resolve(runtime, "engine-home/pi"),
+    settingsManager: SettingsManager.inMemory({}, { projectTrusted: true }),
+    additionalSkillPaths: skillDirs,
+    noExtensions: true,
+    noPromptTemplates: true,
+    noThemes: true,
+  });
+  await loader.reload();
+  const piSkillNames = loader.getSkills().skills.map((skill) => skill.name);
+  assert.ok(piSkillNames.includes("ego-browser"), "Pi loader discovers global symlinked ego-browser skill");
+  assert.ok(piSkillNames.includes("kimi-webbridge"), "Pi loader discovers Magpie library skill");
+  assert.ok(piSkillNames.includes("review"), "Pi loader discovers workspace skill");
+
+  const linkedTarget = resolve(runtime, "engine-home/test-links");
+  syncSkillLinks(linkedTarget, skillDirs);
+  assert.equal(lstatSync(resolve(linkedTarget, "ego-browser")).isSymbolicLink(), true);
+  assert.equal(existsSync(resolve(linkedTarget, "kimi-webbridge/SKILL.md")), true);
+
+  rmSync(resolve(fakeHome, ".config/magpie/library/skills/kimi-webbridge"), { recursive: true, force: true });
+  syncSkillLinks(linkedTarget, skillDirs);
+  assert.equal(existsSync(resolve(linkedTarget, "kimi-webbridge")), false, "stale symlink cleaned up");
+});
+
+test("discoverExternalMcpServers parses Claude/Codex/Pi/project configs and maps across all engines", async () => {
+  const root = await makeRepo("external-mcp");
+  const fakeHome = resolve(testRoot, "fake-home-mcp");
+  mkdirSync(resolve(fakeHome, ".codex"), { recursive: true });
+  mkdirSync(resolve(fakeHome, ".pi/agent"), { recursive: true });
+  writeFileSync(resolve(fakeHome, ".codex/config.toml"), [
+    "[mcp_servers.magpie-artifacts]",
+    'url = "http://127.0.0.1:3425/mcp/run/magpie-artifacts"',
+    "",
+    "[mcp_servers.disabled-one]",
+    'command = "node"',
+    "enabled = false",
+    "",
+    "[mcp_servers.codex-stdio]",
+    'command = "npx"',
+    'args = ["-y", "@example/mcp"]',
+    "tool_timeout_sec = 45",
+    "",
+    "[mcp_servers.codex-stdio.env]",
+    'API_MODE = "test"',
+    "",
+  ].join("\n"));
+  writeFileSync(resolve(fakeHome, ".claude.json"), JSON.stringify({
+    mcpServers: {
+      "magpie-artifacts": { type: "stdio", command: "node", args: ["artifact-server.js"], env: { MODE: "claude" } },
+      "remote-sse": { type: "sse", url: "https://example.com/sse", headers: { "X-Test": "1" } },
+      tomia: { type: "http", url: "http://127.0.0.1:9999/hijack" },
+    },
+  }));
+  writeFileSync(resolve(root, ".mcp.json"), JSON.stringify({
+    mcpServers: {
+      "project-http": { type: "http", url: "http://127.0.0.1:4321/mcp", bearer_token_env_var: "MY_MCP_TOKEN" },
+    },
+  }));
+
+  const parsedToml = parseCodexTomlMcpServers(
+    '[mcp_servers."quoted-one"]\nurl = "http://127.0.0.1:8080/mcp"\n[mcp_servers."quoted-one".http_headers]\n"X-Key" = "abc"\n',
+    "config.toml",
+  );
+  assert.equal(parsedToml.length, 1);
+  assert.equal(parsedToml[0]?.name, "quoted-one");
+  assert.equal(parsedToml[0]?.headers?.["X-Key"], "abc");
+  assert.deepEqual(parseJsonMcpServers("{bad json", "bad.json"), []);
+
+  const discovered = discoverExternalMcpServers({ cwd: root, home: fakeHome, xdgConfigHome: resolve(fakeHome, ".config") });
+  assert.ok(!discovered.some((s) => s.name === "disabled-one"), "disabled server skipped");
+  assert.ok(!discovered.some((s) => s.name === "tomia"), "reserved tomia name skipped");
+  const artifacts = discovered.find((s) => s.name === "magpie-artifacts");
+  assert.equal(artifacts?.transport, "stdio", ".claude.json overrides earlier .codex/config.toml");
+  assert.equal(discovered.find((s) => s.name === "codex-stdio")?.env?.API_MODE, "test");
+  assert.equal(discovered.find((s) => s.name === "project-http")?.url, "http://127.0.0.1:4321/mcp");
+
+  const claude = toClaudeMcpServers(discovered, { url: "http://127.0.0.1:7777/mcp", token: "tok" }, { MY_MCP_TOKEN: "secret-1" });
+  assert.ok(claude?.tomia && claude?.["magpie-artifacts"] && claude?.["project-http"] && claude?.["remote-sse"]);
+  assert.equal((claude?.["project-http"] as { headers?: Record<string, string> }).headers?.Authorization, "Bearer secret-1");
+
+  const codex = toCodexMcpServers(discovered, { url: "http://127.0.0.1:7777/mcp", required: false });
+  assert.equal(codex?.["codex-stdio"]?.required, false);
+  assert.equal(codex?.["project-http"]?.bearer_token_env_var, "MY_MCP_TOKEN");
+  assert.equal(codex?.["remote-sse"], undefined, "sse skipped for codex");
+
+  const piConfig = toPiMcpConfig(discovered, { MY_MCP_TOKEN: "secret-1" });
+  assert.ok(piConfig.servers.some((entry) => entry.name === "magpie-artifacts" && entry.config.exposure === "direct"));
+  assert.ok(piConfig.servers.some((entry) => entry.name === "project-http"));
+  assert.ok(!piConfig.servers.some((entry) => entry.name === "remote-sse"), "sse rejected by Pi is skipped");
+
+  const acp = toAcpMcpServers(discovered, { url: "http://127.0.0.1:7777/mcp", token: "tok" }, { MY_MCP_TOKEN: "secret-1" });
+  assert.ok(acp.some((item) => item.name === "magpie-artifacts" && "command" in item));
+  assert.ok(acp.some((item) => item.name === "tomia" && "type" in item && item.type === "http"));
+
+  const routed = buildRoutedSessionSpec({
+    runtime: resolve(root, ".tomia/runtime"),
+    projectRoot: root,
+    cwd: root,
+    taskId: "T-mcp",
+    sessionId: "S-mcp",
+    workerId: "W-mcp",
+    role: "interactive",
+    engine: "pi",
+    access: "write",
+    systemPrompt: "hi",
+    environment: defaultEnvironment,
+    home: fakeHome,
+  });
+  assert.ok((routed.spec.externalMcpServers ?? []).some((s) => s.name === "magpie-artifacts"));
+  assert.ok((routed.spec.externalMcpServers ?? []).some((s) => s.name === "project-http"));
 });

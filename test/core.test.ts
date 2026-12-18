@@ -75,7 +75,8 @@ test("artifact store is content addressed and supports slices", () => {
 test("policy matches commands and paths and redacts secrets", () => {
   const policy = defaultPolicy;
   assert.equal(decideCommand("git status", policy).action, "allow");
-  assert.equal(decideCommand("git push origin main", policy).action, "deny");
+  assert.equal(decideCommand("git push origin main", policy).action, "escalate");
+  assert.equal(decideCommand("sudo rm -rf /tmp/x", policy).action, "deny");
   assert.equal(decideCommand("unknown-tool --x", policy).action, "escalate");
   assert.equal(pathAllowed("src/a.ts", ["src/**"]), true);
   assert.equal(pathAllowed("test/a.ts", ["src/**"]), false);

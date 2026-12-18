@@ -2,6 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { buildPiShellEnv, createPiBashTool, createPiShellOperations } from "../src/adapters/pi-shell.js";
+import { buildWorkerEnvironment } from "../src/session-env.js";
+import { defaultEnvironment } from "../src/config.js";
 import { cleanup, testRoot } from "./helpers.js";
 
 test("pi shell env uses the session home and strips daemon control variables", () => {
@@ -20,6 +22,53 @@ test("pi shell env uses the session home and strips daemon control variables", (
   assert.equal(env.TOMIA_DATA_DIR, undefined);
   assert.equal(env.TOMIA_WEB_TOKEN, undefined);
   assert.equal(env.ELECTRON_RUN_AS_NODE, undefined);
+});
+
+test("buildWorkerEnvironment preserves host HOME and git/ssh env while isolating engine homes and stripping daemon secrets", () => {
+  const baseEnv: NodeJS.ProcessEnv = {
+    PATH: "/usr/bin:/bin",
+    HOME: "/Users/host",
+    SSH_AUTH_SOCK: "/tmp/ssh-agent.sock",
+    GH_TOKEN: "gh-test-token",
+    ANTHROPIC_API_KEY: "sk-ant-test",
+    TOMIA_WEB_TOKEN: "daemon-secret",
+    TOMIA_DATA_DIR: "/real-daemon",
+    ELECTRON_RUN_AS_NODE: "1",
+  };
+  const homes = { claude: "/proj/.tomia/runtime/engine-home/claude", codex: "/proj/.tomia/runtime/engine-home/codex", pi: "/proj/.tomia/runtime/engine-home/pi" };
+  const codexEnv = buildWorkerEnvironment({
+    environment: defaultEnvironment,
+    runtime: "/proj/.tomia/runtime",
+    homes,
+    projectRoot: "/proj",
+    taskId: "T-1",
+    engine: "codex",
+    baseEnv,
+  });
+  assert.equal(codexEnv.HOME, "/Users/host");
+  assert.equal(codexEnv.SSH_AUTH_SOCK, "/tmp/ssh-agent.sock");
+  assert.equal(codexEnv.GH_TOKEN, "gh-test-token");
+  assert.equal(codexEnv.CLAUDE_CONFIG_DIR, homes.claude);
+  assert.equal(codexEnv.CODEX_HOME, homes.codex);
+  assert.equal(codexEnv.TOMIA_AGENT_DIR, homes.pi);
+  assert.equal(codexEnv.TOMIA_WEB_TOKEN, undefined);
+  assert.equal(codexEnv.TOMIA_DATA_DIR, undefined);
+  assert.equal(codexEnv.ELECTRON_RUN_AS_NODE, undefined);
+
+  const agyEnv = buildWorkerEnvironment({
+    environment: defaultEnvironment,
+    runtime: "/proj/.tomia/runtime",
+    homes,
+    projectRoot: "/proj",
+    taskId: "T-1",
+    engine: "antigravity",
+    baseEnv,
+  });
+  assert.equal(agyEnv.HOME, "/Users/host");
+  assert.equal(agyEnv.SSH_AUTH_SOCK, "/tmp/ssh-agent.sock");
+  assert.equal(agyEnv.ANTHROPIC_API_KEY, undefined);
+  assert.equal(agyEnv.CLAUDE_CONFIG_DIR, undefined);
+  assert.equal(agyEnv.TOMIA_WEB_TOKEN, undefined);
 });
 
 test("pi shell operations stream output and enforce the default timeout", async () => {

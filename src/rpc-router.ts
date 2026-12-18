@@ -25,7 +25,7 @@ import { PROVIDER_PRESETS } from "./providers.js";
 import { resolveAgyBinary } from "./adapters/acp-shared.js";
 import { loadTasks, validateTasks } from "./config.js";
 import { discoverEnvironment } from "./discovery.js";
-import { discoverWorkspaceSkills } from "./skills.js";
+import { discoverGlobalSkills, discoverWorkspaceSkills } from "./skills.js";
 import { browseLocalDirectories, inspectWorkspaceDirectory, listWorkspaceFiles, listWorkspaceTree, readWorkspaceFile, writeWorkspaceFile, type FileLineEnding } from "./workspace.js";
 import { handleGitRpc } from "./rpc-git.js";
 import type { GitWorkspaceWatcher } from "./git-watch.js";
@@ -409,13 +409,14 @@ export class RpcRouter {
     }
     if (method === "skills.list") {
       const threadId = maybeString(params.thread_id);
+      const force = Boolean(params.force);
       if (threadId) {
         const { thread } = ctx.threads.get(threadId);
-        if (thread.workspace_mode === "none") return [];
-        return discoverWorkspaceSkills(thread.cwd, { force: Boolean(params.force) });
+        if (thread.workspace_mode === "none") return discoverGlobalSkills({ force });
+        return discoverWorkspaceSkills(thread.cwd, { force });
       }
-      if (!hasDefaultProject) return [];
-      return discoverWorkspaceSkills(ctx.paths.project, { force: Boolean(params.force) });
+      if (!hasDefaultProject) return discoverGlobalSkills({ force });
+      return discoverWorkspaceSkills(ctx.paths.project, { force });
     }
     if (method === "thread.switch_and_retry") {
       const threadId = required(params.thread_id);

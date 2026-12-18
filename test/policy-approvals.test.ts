@@ -124,8 +124,21 @@ test("ApprovalManager precedence keeps hard boundaries above user rules", async 
   rules = [rule({ match_kind: "command_prefix", pattern: "git status", action: "deny" })];
   assert.equal((await evaluate({ input: { command: "git status" } })).approved, false);
 
+  rules = [rule({ match_kind: "command_prefix", pattern: "sudo" })];
+  assert.equal((await evaluate({ input: { command: "sudo ls" } })).approved, false);
+
   rules = [rule({ match_kind: "command_prefix", pattern: "git push" })];
-  assert.equal((await evaluate({ input: { command: "git push origin main" } })).approved, false);
+  assert.equal((await evaluate({ input: { command: "git push origin main" } })).approved, true);
+
+  rules = [];
+  const autoManager = new ApprovalManager(db, structuredClone(defaultPolicy) as PolicySpec, {
+    worker: () => worker(root, { id: "w-auto", permission_mode: "auto" }),
+    enqueueLeadMessage: () => undefined,
+    onPending: () => undefined,
+    onDecision: () => undefined,
+    resolveProjectRoot: () => root,
+  }, () => undefined);
+  assert.equal((await autoManager.request("w-auto", { requestId: "req-auto-push", kind: "permission", detail: { input: { command: "git push origin main" } } })).approved, true);
 
   rules = [rule({ match_kind: "command_prefix", pattern: "custom-safe" })];
   assert.equal((await evaluate({ input: { command: "custom-safe --flag" } })).approved, true);

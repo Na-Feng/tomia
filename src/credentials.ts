@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import type { DiscoveredModel, EngineName } from "./types.js";
 import { assertEngineProviderSource, hasVersionSuffix } from "./providers.js";
 import { safeChmod } from "./platform.js";
+import { globalSkillDirs, syncSkillLinks } from "./skills.js";
 
 export interface EngineHomes {
   claude: string;
@@ -15,12 +16,10 @@ export function bootstrapEngineConfig(runtime: string, home = homedir()): Engine
   const claude = resolve(runtime, "engine-home/claude");
   const codex = resolve(runtime, "engine-home/codex");
   const pi = resolve(runtime, "engine-home/pi");
-  const homeDir = resolve(runtime, "engine-home/home");
-  for (const dir of [homeDir, claude, codex, pi]) mkdirSync(dir, { recursive: true, mode: 0o700 });
+  for (const dir of [claude, codex, pi]) mkdirSync(dir, { recursive: true, mode: 0o700 });
   syncIfNewer(resolve(home, ".claude/.credentials.json"), resolve(claude, ".credentials.json"));
   syncIfNewer(resolve(home, ".claude/settings.json"), resolve(claude, "settings.json"));
   syncIfNewer(resolve(home, ".claude.json"), resolve(claude, ".claude.json"));
-  syncIfNewer(resolve(home, ".claude.json"), resolve(homeDir, ".claude.json"));
   syncIfNewer(resolve(home, ".codex/auth.json"), resolve(codex, "auth.json"));
   syncIfNewer(resolve(home, ".codex/config.toml"), resolve(codex, "config.toml"));
   syncIfNewer(resolve(home, ".codex/magpie-models.json"), resolve(codex, "magpie-models.json"));
@@ -28,6 +27,9 @@ export function bootstrapEngineConfig(runtime: string, home = homedir()): Engine
   syncIfNewer(resolve(home, ".pi/agent/auth.json"), resolve(pi, "auth.json"));
   syncIfNewer(resolve(home, ".pi/agent/models.json"), resolve(pi, "models.json"));
   syncIfNewer(resolve(home, ".pi/agent/settings.json"), resolve(pi, "settings.json"));
+  const sharedSkills = globalSkillDirs(home);
+  syncSkillLinks(resolve(claude, "skills"), sharedSkills, home);
+  syncSkillLinks(resolve(codex, "skills"), sharedSkills, home);
   return { claude, codex, pi };
 }
 
@@ -35,6 +37,7 @@ export function prepareCodexMagpieHome(runtime: string, baseUrl: string, home = 
   const dir = resolve(runtime, "engine-home/codex-magpie");
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   syncIfNewer(resolve(home, ".codex/auth.json"), resolve(dir, "auth.json"));
+  syncSkillLinks(resolve(dir, "skills"), globalSkillDirs(home), home);
   const normalized = baseUrl.replace(/\/+$/, "");
   const toml = [
     'model_provider = "magpie"',
@@ -162,6 +165,7 @@ export function applyCustomProviderRouting(options: {
   apiKey?: string;
   model?: string;
   env: Record<string, string>;
+  home?: string;
 }): { env: Record<string, string>; model?: string } {
   assertEngineProviderSource(options.engine, "custom");
   const env = { ...options.env };
@@ -183,6 +187,7 @@ export function applyCustomProviderRouting(options: {
     }
     const dir = resolve(options.runtime, `engine-home/codex-custom-${safeId}`);
     mkdirSync(dir, { recursive: true, mode: 0o700 });
+    syncSkillLinks(resolve(dir, "skills"), globalSkillDirs(options.home), options.home);
     const base = provider.base_url.replace(/\/+$/, "");
     const url = hasVersionSuffix(base) ? base : `${base}/v1`;
     writeFileSync(resolve(dir, "config.toml"), [

@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import type { ContentBlock, CreateElicitationRequest, CreateElicitationResponse } from "@agentclientprotocol/sdk";
 import { findSystemBinary } from "./engine-binaries.js";
 import { buildElicitationResponse, normalizeElicitationToQuestion } from "./question-shared.js";
+import { toAcpMcpServers } from "../external-mcp.js";
 import type { EngineEvent, SessionSpec, TurnInput, Usage } from "../types.js";
 import type { AsyncQueue } from "./util.js";
 
@@ -55,9 +56,11 @@ export function buildAcpPrompt(input: TurnInput, appendSchema = false): ContentB
 }
 
 export function buildAcpMcpServers(spec: SessionSpec) {
-  return spec.mcpUrl && spec.mcpToken
-    ? [{ type: "http" as const, name: "tomia", url: spec.mcpUrl, headers: [{ name: "Authorization", value: `Bearer ${spec.mcpToken}` }] }]
-    : [];
+  return toAcpMcpServers(
+    spec.externalMcpServers ?? [],
+    spec.mcpUrl && spec.mcpToken ? { url: spec.mcpUrl, token: spec.mcpToken } : undefined,
+    spec.env,
+  );
 }
 
 export function mapAcpUsage(update: RecordValue, costSeen: number): { usage: Usage; costSeen: number } {

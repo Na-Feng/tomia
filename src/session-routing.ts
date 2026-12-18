@@ -1,7 +1,9 @@
 import { resolve } from "node:path";
 import { applyCustomProviderRouting, applyMagpieRouting, bootstrapEngineConfig, type EngineHomes } from "./credentials.js";
 import { resolveMagpieBaseUrl, resolveMagpieConfigDir } from "./discovery.js";
+import { discoverExternalMcpServers } from "./external-mcp.js";
 import { assertEngineProviderSource, type ProviderStore } from "./providers.js";
+import { collectSessionSkillDirs } from "./skills.js";
 
 export { ANTIGRAVITY_NATIVE_ONLY_ERROR, assertEngineProviderSource } from "./providers.js";
 import { buildWorkerEnvironment } from "./session-env.js";
@@ -62,7 +64,7 @@ export function buildRoutedSessionSpec(options: RoutedSessionOptions): { spec: S
     const routed = applyCustomProviderRouting({
       runtime: options.runtime, engine: options.engine, provider,
       ...(secret ? { apiKey: secret } : {}),
-      ...(model ? { model } : {}), env,
+      ...(model ? { model } : {}), env, ...(options.home ? { home: options.home } : {}),
     });
     env = routed.env;
     model = routed.model;
@@ -81,6 +83,8 @@ export function buildRoutedSessionSpec(options: RoutedSessionOptions): { spec: S
     args = engineSettings.acp_args;
     env = { ...env, ...(engineSettings.acp_env ?? {}) };
   }
+  const skillDirs = collectSessionSkillDirs(options.cwd, { ...(options.home ? { home: options.home } : {}) });
+  const externalMcpServers = discoverExternalMcpServers({ cwd: options.cwd, ...(options.home ? { home: options.home } : {}) });
   return {
     homes,
     spec: {
@@ -91,6 +95,8 @@ export function buildRoutedSessionSpec(options: RoutedSessionOptions): { spec: S
       access: options.access, sandbox: options.sandbox ?? "L1",
       systemPrompt: options.systemPrompt,
       env, ...(options.engineSessionRef ? { engineSessionRef: options.engineSessionRef } : {}),
+      ...(skillDirs.length > 0 ? { skillDirs } : {}),
+      ...(externalMcpServers.length > 0 ? { externalMcpServers } : {}),
       logDir: resolve(options.runtime, "logs"),
       ...(command ? { command } : {}), ...(args ? { args } : {}),
     },

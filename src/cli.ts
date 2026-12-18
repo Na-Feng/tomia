@@ -83,7 +83,7 @@ stages:
 `);
   writeNew(".tomia/policy.yaml", `commands:
   allow: ["git status", "git diff *", "git add *", "git commit *", "npm *", "pnpm *", "node *"]
-  deny: ["git push *", "sudo *", "rm -rf /*", "curl * | sh *"]
+  deny: ["sudo *", "rm -rf /*", "curl * | sh *"]
 network:
   allow_domains: ["registry.npmjs.org"]
 paths:

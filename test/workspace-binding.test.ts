@@ -220,8 +220,8 @@ test("desktopMode daemon does not bind inherited cwd as default project and prun
     assert.equal(typeof draftDiff.diff_hash, "string");
     const draftGitSources = await rpc<{ sources: unknown[] }>("context.git_sources");
     assert.deepEqual(draftGitSources, { sources: [] });
-    const draftSkills = await rpc<unknown[]>("skills.list");
-    assert.deepEqual(draftSkills, []);
+    const draftSkills = await rpc<Array<{ source: string }>>("skills.list");
+    assert.ok(draftSkills.every((skill) => skill.source === "global"));
     await assert.rejects(rpc("workspace.read_file", { path: "README.md" }), /请先选择工作目录/);
     await assert.rejects(rpc("context.git_attach", { kind: "unstaged" }), /请先选择工作目录/);
 

@@ -2,10 +2,11 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { Type } from "typebox";
 import {
-  DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager, createAgentSession, defineTool,
+  DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager, createAgentSession, createMcpExtension, defineTool,
   type AgentSession, type ContextUsage,
 } from "@earendil-works/pi-coding-agent";
 import type { EngineAdapter, EngineEvent, FusionDelegationInput, SessionHandle, SessionSpec, TurnInput, TurnReceipt, TurnReport, Usage } from "../types.js";
+import { toPiMcpConfig } from "../external-mcp.js";
 import { AsyncQueue } from "./util.js";
 import { buildPiAskUserResult, normalizePiAskUser } from "./question-shared.js";
 import { createPiBashTool } from "./pi-shell.js";
@@ -114,9 +115,10 @@ export class PiAdapter implements EngineAdapter {
     if (patch.access !== undefined && patch.access !== state.spec.access) {
       state.spec.access = patch.access;
       const imageToolNames = state.spec.imageTools ? ["list_image_models", "generate_image"] : [];
+      const mcpToolNames = (state.session?.getAllTools?.() ?? []).map((tool) => tool.name).filter((name) => name.startsWith("mcp__"));
       state.session?.setActiveToolsByName(patch.access === "read_only"
         ? ["read", "grep", "find", "ls", "artifact_get", "ask_user", ...imageToolNames]
-        : ["read", "bash", "edit", "write", "grep", "find", "ls", "artifact_get", "ask_user", ...imageToolNames]);
+        : ["read", "bash", "edit", "write", "grep", "find", "ls", "artifact_get", "ask_user", ...imageToolNames, ...mcpToolNames]);
     }
     return true;
   }
@@ -156,9 +158,14 @@ export class PiAdapter implements EngineAdapter {
     const model = parseModel(modelRuntime, configuredModel);
     const settings = SettingsManager.inMemory({}, { projectTrusted: true });
     const isLeadInteractive = state.spec.role === "interactive" || state.spec.role === "fusion:lead";
+    const piMcpConfig = state.spec.externalMcpServers?.length ? toPiMcpConfig(state.spec.externalMcpServers, state.spec.env) : undefined;
+    const hasExternalMcp = Boolean(piMcpConfig && piMcpConfig.servers.length > 0 && state.spec.access !== "read_only");
+    const additionalSkillPaths = (state.spec.skillDirs ?? []).filter((dir) => existsSync(dir));
     const loader = new DefaultResourceLoader({
       cwd: state.spec.cwd, agentDir, settingsManager: settings, systemPrompt: isLeadInteractive ? `${state.spec.systemPrompt}\nWhen key requirements or technical choices are ambiguous, prefer calling the ask_user tool to confirm with the user; if you have multiple questions, pass all of them in one ask_user call via the questions array instead of calling ask_user multiple times in parallel.` : state.spec.systemPrompt,
-      noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true,
+      ...(additionalSkillPaths.length > 0 ? { additionalSkillPaths } : {}),
+      ...(hasExternalMcp && piMcpConfig ? { extensionFactories: [createMcpExtension({ loadConfig: () => piMcpConfig, startupWaitMs: 3000 })] } : {}),
+      noExtensions: true, noPromptTemplates: true, noThemes: true,
     });
     await loader.reload();
     const manager = state.spec.engineSessionRef
@@ -171,6 +178,7 @@ export class PiAdapter implements EngineAdapter {
       ...(state.spec.effort ? { thinkingLevel: state.spec.effort as "low" | "medium" | "high" | "xhigh" | "max" } : {}),
       customTools: tools,
     });
+    if (hasExternalMcp) await result.session.bindExtensions({});
     state.session = result.session;
     state.spec.engineSessionRef = manager.getSessionFile() ?? manager.getSessionId();
     state.events.push({ type: "session.opened", ref: state.spec.engineSessionRef });

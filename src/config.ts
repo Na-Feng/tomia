@@ -118,7 +118,7 @@ export const defaultPipeline: PipelineSpec = {
 };
 
 export const defaultPolicy: PolicySpec = {
-  commands: { allow: ["git status", "git diff *", "git add *", "git commit *", "npm test *", "npm run *", "pnpm *", "node *"], deny: ["git push *", "sudo *", "rm -rf /*", "curl * | sh *"] },
+  commands: { allow: ["git status", "git diff *", "git add *", "git commit *", "npm test *", "npm run *", "pnpm *", "node *"], deny: ["sudo *", "rm -rf /*", "curl * | sh *"] },
   network: { allow_domains: ["registry.npmjs.org"] },
   paths: { protected: [".tomia/**", ".github/**", "package.json", "package-lock.json"] },
   approval: { unknown_command: "escalate", escalate_chain: ["lead", "human"], human_timeout: { after: "30m", then: "deny" }, lead_may_approve: ["unknown_command"] },

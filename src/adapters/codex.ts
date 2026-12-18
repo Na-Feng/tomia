@@ -6,6 +6,7 @@ import { RpcProcess } from "./rpc.js";
 import { findSystemBinary } from "./engine-binaries.js";
 import { processSupervisor } from "../process-supervisor.js";
 import { runCommand } from "../git.js";
+import { toCodexMcpServers } from "../external-mcp.js";
 import { TOMIA_VERSION } from "../version.js";
 import { buildCodexUserInputResponse, buildElicitationResponse, normalizeCodexUserInput, normalizeElicitationToQuestion } from "./question-shared.js";
 
@@ -173,6 +174,16 @@ export class CodexAdapter implements EngineAdapter {
   }
 
   private threadParams(state: CodexState): RecordValue {
+    const mcpServers = toCodexMcpServers(
+      state.spec.externalMcpServers ?? [],
+      state.spec.mcpUrl
+        ? {
+            url: state.spec.mcpUrl,
+            required: state.spec.role !== "interactive",
+            ...(state.spec.mcpToolTimeoutSec ? { timeoutSec: state.spec.mcpToolTimeoutSec } : {}),
+          }
+        : undefined,
+    );
     return {
       cwd: state.spec.cwd,
       model: state.spec.model ?? null,
@@ -180,20 +191,7 @@ export class CodexAdapter implements EngineAdapter {
       sandbox: state.spec.access === "read_only" ? "read-only" : "workspace-write",
       baseInstructions: state.spec.systemPrompt,
       developerInstructions: null,
-      ...(state.spec.mcpUrl ? {
-        config: {
-          mcp_servers: {
-            tomia: {
-              url: state.spec.mcpUrl,
-              bearer_token_env_var: "TOMIA_SESSION_TOKEN",
-              enabled: true,
-              required: state.spec.role !== "interactive",
-              startup_timeout_sec: 10,
-              ...(state.spec.mcpToolTimeoutSec ? { tool_timeout_sec: state.spec.mcpToolTimeoutSec } : {}),
-            },
-          },
-        },
-      } : {}),
+      ...(mcpServers ? { config: { mcp_servers: mcpServers } } : {}),
     };
   }
 

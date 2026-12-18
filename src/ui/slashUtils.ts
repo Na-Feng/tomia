@@ -39,7 +39,7 @@ export function buildSlashEntries(query: string, skills: DiscoveredSkill[], hasT
     ...builtinEntries(),
     ...skills.map((skill): SlashEntry => ({
       id: `skill:${skill.name}`, kind: "skill", command: `/${skill.name}`, label: skill.name,
-      hint: skill.description || "项目技能",
+      hint: skill.description || (skill.source === "global" ? "全局技能" : "项目技能"),
       payload: { type: "fill", text: `[技能: ${skill.name}]\n${skill.body}` },
     })),
   ].filter((entry) => !entry.requiresThread || hasThread);
