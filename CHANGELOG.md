@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.8] - 2026-12-18
+
+### Changed
+- Renamed the user-facing collaboration mode to Ensemble across the workbench and settings.
+
 ## [0.0.7] - 2026-12-18
 
 ### Added
