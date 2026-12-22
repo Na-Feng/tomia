@@ -6,6 +6,7 @@ import type { Database } from "./db.js";
 import type { EnvironmentSpec, LeaseRecord, RoleSpec, SessionSpec } from "./types.js";
 import { runCommand } from "./git.js";
 import { isWithinDirectory, prepareSpawnCommand, shellCommand, terminateProcessTree } from "./platform.js";
+import { processSupervisor } from "./process-supervisor.js";
 
 export class LeaseManager {
   private allocation = Promise.resolve();
@@ -108,6 +109,7 @@ export class ProcessGroups {
     const spawnEnv = prepared.envPatch ? { ...options.env, ...prepared.envPatch } : options.env;
     const child = spawn(prepared.command, prepared.args, { cwd: options.cwd, env: spawnEnv, shell: prepared.shell, detached: process.platform !== "win32", windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
     if (!child.pid) throw new Error(`Failed to spawn ${command}`);
+    processSupervisor.register(child, prepared.command);
     this.groups.set(key, child);
     child.on("exit", () => this.groups.delete(key));
     return child;

@@ -65,6 +65,7 @@ export class AntigravityAdapter implements EngineAdapter {
     state.text = "";
     state.toolNames.clear();
     state.turnActive = true;
+    state.events.push({ type: "turn.started", turnId: input.messageId });
     void state.connection.agent.request(methods.agent.session.prompt, { sessionId: state.sessionId, prompt: buildAcpPrompt(input, Boolean(input.outputSchema)) })
       .then((response) => {
         state.turnActive = false;
@@ -106,7 +107,10 @@ export class AntigravityAdapter implements EngineAdapter {
   async suspend(handle: SessionHandle): Promise<void> {
     const state = this.require(handle);
     state.closing = true;
-    state.spec.engineSessionRef = state.sessionId;
+    state.turnActive = false;
+    state.spec.engineSessionRef = state.sessionId ?? state.spec.engineSessionRef;
+    for (const resolveApproval of state.approvals.values()) resolveApproval({ approved: false, reason: "Antigravity session suspended" });
+    state.approvals.clear();
     await this.closeRemote(state);
     state.connection?.close();
     await this.processes.terminate(handle.sessionId);
@@ -123,6 +127,9 @@ export class AntigravityAdapter implements EngineAdapter {
     const state = this.states.get(handle.sessionId);
     if (!state) return;
     state.closing = true;
+    state.turnActive = false;
+    for (const resolveApproval of state.approvals.values()) resolveApproval({ approved: false, reason: "Antigravity session closed" });
+    state.approvals.clear();
     await this.closeRemote(state);
     state.connection?.close();
     await this.processes.terminate(handle.sessionId);
@@ -156,15 +163,17 @@ export class AntigravityAdapter implements EngineAdapter {
       state.stderrTail = (state.stderrTail + chunk.toString("utf8")).slice(-2048);
     });
     child.once("exit", (code) => {
+      if (state.child !== child) return;
+      state.connection = undefined;
+      state.child = undefined;
+      state.spec.engineSessionRef = state.sessionId ?? state.spec.engineSessionRef;
+      for (const resolveApproval of state.approvals.values()) resolveApproval({ approved: false, reason: "Antigravity process exited" });
+      state.approvals.clear();
       if (state.closing) return;
       if (state.turnActive) {
         state.turnActive = false;
         const tail = state.stderrTail.trim();
-        state.events.push({ type: "turn.failed", kind: "engine_error", message: `Antigravity exited unexpectedly (code ${code})${tail ? `: ${tail.slice(-300)}` : ""}` });
-      } else {
-        state.connection = undefined;
-        state.child = undefined;
-        if (state.sessionId) state.spec.engineSessionRef = state.sessionId;
+        state.events.push({ type: "turn.failed", kind: "process_exit", message: `Antigravity exited unexpectedly (code ${code})${tail ? `: ${tail.slice(-300)}` : ""}` });
       }
     });
     const app = client({ name: "tomia" })

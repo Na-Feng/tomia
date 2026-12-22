@@ -4,10 +4,9 @@ import { errorMessage } from "../log.js";
 import { AsyncQueue } from "./util.js";
 import { RpcProcess } from "./rpc.js";
 import { findSystemBinary } from "./engine-binaries.js";
-import { processSupervisor } from "../process-supervisor.js";
 import { runCommand } from "../git.js";
 import { toCodexMcpServers } from "../external-mcp.js";
-import { TOMIA_VERSION } from "../version.js";
+import { CodexAppServerPool, type CodexPoolLease } from "./codex-pool.js";
 import { buildCodexUserInputResponse, buildElicitationResponse, normalizeCodexUserInput, normalizeElicitationToQuestion } from "./question-shared.js";
 
 interface CodexState {
@@ -17,6 +16,7 @@ interface CodexState {
   retryAttempt?: number;
   process?: ChildProcess;
   rpc?: RpcProcess;
+  lease?: CodexPoolLease;
   events: AsyncQueue<EngineEvent>;
   text: string;
   approvals: Map<string, (decision: unknown) => void>;
@@ -28,6 +28,23 @@ type RecordValue = Record<string, unknown>;
 export class CodexAdapter implements EngineAdapter {
   readonly engine = "codex" as const;
   private readonly states = new Map<string, CodexState>();
+  private readonly pool: CodexAppServerPool;
+
+  constructor(pool?: CodexAppServerPool) {
+    this.pool = pool ?? new CodexAppServerPool();
+  }
+
+  poolSize(): number {
+    return this.pool.size();
+  }
+
+  async reapIdlePool(now = Date.now(), idleMs?: number): Promise<number> {
+    return this.pool.reapIdle(now, idleMs);
+  }
+
+  async shutdownPool(): Promise<void> {
+    await this.pool.shutdown();
+  }
 
   async capabilities(): Promise<Record<string, unknown>> {
     let detectedVersion: string | undefined;
@@ -54,11 +71,12 @@ export class CodexAdapter implements EngineAdapter {
   async sendTurn(handle: SessionHandle, input: TurnInput): Promise<TurnReceipt> {
     const state = this.require(handle);
     await this.ensureProcess(state);
-    const rpc = state.rpc;
+    const rpc = this.activeRpc(state);
     if (!rpc) throw new Error("Codex RPC did not start");
     if (!state.ref) {
       const response = await rpc.request("thread/start", this.threadParams(state)) as { thread: { id: string } };
       state.ref = response.thread.id;
+      state.lease?.bindThread(state.ref);
       state.events.push({ type: "session.opened", ref: state.ref });
     }
     const response = await rpc.request("turn/start", {
@@ -79,13 +97,13 @@ export class CodexAdapter implements EngineAdapter {
   async steer(handle: SessionHandle, text: string): Promise<TurnReceipt> {
     const state = this.require(handle);
     if (!state.ref || !state.turnId) return { accepted: false, delivery: "queued", reason: "NO_ACTIVE_TURN" };
-    const response = await state.rpc?.request("turn/steer", { threadId: state.ref, expectedTurnId: state.turnId, input: [{ type: "text", text }] }) as { turnId: string };
+    const response = await this.activeRpc(state)?.request("turn/steer", { threadId: state.ref, expectedTurnId: state.turnId, input: [{ type: "text", text }] }) as { turnId: string };
     return { accepted: true, turnId: response.turnId, delivery: "native" };
   }
 
   async interrupt(handle: SessionHandle): Promise<void> {
     const state = this.require(handle);
-    if (state.ref && state.turnId) await state.rpc?.request("turn/interrupt", { threadId: state.ref, turnId: state.turnId });
+    if (state.ref && state.turnId) await this.activeRpc(state)?.request("turn/interrupt", { threadId: state.ref, turnId: state.turnId });
   }
 
   async respond(handle: SessionHandle, requestId: string, decision: unknown): Promise<void> {
@@ -98,22 +116,29 @@ export class CodexAdapter implements EngineAdapter {
 
   async suspend(handle: SessionHandle): Promise<void> {
     const state = this.require(handle);
-    await state.rpc?.terminate("codex_suspend");
-    state.rpc?.close();
-    state.process = undefined;
-    state.rpc = undefined;
-    state.spec.engineSessionRef = state.ref;
+    state.closing = true;
+    state.spec.engineSessionRef = state.ref ?? state.spec.engineSessionRef;
+    for (const resolveApproval of state.approvals.values()) resolveApproval({ approved: false, reason: "Session suspended" });
+    state.approvals.clear();
+    this.releaseConnection(state);
     state.ref = undefined;
-    state.events.close();
-    state.rpc = undefined;
-    state.process = undefined;
     state.turnId = undefined;
+    state.events.close();
   }
 
   async resume(ref: string, spec: SessionSpec): Promise<SessionHandle> {
     const handle = await this.open({ ...spec, engineSessionRef: ref });
-    this.require(handle).ref = ref;
-    return handle;
+    const state = this.require(handle);
+    try {
+      await this.ensureProcess(state);
+      return { sessionId: spec.sessionId, engineSessionRef: state.ref ?? ref };
+    } catch (error) {
+      state.closing = true;
+      this.releaseConnection(state);
+      state.events.close();
+      this.states.delete(spec.sessionId);
+      throw error;
+    }
   }
 
   async updateConfig(handle: SessionHandle, patch: { model?: string; effort?: string; access?: "write" | "read_only" }): Promise<boolean> {
@@ -126,9 +151,10 @@ export class CodexAdapter implements EngineAdapter {
 
   async compact(handle: SessionHandle): Promise<{ summary?: string; native: true }> {
     const state = this.require(handle);
-    if (!state.rpc && (state.spec.engineSessionRef || state.ref)) await this.ensureProcess(state);
-    if (!state.rpc || !state.ref) throw new Error("Codex thread is not open");
-    await state.rpc.request("thread/compact/start", { threadId: state.ref });
+    if (!this.activeRpc(state) && (state.spec.engineSessionRef || state.ref)) await this.ensureProcess(state);
+    const rpc = this.activeRpc(state);
+    if (!rpc || !state.ref) throw new Error("Codex thread is not open");
+    await rpc.request("thread/compact/start", { threadId: state.ref });
     return { native: true };
   }
 
@@ -136,9 +162,9 @@ export class CodexAdapter implements EngineAdapter {
     const state = this.states.get(handle.sessionId);
     if (!state) return;
     state.closing = true;
-    await state.rpc?.terminate("codex_close");
-    state.rpc?.close();
-    state.process = undefined;
+    for (const resolveApproval of state.approvals.values()) resolveApproval({ approved: false, reason: "Session closed" });
+    state.approvals.clear();
+    this.releaseConnection(state);
     state.events.close();
     this.states.delete(handle.sessionId);
   }
@@ -147,52 +173,57 @@ export class CodexAdapter implements EngineAdapter {
     yield* this.require(handle).events;
   }
 
-  private async ensureProcess(state: CodexState): Promise<void> {
-    if (state.rpc) return;
-    const binary = findSystemBinary("codex", state.spec.command);
-    if (!binary) {
-      throw new Error("未检测到 Codex CLI，请先运行 npm install -g @openai/codex 或在「设置 → 引擎」中指定路径");
+  private activeRpc(state: CodexState): RpcProcess | undefined {
+    if (state.rpc) return state.rpc;
+    if (state.lease && !state.lease.entry.closed) return state.lease.entry.rpc;
+    return undefined;
+  }
+
+  private releaseConnection(state: CodexState): void {
+    if (state.lease) {
+      state.lease.release(state.ref);
+      state.lease = undefined;
     }
-    const args = state.spec.args ?? ["app-server", "--stdio"];
-    const env = { ...state.spec.env, ...(state.spec.mcpToken ? { TOMIA_SESSION_TOKEN: state.spec.mcpToken } : {}) };
-    const child = processSupervisor.spawn(binary, args, state.spec.cwd, env);
-    state.process = child;
-    if (child.pid) state.spec.onProcess?.(child.pid);
-    state.rpc = new RpcProcess(child, (method, params) => this.onRequest(state, method, params), (method, params) => this.onNotification(state, method, params), (error) => {
-      if (!state.closing) state.events.push({ type: "turn.failed", kind: "process_exit", message: errorMessage(error) });
+    if (state.rpc) {
+      state.rpc.close();
+      state.rpc = undefined;
+    }
+    state.process = undefined;
+  }
+
+  private async ensureProcess(state: CodexState): Promise<void> {
+    if (this.activeRpc(state)) return;
+    const lease = await this.pool.acquire(state.spec, {
+      sessionId: state.spec.sessionId,
+      onRequest: (method, params) => this.onRequest(state, method, params),
+      onNotification: (method, params) => this.onNotification(state, method, params),
+      onExit: (error) => {
+        if (state.lease === lease) {
+          state.spec.engineSessionRef = state.ref ?? state.spec.engineSessionRef;
+          state.lease = undefined;
+          state.process = undefined;
+          state.turnId = undefined;
+        }
+        if (!state.closing) state.events.push({ type: "turn.failed", kind: "process_exit", message: errorMessage(error) });
+      },
     });
-    await state.rpc.request("initialize", { clientInfo: { name: "tomia", title: "Tomia", version: TOMIA_VERSION }, capabilities: { experimentalApi: true } });
-    state.rpc.notify("initialized", {});
+    state.lease = lease;
+    state.process = lease.entry.child;
     if (state.spec.engineSessionRef) {
-      const resumed = await state.rpc.request("thread/resume", {
-        threadId: state.spec.engineSessionRef, cwd: state.spec.cwd, excludeTurns: true,
-        baseInstructions: state.spec.systemPrompt, sandbox: state.spec.access === "read_only" ? "read-only" : "workspace-write",
-      }) as { thread: { id: string } };
-      state.ref = resumed.thread.id;
-      state.events.push({ type: "session.opened", ref: state.ref });
+      try {
+        const resumed = await lease.entry.rpc.request("thread/resume", buildCodexResumeParams(state)) as { thread: { id: string } };
+        state.ref = resumed.thread.id;
+        lease.bindThread(state.ref);
+        state.events.push({ type: "session.opened", ref: state.ref });
+      } catch (error) {
+        this.releaseConnection(state);
+        throw error;
+      }
     }
   }
 
   private threadParams(state: CodexState): RecordValue {
-    const mcpServers = toCodexMcpServers(
-      state.spec.externalMcpServers ?? [],
-      state.spec.mcpUrl
-        ? {
-            url: state.spec.mcpUrl,
-            required: state.spec.role !== "interactive",
-            ...(state.spec.mcpToolTimeoutSec ? { timeoutSec: state.spec.mcpToolTimeoutSec } : {}),
-          }
-        : undefined,
-    );
-    return {
-      cwd: state.spec.cwd,
-      model: state.spec.model ?? null,
-      approvalPolicy: state.spec.access === "read_only" ? "never" : "on-request",
-      sandbox: state.spec.access === "read_only" ? "read-only" : "workspace-write",
-      baseInstructions: state.spec.systemPrompt,
-      developerInstructions: null,
-      ...(mcpServers ? { config: { mcp_servers: mcpServers } } : {}),
-    };
+    return buildCodexThreadParams(state.spec);
   }
 
   private async onRequest(state: CodexState, method: string, params: unknown): Promise<unknown> {
@@ -401,6 +432,36 @@ function isToolItem(item: RecordValue): boolean {
 
 export function isApproved(decision: unknown): boolean {
   return decision === true || decision === "allow" || (typeof decision === "object" && decision !== null && Boolean((decision as RecordValue).approved));
+}
+
+export function buildCodexThreadParams(spec: SessionSpec): RecordValue {
+  const mcpServers = toCodexMcpServers(
+    spec.externalMcpServers ?? [],
+    spec.mcpUrl
+      ? {
+          url: spec.mcpUrl,
+          required: spec.role !== "interactive",
+          ...(spec.mcpToolTimeoutSec ? { timeoutSec: spec.mcpToolTimeoutSec } : {}),
+        }
+      : undefined,
+  );
+  return {
+    cwd: spec.cwd,
+    model: spec.model ?? null,
+    approvalPolicy: spec.access === "read_only" ? "never" : "on-request",
+    sandbox: spec.access === "read_only" ? "read-only" : "workspace-write",
+    baseInstructions: spec.systemPrompt,
+    developerInstructions: null,
+    ...(mcpServers ? { config: { mcp_servers: mcpServers } } : {}),
+  };
+}
+
+export function buildCodexResumeParams(state: { spec: SessionSpec }): RecordValue {
+  return {
+    ...buildCodexThreadParams(state.spec),
+    threadId: state.spec.engineSessionRef,
+    excludeTurns: true,
+  };
 }
 
 export function buildCodexTurnInput(input: TurnInput): Array<Record<string, unknown>> {

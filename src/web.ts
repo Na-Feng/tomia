@@ -15,6 +15,7 @@ import type { Logger } from "./log.js";
 import type { Orchestrator } from "./orchestrator.js";
 import type { EventRecord } from "./types.js";
 import type { TurnPhasePayload } from "./turn-status.js";
+import type { LiveStreamSnapshot } from "./thread-session-ops.js";
 
 export interface WebConsoleOptions {
   orchestrator: Orchestrator;
@@ -25,6 +26,7 @@ export interface WebConsoleOptions {
   resolveThreadCwd?: (threadId?: string) => string;
   getDiagnosticBundle?: () => Promise<{ filename: string; files: Array<{ name: string; content: string; truncated: boolean }> }>;
   readLogTail?: (fileName: string) => { name: string; content: string; truncated: boolean };
+  getLiveSnapshots?: () => Record<string, LiveStreamSnapshot>;
 }
 
 const MIME_TYPES: Record<string, string> = {
@@ -461,6 +463,10 @@ export class WebConsole {
       }
     }
     res.write(`event: ready\ndata: ${JSON.stringify({ latest_seq: this.options.db.latestSeq() })}\n\n`);
+    const snapshots = this.options.getLiveSnapshots?.();
+    if (snapshots && Object.keys(snapshots).length > 0) {
+      res.write(`event: live_snapshot\ndata: ${JSON.stringify(snapshots)}\n\n`);
+    }
     this.sseClients.add(res);
     req.on("close", () => { this.sseClients.delete(res); });
   }

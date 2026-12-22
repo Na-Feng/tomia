@@ -32,6 +32,7 @@ interface ClaudeState extends ClaudeMessageState {
   query?: Query;
   input: AsyncQueue<SDKUserMessage>;
   approvals: Map<string, (decision: unknown) => void>;
+  closing?: boolean;
 }
 
 type ClaudeAssistantUsage = Pick<Extract<SDKMessage, { type: "assistant" }>["message"], "model" | "usage">;
@@ -58,9 +59,11 @@ export class ClaudeCodeAdapter implements EngineAdapter {
   async sendTurn(handle: SessionHandle, input: TurnInput): Promise<TurnReceipt> {
     const state = this.require(handle);
     resetClaudeMessageState(state);
+    const warm = Boolean(state.query);
     if (!state.query) this.start(state, input);
     if (!state.query) throw new Error("Claude query did not start");
     state.input.push(this.message(input));
+    if (warm) state.events.push({ type: "turn.started", turnId: input.messageId });
     return { accepted: true, delivery: "native" };
   }
 
@@ -85,7 +88,10 @@ export class ClaudeCodeAdapter implements EngineAdapter {
 
   async suspend(handle: SessionHandle): Promise<void> {
     const state = this.require(handle);
-    state.spec.engineSessionRef = state.ref;
+    state.closing = true;
+    state.spec.engineSessionRef = state.ref ?? state.spec.engineSessionRef;
+    for (const waiter of state.compactWaiters.splice(0)) waiter.reject(new Error("Claude session suspended"));
+    drainClaudeApprovals(state, "Claude session suspended");
     state.query?.close();
     state.query = undefined;
     state.input.close();
@@ -138,8 +144,11 @@ export class ClaudeCodeAdapter implements EngineAdapter {
   async close(handle: SessionHandle): Promise<void> {
     const state = this.states.get(handle.sessionId);
     if (!state) return;
+    state.closing = true;
     for (const waiter of state.compactWaiters.splice(0)) waiter.reject(new Error("Claude session closed"));
+    drainClaudeApprovals(state, "Claude session closed");
     state.query?.close();
+    state.query = undefined;
     state.input.close();
     state.events.close();
     await this.processes.terminate(handle.sessionId);
@@ -214,16 +223,32 @@ export class ClaudeCodeAdapter implements EngineAdapter {
         PreToolUse: [{ hooks: [async (hook) => this.preTool(state, hook)] }],
       },
     };
+    state.closing = false;
     state.query = query({ prompt: state.input, options });
     void this.pump(state, state.query);
   }
 
   private async pump(state: ClaudeState, active: Query): Promise<void> {
+    let failed = false;
     try {
       for await (const message of active) this.onMessage(state, message);
     } catch (error) {
+      failed = true;
       for (const waiter of state.compactWaiters.splice(0)) waiter.reject(error instanceof Error ? error : new Error(String(error)));
-      state.events.push({ type: "turn.failed", kind: "engine_error", message: errorMessage(error) });
+      drainClaudeApprovals(state, "Claude query failed");
+      if (!state.closing) state.events.push({ type: "turn.failed", kind: "engine_error", message: errorMessage(error) });
+    } finally {
+      if (state.query === active) {
+        state.spec.engineSessionRef = state.ref ?? state.spec.engineSessionRef;
+        state.query = undefined;
+        state.input.close();
+        state.input = new AsyncQueue<SDKUserMessage>();
+      }
+      if (!failed) {
+        for (const waiter of state.compactWaiters.splice(0)) waiter.reject(new Error("Claude query stream closed"));
+        drainClaudeApprovals(state, "Claude query stream closed");
+        if (!state.closing) state.events.push({ type: "turn.failed", kind: "process_exit", message: "Claude query stream closed unexpectedly" });
+      }
     }
   }
 
@@ -403,6 +428,12 @@ export function applyClaudeSdkMessage(state: ClaudeMessageState, message: SDKMes
     const reason = typeof message.rate_limit_info.rateLimitType === "string" ? message.rate_limit_info.rateLimitType : undefined;
     state.events.push({ type: "rate_limited", ...(resetAt ? { resetAt } : {}), ...(reason ? { message: reason } : {}) });
   }
+}
+
+function drainClaudeApprovals(state: Partial<Pick<ClaudeState, "approvals">>, reason: string): void {
+  if (!state.approvals) return;
+  for (const resolveApproval of state.approvals.values()) resolveApproval({ approved: false, reason });
+  state.approvals.clear();
 }
 
 function resetClaudeMessageState(state: ClaudeMessageState): void {

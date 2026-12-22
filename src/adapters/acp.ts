@@ -21,6 +21,7 @@ interface AcpState {
   toolNames: Map<string, string>;
   approvals: Map<string, (decision: unknown) => void>;
   closing: boolean;
+  turnActive: boolean;
 }
 
 function failSession(): never {
@@ -36,7 +37,7 @@ export class AcpAdapter implements EngineAdapter {
   }
 
   async open(spec: SessionSpec): Promise<SessionHandle> {
-    this.states.set(spec.sessionId, { spec, events: new AsyncQueue<EngineEvent>(), text: "", costSeen: 0, toolNames: new Map(), approvals: new Map(), closing: false });
+    this.states.set(spec.sessionId, { spec, events: new AsyncQueue<EngineEvent>(), text: "", costSeen: 0, toolNames: new Map(), approvals: new Map(), closing: false, turnActive: false });
     return { sessionId: spec.sessionId, ...(spec.engineSessionRef ? { engineSessionRef: spec.engineSessionRef } : {}) };
   }
 
@@ -46,8 +47,11 @@ export class AcpAdapter implements EngineAdapter {
     if (!state.connection || !state.sessionId) throw new Error("ACP session did not start");
     state.text = "";
     state.toolNames.clear();
+    state.turnActive = true;
+    state.events.push({ type: "turn.started", turnId: input.messageId });
     void state.connection.agent.request(methods.agent.session.prompt, { sessionId: state.sessionId, prompt: buildAcpPrompt(input) })
       .then((response) => {
+        state.turnActive = false;
         const usage = mapAcpPromptUsage(response as RecordValue);
         if (usage) state.events.push({ type: "usage.reported", usage });
         const stop = String(response.stopReason);
@@ -57,7 +61,10 @@ export class AcpAdapter implements EngineAdapter {
           if (state.text) state.events.push({ type: "message.completed", text: state.text });
           state.events.push({ type: "turn.completed", outcome: "done" });
         }
-      }).catch((error) => state.events.push({ type: "turn.failed", kind: "engine_error", message: errorMessage(error) }));
+      }).catch((error) => {
+        state.turnActive = false;
+        if (!state.closing) state.events.push({ type: "turn.failed", kind: "engine_error", message: errorMessage(error) });
+      });
     return { accepted: true, delivery: "native" };
   }
 
@@ -81,7 +88,10 @@ export class AcpAdapter implements EngineAdapter {
   async suspend(handle: SessionHandle): Promise<void> {
     const state = this.require(handle);
     state.closing = true;
-    state.spec.engineSessionRef = state.sessionId;
+    state.turnActive = false;
+    state.spec.engineSessionRef = state.sessionId ?? state.spec.engineSessionRef;
+    for (const resolveApproval of state.approvals.values()) resolveApproval({ approved: false, reason: "ACP session suspended" });
+    state.approvals.clear();
     state.connection?.close();
     if (state.child) await processSupervisor.terminate(state.child, "acp_lifecycle");
     state.events.close();
@@ -97,6 +107,9 @@ export class AcpAdapter implements EngineAdapter {
     const state = this.states.get(handle.sessionId);
     if (!state) return;
     state.closing = true;
+    state.turnActive = false;
+    for (const resolveApproval of state.approvals.values()) resolveApproval({ approved: false, reason: "ACP session closed" });
+    state.approvals.clear();
     state.connection?.close();
     if (state.child) await processSupervisor.terminate(state.child, "acp_lifecycle");
     state.events.close();
@@ -114,6 +127,18 @@ export class AcpAdapter implements EngineAdapter {
     if (!child.stdin || !child.stdout) throw new Error("ACP process has no stdio");
     state.child = child;
     if (child.pid) state.spec.onProcess?.(child.pid);
+    child.once("exit", (code, signal) => {
+      if (state.child !== child) return;
+      state.child = undefined;
+      state.connection = undefined;
+      state.spec.engineSessionRef = state.sessionId ?? state.spec.engineSessionRef;
+      for (const resolveApproval of state.approvals.values()) resolveApproval({ approved: false, reason: "ACP process exited" });
+      state.approvals.clear();
+      if (!state.closing && state.turnActive) {
+        state.turnActive = false;
+        state.events.push({ type: "turn.failed", kind: "process_exit", message: `ACP exited unexpectedly (code=${code}, signal=${signal})` });
+      }
+    });
     const app = client({ name: "tomia" })
       .onRequest(methods.client.elicitation.create, async (context) => handleAcpElicitation(state, context.params))
       .onRequest(methods.client.session.requestPermission, async (context) => this.onPermission(state, context.params))

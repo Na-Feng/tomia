@@ -786,6 +786,19 @@ class WorkbenchStore {
       onWorkspace: ({ thread_id }) => {
         if (this.state.activeKind === "thread" && this.state.activeThreadId === thread_id) void this.refreshWorkspace(thread_id);
       },
+      onLiveSnapshot: (snapshots) => {
+        this.lastStreamActivityAt = Date.now();
+        const nextDelta = { ...this.state.liveDeltaByThread };
+        const nextThinking = { ...this.state.liveThinkingByThread };
+        const nextOutputs = { ...this.state.liveToolOutputByKey };
+        let changed = false;
+        for (const [tid, snap] of Object.entries(snapshots)) {
+          if (snap.delta !== undefined) { nextDelta[tid] = snap.delta; changed = true; }
+          if (snap.thinking !== undefined) { nextThinking[tid] = { text: snap.thinking, startedAt: snap.thinking_started_at ?? Date.now() }; changed = true; }
+          if (snap.tool_outputs) { Object.assign(nextOutputs, snap.tool_outputs); changed = true; }
+        }
+        if (changed) this.set({ liveDeltaByThread: nextDelta, liveThinkingByThread: nextThinking, liveToolOutputByKey: nextOutputs });
+      },
       onResync: () => { void this.bootstrap(); },
       onStatus: (connection) => {
         const wasReconnecting = this.state.connection === "reconnecting";

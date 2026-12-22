@@ -14,6 +14,7 @@ import { McpGateway } from "./mcp.js";
 import { RpcServer } from "./rpc-server.js";
 import { WebConsole } from "./web.js";
 import { createAdapters } from "./adapters/registry.js";
+import { CodexAdapter } from "./adapters/codex.js";
 import { ProviderStore } from "./providers.js";
 import { CollabConfigStore } from "./collab-config.js";
 import { CollabManager } from "./collab.js";
@@ -74,6 +75,7 @@ export class TomiaDaemon {
     for (const path of [this.paths.runtime, this.paths.artifacts, this.paths.worktrees, this.paths.logs]) mkdirSync(path, { recursive: true, mode: 0o700 });
     this.log = new Logger(this.paths.logs);
     processSupervisor.setLogger((event, fields) => { try { this.log.info(event, fields); } catch { /* process logging is best-effort */ } });
+    processSupervisor.setRegistryFile(resolve(this.paths.runtime, "managed-pids.json"));
     this.db = new Database(this.paths.state, {
       onListenerError: (error, event) => this.log.error("db.event_listener.failed", { seq: event.seq, type: event.type, error: errorMessage(error) }),
     });
@@ -225,6 +227,7 @@ export class TomiaDaemon {
         const tail = readRedactedFileTail(filePath, 4 * 1024 * 1024);
         return { name: fileName, content: tail.content, truncated: tail.truncated };
       },
+      getLiveSnapshots: () => this.threads.liveSnapshots(),
     });
     this.router = new RpcRouter({ paths: this.paths, hasDefaultProject, db: this.db, log: this.log, orchestrator: this.orchestrator, pipeline: this.pipeline,
       threads: this.threads, lifecycle: this.lifecycle, providers: this.providers, collab: this.collab,
@@ -247,6 +250,7 @@ export class TomiaDaemon {
       gateway: this.gateway, web: this.web, rpc: this.rpc, events: this.events,
       orchestrator: this.orchestrator, collab: this.collab, fusion: this.fusion, assistants: this.assistantRuns, threads: this.threads,
       recovery: new RecoveryCoordinator(this.log, [
+        { name: "orphans", recover: () => { processSupervisor.reapOrphans(resolve(this.paths.runtime, "tmp")); } },
         { name: "orchestrator", recover: () => this.orchestrator.recover() },
         { name: "collab", recover: () => this.collab.recover() },
         { name: "fusion", recover: () => this.fusion.recover() },
@@ -255,6 +259,15 @@ export class TomiaDaemon {
       ]),
       unsubscribeRpcEvents: () => this.unsubRpcEvents?.(),
       closeGitWatch: () => this.gitWatch.close(),
+      reapPools: async (now) => {
+        await this.threads.reapStalledTurns(now).catch(() => 0);
+        const codex = this.adapters.get("codex");
+        if (codex instanceof CodexAdapter) await codex.reapIdlePool(now);
+      },
+      shutdownPools: async () => {
+        const codex = this.adapters.get("codex");
+        if (codex instanceof CodexAdapter) await codex.shutdownPool();
+      },
       warmup: () => this.warmupMagpieDiscovery(),
     });
   }

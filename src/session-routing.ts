@@ -51,6 +51,7 @@ export function buildRoutedSessionSpec(options: RoutedSessionOptions): { spec: S
       runtime: options.runtime, engine: options.engine, baseUrl: magpieBaseUrl,
       ...(model ? { model } : {}), env, ...(options.home ? { home: options.home } : {}),
       ...(options.discoveredModel ? { discoveredModel: options.discoveredModel } : {}),
+      sessionId: options.sessionId,
     });
     env = routed.env;
     model = routed.model;
@@ -65,6 +66,7 @@ export function buildRoutedSessionSpec(options: RoutedSessionOptions): { spec: S
       runtime: options.runtime, engine: options.engine, provider,
       ...(secret ? { apiKey: secret } : {}),
       ...(model ? { model } : {}), env, ...(options.home ? { home: options.home } : {}),
+      sessionId: options.sessionId,
     });
     env = routed.env;
     model = routed.model;

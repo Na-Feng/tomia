@@ -98,7 +98,7 @@ npm run desktop:start
 | **Codex** | 官方 `app-server` JSON-RPC | 已实机验证基础会话、恢复、插话与中断 |
 | **Antigravity (`agy`)** | 官方 `agy acp` | 已实机验证流式、工具、图片、权限、Plan 只读与恢复 |
 | **Claude Code** | 官方 TypeScript Agent SDK | 已实机验证只读问答路径，完整长链路待真机回归 |
-| **Pi** | 官方 TypeScript SDK | 已完成协议与单测覆盖，待真实模型端到端验证 |
+| **Pi** | 官方 TypeScript SDK（独立子进程隔离） | 已完成协议、审批护栏与单测覆盖，待真实模型端到端验证 |
 | **ACP** | Agent Client Protocol SDK | 支持标准会话、权限与 Elicitation，待更多真实 Agent 验证 |
 
 ---

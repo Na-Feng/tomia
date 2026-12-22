@@ -89,6 +89,13 @@ export function artifactRawUrl(uri: string): string {
   return `/api/artifact/raw?uri=${encodeURIComponent(uri)}`;
 }
 
+export interface LiveStreamSnapshotPayload {
+  delta?: string;
+  thinking?: string;
+  thinking_started_at?: number;
+  tool_outputs?: Record<string, string>;
+}
+
 export interface StreamHandlers {
   onState: (event: EventRecord) => void;
   onDelta: (payload: { thread_id: string; delta: string }) => void;
@@ -97,6 +104,7 @@ export interface StreamHandlers {
   onPhase: (payload: TurnPhasePayload) => void;
   onSuggestion: (payload: { thread_id: string; suggestion: string | null }) => void;
   onWorkspace: (payload: { thread_id: string }) => void;
+  onLiveSnapshot?: (snapshots: Record<string, LiveStreamSnapshotPayload>) => void;
   onResync: () => void;
   onStatus: (status: "live" | "reconnecting") => void;
 }
@@ -159,6 +167,10 @@ export class EventStream {
     es.addEventListener("workspace", (ev) => {
       const payload = JSON.parse((ev as MessageEvent).data) as { thread_id: string };
       this.handlers.onWorkspace(payload);
+    });
+    es.addEventListener("live_snapshot", (ev) => {
+      const payload = JSON.parse((ev as MessageEvent).data) as Record<string, LiveStreamSnapshotPayload>;
+      this.handlers.onLiveSnapshot?.(payload);
     });
     es.addEventListener("resync", () => {
       this.handlers.onResync();

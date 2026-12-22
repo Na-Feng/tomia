@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { EngineAdapter, EngineName, SessionSpec, ThreadRecord, ResolvedImageAttachment, ImageAttachment } from "./types.js";
 import type { ActiveThread, PendingMessage, ThreadManagerOptions } from "./thread-utils.js";
-import { normalizeThreadRecord, persistThreadQueue, DEFAULT_IDLE_SUSPEND_MS } from "./thread-utils.js";
+import { closeRemainingTools, flushThinkingSegment, normalizeThreadRecord, persistThreadQueue, DEFAULT_IDLE_SUSPEND_MS } from "./thread-utils.js";
 import { buildStructuredHandoff, compactSessionNative, hotHandoffForThread } from "./thread-handoff.js";
 
 export interface ThreadHostOps {
@@ -35,6 +35,59 @@ export function enqueuePending(host: ThreadHostOps, active: ActiveThread, thread
   else active.queue.push(pending);
   persistThreadQueue(host.options.db, threadId, active.queue);
   host.emitQueueState(threadId, active.queue);
+}
+
+export const DEFAULT_TURN_STALL_MS = 30 * 60 * 1000;
+
+export interface LiveStreamSnapshot {
+  delta?: string;
+  thinking?: string;
+  thinking_started_at?: number;
+  tool_outputs?: Record<string, string>;
+}
+
+export async function reapStalledTurnsOp(host: ThreadHostOps, now = Date.now(), stallMs = DEFAULT_TURN_STALL_MS): Promise<number> {
+  let count = 0;
+  for (const [threadId, active] of [...host.active]) {
+    if (!active.running || active.pendingApprovals > 0 || active.inRetry) continue;
+    if (now - active.lastActivityAt < stallMs) continue;
+    const idleMinutes = Math.max(1, Math.round((now - active.lastActivityAt) / 60_000));
+    host.active.delete(threadId);
+    active.running = false;
+    count += 1;
+    const thread = host.options.db.get<ThreadRecord>("thread", threadId);
+    if (thread) {
+      flushThinkingSegment(host.options.db, threadId, active, thread.worker_id);
+      closeRemainingTools(host.options.db, threadId, active, "interrupted");
+      const message = `回合长时间无响应（超过 ${idleMinutes} 分钟），已自动中止，可重新发送或继续对话。`;
+      const item = host.options.db.appendThreadItem(threadId, "notice", { kind: "error", error_kind: "turn_stalled", message });
+      thread.status = "ERROR";
+      thread.error = message;
+      thread.updated_at = new Date().toISOString();
+      host.saveThread(thread, "thread.failed", { thread_id: threadId, error: message, item });
+    }
+    await active.adapter.close(active.handle).catch(() => undefined);
+    host.options.log.warn("thread.turn.stalled", { thread_id: threadId, engine: active.adapter.engine, idle_ms: now - active.lastActivityAt });
+  }
+  return count;
+}
+
+export function buildLiveSnapshotsOp(host: ThreadHostOps): Record<string, LiveStreamSnapshot> {
+  const result: Record<string, LiveStreamSnapshot> = {};
+  for (const [threadId, active] of host.active) {
+    if (!active.running) continue;
+    const toolOutputs: Record<string, string> = {};
+    for (const [key, value] of active.toolOutputBuffers) {
+      if (value) toolOutputs[`${threadId}:${key}`] = value;
+    }
+    const snap: LiveStreamSnapshot = {
+      ...(active.segmentText ? { delta: active.segmentText } : {}),
+      ...(active.thinkingText ? { thinking: active.thinkingText, ...(active.thinkingStartedAt ? { thinking_started_at: active.thinkingStartedAt } : {}) } : {}),
+      ...(Object.keys(toolOutputs).length > 0 ? { tool_outputs: toolOutputs } : {}),
+    };
+    if (snap.delta || snap.thinking || snap.tool_outputs) result[threadId] = snap;
+  }
+  return result;
 }
 
 export async function reapIdleSessionsOp(host: ThreadHostOps, now = Date.now()): Promise<number> {

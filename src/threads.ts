@@ -18,15 +18,13 @@ import { formatAttachmentsForPrompt } from "./attachments.js";
 import { predictNextPrompt } from "./prompt-suggestion.js";
 import { shouldSuggestColdResumeCompact } from "./usage-metrics.js";
 import type { ActiveThread, PendingMessage, ThreadConfigureInput, ThreadManagerOptions } from "./thread-utils.js";
-import { applyHandoffPrompt, enqueuePending, generateHotHandoffSummaryOp, nativeCompactOp, reapIdleSessionsOp, type ThreadHostOps } from "./thread-session-ops.js";
+import { applyHandoffPrompt, buildLiveSnapshotsOp, enqueuePending, generateHotHandoffSummaryOp, nativeCompactOp, reapIdleSessionsOp, reapStalledTurnsOp, type LiveStreamSnapshot, type ThreadHostOps } from "./thread-session-ops.js";
 import { cancelQueuedOp, promoteQueuedOp, resumeQueueOp, sendMessageOp, type ThreadQueueHost } from "./thread-queue-ops.js";
 import type {
   ApprovalRecord, BoundWorkspace, EngineAdapter, EngineEvent, EngineName, FusionOverrides, ImageAttachment,
   CollabOverrides, ProviderSource, QueuedMessageSummary, ResolvedImageAttachment, SessionHandle, SessionSpec, ThreadInteractionMode, ThreadItemRecord,
   ThreadPermissionMode, ThreadRecord, WorkerRecord, ContextAttachment, WorkspaceMode,
 } from "./types.js";
-
-
 export class ThreadManager {
   private readonly active = new Map<string, ActiveThread>();
   private readonly closing = new Map<string, Promise<void>>();
@@ -417,9 +415,9 @@ export class ThreadManager {
     enqueuePending(this.host(), active, threadId, message, front);
   }
 
-  async reapIdleSessions(now = Date.now()): Promise<number> {
-    return reapIdleSessionsOp(this.host(), now);
-  }
+  async reapIdleSessions(now = Date.now()): Promise<number> { return reapIdleSessionsOp(this.host(), now); }
+  async reapStalledTurns(now = Date.now(), stallMs?: number): Promise<number> { return reapStalledTurnsOp(this.host(), now, stallMs); }
+  liveSnapshots(): Record<string, LiveStreamSnapshot> { return buildLiveSnapshotsOp(this.host()); }
 
   async nativeCompact(id: string, focus?: string): Promise<{ thread: ThreadRecord; summary?: string }> {
     await this.closing.get(id);
@@ -541,10 +539,11 @@ export class ThreadManager {
     if (thread.provider_source !== "magpie" && thread.provider_source !== "custom" && isKnownImageModelId(thread.model)) {
       throw new Error("当前生图模型不支持原生直连，请切换为文本对话模型（由对话 Agent 自动调用生图工具）或切换至 Magpie / 自定义供应商渠道");
     }
-    this.options.onPhase?.({ thread_id: thread.id, phase: "starting" });
     await this.closing.get(thread.id);
     const adapter = this.adapter(thread.engine);
     let active = this.active.get(thread.id);
+    const coldStart = !active;
+    this.options.onPhase?.({ thread_id: thread.id, phase: coldStart ? "starting" : "thinking" });
     let promptText = payload.text || "请查看附带的图片并协助处理。";
     const relay = this.options.takeAssistantRelay?.(thread.id);
     if (relay) promptText = `${relay}\n\n[Current request]\n${promptText}`;
@@ -578,7 +577,7 @@ export class ThreadManager {
     active.beforeTreeOid = thread.workspace_mode !== "none" && thread.cwd ? await captureWorkingTreeOid(thread.cwd, this.options.paths.runtime).catch(() => undefined) : undefined;
     thread.status = "RUNNING";
     thread.updated_at = new Date().toISOString();
-    this.saveThread(thread, "thread.running");
+    this.saveThread(thread, "thread.running", { cold_start: coldStart });
     if (active.pendingModeReminder) {
       promptText = prependModeReminder(promptText, active.pendingModeReminder);
       active.pendingModeReminder = undefined;

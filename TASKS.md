@@ -6,7 +6,7 @@
 
 ### 架构整改残余
 - [ ] 补齐其余只读/低风险 RPC 方法与 MCP 工具参数的 Zod Schema 校验；收口 Web / Unix Socket / MCP 三通道权限一致性。
-- [ ] 将长驻引擎子进程（ACP / Codex `RpcProcess` 等）逐步迁入 `ProcessSupervisor` 统一监管。
+- [ ] 拆分接近或超过 1000 行的核心文件（`src/types.ts`、`src/threads.ts`、`src/ui/store.ts`）。
 - [ ] 按需将剩余多写组合（`db.put + db.append` 与 3 处 `db.commit` 耦合点）收敛为显式原子命令；按需将 `idempotency_key` 扩展至 MCP 与内部命令。
 - [ ] 补齐数据库 `schema_meta` 后续版本的增量迁移脚本清单与 legacy `.bak-*` 备份保留/清理策略。
 - [ ] 建立脱敏的真实引擎协议回放 fixture（`test/fixtures/engines/`，不调用真实模型）。
@@ -37,7 +37,8 @@
 - [~] Git 工作流面板（暂存/取消暂存/丢弃、提交与提交历史、分支、Stash、Worktree、回合快照回退）、文件编辑与图片预览、诊断日志与诊断包导出面板的真实仓库人工验收。
 
 ### 沙盒、并发与故障恢复
-- [~] L2/L3 沙盒实机验证（Pi 进程内运行仅支持 L0/L1）。
+- [~] L2/L3 沙盒实机验证（Pi 已支持独立子进程崩溃隔离，OS 级沙盒仍仅支持 L0/L1）。
+- [~] 真实 `codex` 共享 `app-server` 复用池（含冷恢复保 MCP 与超时回收）、`PiProcessAdapter` 子进程模式（含审批、图片能力校验与增量 `cost_usd`）、回合无活动看门狗、重启孤儿清理及 SSE `live_snapshot` 断线重连端到端验收。
 - [~] 守护进程在事务提交、审批、工具调用各阶段 `kill -9` 崩溃注入恢复、多客户端并发读写同一线程/流水线、SSE/RPC 断线重连压测与真实历史库 WAL 并发升级。
 - [~] 各第三方编码引擎与模型服务的使用条款及计费合规（需用户在使用无人值守自动化前自行确认）。
 

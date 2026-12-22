@@ -1,6 +1,14 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { basename, dirname, resolve } from "node:path";
 import { prepareSpawnCommand, terminateProcessTree } from "./platform.js";
 import { CONTROL_ENV_KEYS } from "./session-env.js";
+
+interface PersistedPidEntry {
+  pid: number;
+  command: string;
+  started_at: string;
+}
 
 export interface ProcessCommandResult {
   code: number;
@@ -27,6 +35,8 @@ const DEFAULT_STREAM_BYTES = 4 * 1024 * 1024;
 
 export class ProcessSupervisor {
   private readonly active = new Set<number>();
+  private readonly registry = new Map<number, PersistedPidEntry>();
+  private registryFile?: string;
   private logger?: SupervisorLogger;
 
   constructor(logger?: SupervisorLogger) {
@@ -37,6 +47,70 @@ export class ProcessSupervisor {
     this.logger = logger;
   }
 
+  setRegistryFile(filePath?: string): void {
+    this.registryFile = filePath;
+  }
+
+  private persistRegistry(): void {
+    if (!this.registryFile) return;
+    try {
+      mkdirSync(dirname(this.registryFile), { recursive: true, mode: 0o700 });
+      const tmp = `${this.registryFile}.tmp-${process.pid}`;
+      writeFileSync(tmp, JSON.stringify([...this.registry.values()], null, 2), { mode: 0o600 });
+      renameSync(tmp, this.registryFile);
+    } catch { /* best effort pid tracking */ }
+  }
+
+  reapOrphans(runtimeTmpDir?: string): { reaped: number; tmp_cleaned: number } {
+    let reaped = 0;
+    if (this.registryFile && existsSync(this.registryFile)) {
+      let entries: PersistedPidEntry[] = [];
+      try {
+        const parsed = JSON.parse(readFileSync(this.registryFile, "utf8")) as unknown;
+        if (Array.isArray(parsed)) entries = parsed as PersistedPidEntry[];
+      } catch { entries = []; }
+      for (const entry of entries) {
+        if (!entry || !Number.isInteger(entry.pid) || entry.pid <= 1 || entry.pid === process.pid) continue;
+        if (this.active.has(entry.pid)) continue;
+        if (!isPidMatchingCommand(entry.pid, entry.command)) continue;
+        try {
+          terminateProcessTree(entry.pid, "SIGTERM");
+          reaped += 1;
+          this.logger?.("process.orphan_reaped", { pid: entry.pid, command: entry.command });
+        } catch { /* process already exited */ }
+      }
+      this.persistRegistry();
+    }
+    let tmpCleaned = 0;
+    if (runtimeTmpDir && existsSync(runtimeTmpDir)) {
+      const cutoff = Date.now() - 5 * 60_000;
+      try {
+        for (const name of readdirSync(runtimeTmpDir)) {
+          if (!name.startsWith("tomia-idx-")) continue;
+          const file = resolve(runtimeTmpDir, name);
+          try {
+            if (statSync(file).mtimeMs < cutoff) { rmSync(file, { force: true }); tmpCleaned += 1; }
+          } catch { /* ignore */ }
+        }
+      } catch { /* ignore */ }
+    }
+    return { reaped, tmp_cleaned: tmpCleaned };
+  }
+
+  register(child: ChildProcess, command: string): void {
+    if (!child.pid) return;
+    const pid = child.pid;
+    this.active.add(pid);
+    this.registry.set(pid, { pid, command: basename(command), started_at: new Date().toISOString() });
+    this.persistRegistry();
+    const cleanup = (): void => {
+      this.active.delete(pid);
+      if (this.registry.delete(pid)) this.persistRegistry();
+    };
+    child.once("close", cleanup);
+    child.once("error", cleanup);
+  }
+
   spawn(command: string, args: string[], cwd: string, env: Record<string, string> = {}): ChildProcess {
     const mergedEnv: NodeJS.ProcessEnv = { ...process.env };
     for (const key of CONTROL_ENV_KEYS) delete mergedEnv[key];
@@ -44,12 +118,9 @@ export class ProcessSupervisor {
     const prepared = prepareSpawnCommand(command, args, { env: mergedEnv });
     const spawnEnv = prepared.envPatch ? { ...mergedEnv, ...prepared.envPatch } : mergedEnv;
     const child = spawn(prepared.command, prepared.args, { cwd, env: spawnEnv, shell: prepared.shell, windowsHide: true, detached: process.platform !== "win32", stdio: ["pipe", "pipe", "pipe"] });
-    if (child.pid) this.active.add(child.pid);
+    this.register(child, prepared.command);
     const label = `${command} ${args.join(" ")}`.trim();
     this.logger?.("process.spawned", { pid: child.pid, label, cwd, managed: true });
-    const cleanup = (): void => { if (child.pid) this.active.delete(child.pid); };
-    child.once("close", cleanup);
-    child.once("error", cleanup);
     return child;
   }
 
@@ -137,6 +208,18 @@ export class ProcessSupervisor {
       child.on("error", (error) => finish(error));
       child.on("close", (code) => finish(undefined, { code: code ?? 1, stdout: Buffer.concat(stdoutChunks), stderr }));
     });
+  }
+}
+
+function isPidMatchingCommand(pid: number, expectedCommand: string): boolean {
+  try { process.kill(pid, 0); } catch { return false; }
+  if (process.platform === "win32") return true;
+  try {
+    const cmdline = execFileSync("ps", ["-p", String(pid), "-o", "command="], { encoding: "utf8", timeout: 2000 }).trim().toLowerCase();
+    const token = basename(expectedCommand).toLowerCase();
+    return Boolean(cmdline) && (!token || cmdline.includes(token));
+  } catch {
+    return false;
   }
 }
 

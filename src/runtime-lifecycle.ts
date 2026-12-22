@@ -39,6 +39,8 @@ export interface RuntimeLifecycleHooks {
   recovery: RecoveryCoordinator;
   unsubscribeRpcEvents: () => void;
   closeGitWatch?: () => void;
+  reapPools?: (now: number) => Promise<void>;
+  shutdownPools?: () => Promise<void>;
   warmup?: () => Promise<void>;
 }
 
@@ -103,6 +105,7 @@ export class RuntimeLifecycle {
     await h.assistants.shutdown();
     await h.threads.shutdown();
     await h.orchestrator.shutdown();
+    await h.shutdownPools?.().catch(() => undefined);
     h.db.close();
     this.state = "stopped";
     h.log.info("daemon.stopped");
@@ -118,6 +121,7 @@ export class RuntimeLifecycle {
         await h.threads.reapIdleSessions(now).catch(() => 0);
         await h.fusion.reapIdleSessions(now).catch(() => 0);
         await h.assistants.reapIdleSessions(now).catch(() => 0);
+        await h.reapPools?.(now).catch(() => undefined);
       }
     } catch (error) {
       h.log.error("daemon.loop.failed", { error: error instanceof Error ? error.message : String(error) });

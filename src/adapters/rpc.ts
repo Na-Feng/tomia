@@ -10,9 +10,12 @@ interface RpcMessage {
   error?: { code: number; message: string; data?: unknown };
 }
 
+export const DEFAULT_RPC_TIMEOUT_MS = 60_000;
+
 export class RpcProcess {
   private sequence = 0;
-  private readonly pending = new Map<number, { method: string; resolve: (value: unknown) => void; reject: (error: Error) => void }>();
+  private closed = false;
+  private readonly pending = new Map<number, { method: string; timer: NodeJS.Timeout; resolve: (value: unknown) => void; reject: (error: Error) => void }>();
   private readonly lines: ReturnType<typeof createInterface>;
 
   constructor(
@@ -20,23 +23,34 @@ export class RpcProcess {
     private readonly onRequest: (method: string, params: unknown) => Promise<unknown>,
     private readonly onNotification: (method: string, params: unknown) => void,
     private readonly onFailure: (error: Error) => void,
+    private readonly defaultTimeoutMs = DEFAULT_RPC_TIMEOUT_MS,
   ) {
     if (!child.stdout || !child.stdin) throw new Error("RPC child needs stdin and stdout");
     this.lines = createInterface({ input: child.stdout });
     this.lines.on("line", (line) => { void this.receive(line); });
     child.on("error", (error) => this.failAll(error));
     child.on("exit", (code, signal) => {
-      if (code !== 0 || signal) this.failAll(new Error(`RPC process exited: code=${code}, signal=${signal}`));
+      this.failAll(new Error(`RPC process exited: code=${code}, signal=${signal}`));
     });
   }
 
-  request(method: string, params: unknown = {}): Promise<unknown> {
+  request(method: string, params: unknown = {}, timeoutMs = this.defaultTimeoutMs): Promise<unknown> {
+    if (this.closed) return Promise.reject(new Error(`RPC connection closed: ${method}`));
     const id = ++this.sequence;
     const message: RpcMessage = { id, method, params };
     return new Promise((resolveResult, reject) => {
-      this.pending.set(id, { method, resolve: resolveResult, reject });
+      const timer = setTimeout(() => {
+        const entry = this.pending.get(id);
+        if (!entry) return;
+        this.pending.delete(id);
+        entry.reject(new Error(`RPC request timed out after ${timeoutMs}ms: ${method}`));
+      }, timeoutMs);
+      timer.unref();
+      this.pending.set(id, { method, timer, resolve: resolveResult, reject });
       this.child.stdin?.write(`${JSON.stringify(message)}\n`, (error) => {
         if (error) {
+          const entry = this.pending.get(id);
+          if (entry) clearTimeout(entry.timer);
           this.pending.delete(id);
           reject(error);
         }
@@ -45,6 +59,7 @@ export class RpcProcess {
   }
 
   notify(method: string, params: unknown = {}): void {
+    if (this.closed) return;
     this.child.stdin?.write(`${JSON.stringify({ method, params })}\n`);
   }
 
@@ -64,15 +79,16 @@ export class RpcProcess {
     if (message.id !== undefined && message.method) {
       try {
         const result = await this.onRequest(message.method, message.params);
-        this.child.stdin?.write(`${JSON.stringify({ id: message.id, result })}\n`);
+        if (!this.closed) this.child.stdin?.write(`${JSON.stringify({ id: message.id, result })}\n`);
       } catch (error) {
-        this.child.stdin?.write(`${JSON.stringify({ id: message.id, error: { code: -32603, message: error instanceof Error ? error.message : String(error) } })}\n`);
+        if (!this.closed) this.child.stdin?.write(`${JSON.stringify({ id: message.id, error: { code: -32603, message: error instanceof Error ? error.message : String(error) } })}\n`);
       }
       return;
     }
     if (message.id !== undefined) {
       const pending = this.pending.get(Number(message.id));
       if (!pending) return;
+      clearTimeout(pending.timer);
       this.pending.delete(Number(message.id));
       if (message.error) pending.reject(new Error(`${pending.method}: ${message.error.message}${message.error.data ? `: ${JSON.stringify(message.error.data)}` : ""}`));
       else pending.resolve(message.result);
@@ -82,7 +98,12 @@ export class RpcProcess {
   }
 
   private failAll(error: Error): void {
-    for (const pending of this.pending.values()) pending.reject(error);
+    if (this.closed) return;
+    this.closed = true;
+    for (const pending of this.pending.values()) {
+      clearTimeout(pending.timer);
+      pending.reject(error);
+    }
     this.pending.clear();
     this.onFailure(error);
   }

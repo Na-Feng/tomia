@@ -2,11 +2,13 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { Type } from "typebox";
 import {
-  DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager, createAgentSession, createMcpExtension, defineTool,
+  DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager, createAgentSession, createEditTool, createMcpExtension, createReadTool, createWriteTool, defineTool,
   type AgentSession, type ContextUsage,
 } from "@earendil-works/pi-coding-agent";
 import type { EngineAdapter, EngineEvent, FusionDelegationInput, SessionHandle, SessionSpec, TurnInput, TurnReceipt, TurnReport, Usage } from "../types.js";
 import { toPiMcpConfig } from "../external-mcp.js";
+import { isForbiddenWorkspacePath } from "../workspace.js";
+import { isWithinDirectory } from "../platform.js";
 import { AsyncQueue } from "./util.js";
 import { buildPiAskUserResult, normalizePiAskUser } from "./question-shared.js";
 import { createPiBashTool } from "./pi-shell.js";
@@ -14,10 +16,11 @@ import { createPiBashTool } from "./pi-shell.js";
 export interface PiState {
   spec: SessionSpec;
   session?: AgentSession;
+  modelRuntime?: ModelRuntime;
   events: AsyncQueue<EngineEvent>;
   text: string;
   report?: TurnReport;
-  usage: { input: number; output: number; cacheRead: number; cacheWrite: number };
+  usage: { input: number; output: number; cacheRead: number; cacheWrite: number; cost: number };
   approvals: Map<string, (decision: unknown) => void>;
   lastAssistantStopReason?: string;
   lastAssistantError?: string;
@@ -26,25 +29,25 @@ export interface PiState {
 }
 
 type RecordValue = Record<string, unknown>;
-export type PiTotals = { input: number; output: number; cacheRead: number; cacheWrite?: number };
+export type PiTotals = { input: number; output: number; cacheRead: number; cacheWrite?: number; cost?: number };
 
 export class PiAdapter implements EngineAdapter {
   readonly engine = "pi" as const;
   private readonly states = new Map<string, PiState>();
 
-  private readonly readArtifact: (uri: string, options: { offset?: number; limit?: number; grep?: string }) => string;
+  private readonly readArtifact: (uri: string, options: { offset?: number; limit?: number; grep?: string }) => string | Promise<string>;
 
-  constructor(readArtifact?: (uri: string, options: { offset?: number; limit?: number; grep?: string }) => string) {
+  constructor(readArtifact?: (uri: string, options: { offset?: number; limit?: number; grep?: string }) => string | Promise<string>) {
     this.readArtifact = readArtifact ?? (() => { throw new Error("Artifact reader unavailable"); });
   }
 
   async capabilities(): Promise<Record<string, unknown>> {
-    return { resume: true, interrupt: true, steer: "native", permissionCallback: false, compactionEvent: true, structuredOutput: false, nativeSandbox: false, imageInput: true, usageReporting: "cost", tested_version: "1.6.0" };
+    return { resume: true, interrupt: true, steer: "native", permissionCallback: true, compactionEvent: true, structuredOutput: false, nativeSandbox: false, imageInput: true, usageReporting: "cost", tested_version: "1.6.0" };
   }
 
   async open(spec: SessionSpec): Promise<SessionHandle> {
     if (spec.sandbox === "L2" || spec.sandbox === "L3") throw new Error(`Pi runs in-process; sandbox ${spec.sandbox} is not enforceable`);
-    this.states.set(spec.sessionId, { spec, events: new AsyncQueue<EngineEvent>(), text: "", approvals: new Map(), usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } });
+    this.states.set(spec.sessionId, { spec, events: new AsyncQueue<EngineEvent>(), text: "", approvals: new Map(), usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 } });
     return { sessionId: spec.sessionId, ...(spec.engineSessionRef ? { engineSessionRef: spec.engineSessionRef } : {}) };
   }
 
@@ -53,6 +56,7 @@ export class PiAdapter implements EngineAdapter {
     if (!state.session) await this.start(state);
     const session = state.session;
     if (!session) throw new Error("Pi session did not start");
+    if (input.images?.length) assertPiImageSupport(session, state.spec.model);
     state.text = "";
     state.report = undefined;
     state.turnSettled = false;
@@ -94,20 +98,36 @@ export class PiAdapter implements EngineAdapter {
   async suspend(handle: SessionHandle): Promise<void> {
     const state = this.require(handle);
     state.closing = true;
+    drainPiApprovals(state, "Pi session suspended");
     state.session?.dispose();
     state.session = undefined;
+    state.modelRuntime = undefined;
     state.events.close();
   }
 
   async resume(ref: string, spec: SessionSpec): Promise<SessionHandle> {
-    const state: PiState = { spec: { ...spec, engineSessionRef: ref }, events: new AsyncQueue<EngineEvent>(), text: "", approvals: new Map(), usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } };
+    const state: PiState = { spec: { ...spec, engineSessionRef: ref }, events: new AsyncQueue<EngineEvent>(), text: "", approvals: new Map(), usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 } };
     this.states.set(spec.sessionId, state);
     return { sessionId: spec.sessionId, engineSessionRef: ref };
   }
 
   async updateConfig(handle: SessionHandle, patch: { model?: string; effort?: string; access?: "write" | "read_only" }): Promise<boolean> {
     const state = this.require(handle);
-    if (patch.model !== undefined && patch.model !== state.spec.model) return false;
+    if (patch.model !== undefined && patch.model !== state.spec.model) {
+      if (!state.session) {
+        state.spec.model = patch.model;
+      } else if (!state.modelRuntime || typeof state.session.setModel !== "function") {
+        return false;
+      } else {
+        try {
+          const nextModel = parseModel(state.modelRuntime, patch.model);
+          await state.session.setModel(nextModel);
+          state.spec.model = patch.model;
+        } catch {
+          return false;
+        }
+      }
+    }
     if (patch.effort !== undefined && patch.effort !== state.spec.effort) {
       state.spec.effort = patch.effort;
       state.session?.setThinkingLevel(patch.effort as "low" | "medium" | "high" | "xhigh" | "max");
@@ -135,7 +155,9 @@ export class PiAdapter implements EngineAdapter {
     const state = this.states.get(handle.sessionId);
     if (!state) return;
     state.closing = true;
+    drainPiApprovals(state, "Pi session closed");
     state.session?.dispose();
+    state.modelRuntime = undefined;
     state.events.close();
     this.states.delete(handle.sessionId);
   }
@@ -164,14 +186,14 @@ export class PiAdapter implements EngineAdapter {
     const loader = new DefaultResourceLoader({
       cwd: state.spec.cwd, agentDir, settingsManager: settings, systemPrompt: isLeadInteractive ? `${state.spec.systemPrompt}\nWhen key requirements or technical choices are ambiguous, prefer calling the ask_user tool to confirm with the user; if you have multiple questions, pass all of them in one ask_user call via the questions array instead of calling ask_user multiple times in parallel.` : state.spec.systemPrompt,
       ...(additionalSkillPaths.length > 0 ? { additionalSkillPaths } : {}),
-      ...(hasExternalMcp && piMcpConfig ? { extensionFactories: [createMcpExtension({ loadConfig: () => piMcpConfig, startupWaitMs: 3000 })] } : {}),
+      ...(hasExternalMcp && piMcpConfig ? { extensionFactories: [createMcpExtension({ loadConfig: () => piMcpConfig, startupWaitMs: 10_000 })] } : {}),
       noExtensions: true, noPromptTemplates: true, noThemes: true,
     });
     await loader.reload();
     const manager = state.spec.engineSessionRef
       ? SessionManager.open(state.spec.engineSessionRef, sessionDir, state.spec.cwd)
       : SessionManager.create(state.spec.cwd, sessionDir);
-    const tools = [createPiBashTool(state.spec.cwd, state.spec.env), ...this.tools(state)];
+    const tools = [...createPiGuardedTools(state), ...this.tools(state)];
     const result = await createAgentSession({
       cwd: state.spec.cwd, agentDir, modelRuntime, model, settingsManager: settings, resourceLoader: loader, sessionManager: manager,
       ...(state.spec.access === "read_only" ? { tools: ["read", "grep", "find", "ls"] } : {}),
@@ -180,6 +202,7 @@ export class PiAdapter implements EngineAdapter {
     });
     if (hasExternalMcp) await result.session.bindExtensions({});
     state.session = result.session;
+    state.modelRuntime = modelRuntime;
     state.spec.engineSessionRef = manager.getSessionFile() ?? manager.getSessionId();
     state.events.push({ type: "session.opened", ref: state.spec.engineSessionRef });
     result.session.subscribe((event) => this.onEvent(state, event));
@@ -204,7 +227,7 @@ export class PiAdapter implements EngineAdapter {
       name: "artifact_get", label: "Artifact read", description: "Read a Tomia artifact by URI.",
       parameters: Type.Object({ uri: Type.String(), offset: Type.Optional(Type.Number()), limit: Type.Optional(Type.Number()), grep: Type.Optional(Type.String()) }),
       async execute(_id, params) {
-        const value = readArtifact(params.uri, params);
+        const value = await readArtifact(params.uri, params);
         return { content: [{ type: "text", text: value }], details: {} };
       },
     }));
@@ -375,7 +398,13 @@ export function applyPiEvent(state: PiState, event: { type: string } & RecordVal
     if (event.willRetry === true) return;
     state.turnSettled = true;
     const stats = state.session?.getSessionStats();
-    const totals = { input: stats?.tokens.input ?? 0, output: stats?.tokens.output ?? 0, cacheRead: stats?.tokens.cacheRead ?? 0, cacheWrite: stats?.tokens.cacheWrite ?? 0 };
+    const totals = {
+      input: stats?.tokens.input ?? 0,
+      output: stats?.tokens.output ?? 0,
+      cacheRead: stats?.tokens.cacheRead ?? 0,
+      cacheWrite: stats?.tokens.cacheWrite ?? 0,
+      cost: typeof stats?.cost === "number" && Number.isFinite(stats.cost) ? stats.cost : 0,
+    };
     state.events.push({ type: "usage.reported", usage: mapPiUsage(totals, state.usage, state.session?.getContextUsage()) });
     state.usage = totals;
     if (state.lastAssistantStopReason === "error") {
@@ -440,12 +469,114 @@ export function mapPiUsage(totals: PiTotals, prev: PiTotals, context: ContextUsa
   const deltaInput = Math.max(0, totals.input - prev.input);
   const deltaCacheRead = Math.max(0, totals.cacheRead - prev.cacheRead);
   const deltaCacheWrite = Math.max(0, (totals.cacheWrite ?? 0) - (prev.cacheWrite ?? 0));
+  const deltaCost = Math.max(0, (totals.cost ?? 0) - (prev.cost ?? 0));
   return {
     input_tokens: deltaInput + deltaCacheRead + deltaCacheWrite, output_tokens: Math.max(0, totals.output - prev.output),
-    cached_input_tokens: deltaCacheRead, cost_usd: 0,
+    cached_input_tokens: deltaCacheRead, cost_usd: deltaCost,
     ...(totals.cacheWrite !== undefined || prev.cacheWrite !== undefined ? { cache_write_input_tokens: deltaCacheWrite } : {}),
     ...(context && context.tokens !== null ? { context_tokens: context.tokens, context_window: context.contextWindow } : {}),
   };
+}
+
+function drainPiApprovals(state: PiState, reason: string): void {
+  for (const resolveDecision of state.approvals.values()) resolveDecision({ approved: false, reason });
+  state.approvals.clear();
+}
+
+export async function askPiPermission(state: PiState, toolCallId: string, tool: string, input: Record<string, unknown>, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) throw new Error("aborted");
+  const requestId = toolCallId || `pi-perm-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+  state.events.push({ type: "approval.requested", requestId, kind: "permission", detail: { tool, input } });
+  const decision = await new Promise<unknown>((resolveDecision) => {
+    const onAbort = () => {
+      if (!state.approvals.delete(requestId)) return;
+      resolveDecision({ approved: false, reason: "aborted" });
+    };
+    state.approvals.set(requestId, (value) => {
+      signal?.removeEventListener("abort", onAbort);
+      resolveDecision(value);
+    });
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+  const approved = decision === true || decision === "allow" || (typeof decision === "object" && decision !== null && Boolean((decision as { approved?: unknown }).approved));
+  if (!approved) {
+    const reason = typeof decision === "object" && decision !== null && typeof (decision as { reason?: unknown }).reason === "string"
+      ? (decision as { reason: string }).reason
+      : "Denied by Tomia policy";
+    throw new Error(reason);
+  }
+}
+
+export function guardPiToolAccess(spec: Pick<SessionSpec, "cwd" | "access" | "role">, toolName: string, params: Record<string, unknown>): void {
+  const file = typeof params.path === "string" ? params.path : undefined;
+  const isRead = toolName === "read";
+  if (isRead) {
+    if (file) {
+      const forbidden = isForbiddenWorkspacePath(resolve(spec.cwd, file));
+      if (forbidden) throw new Error(forbidden);
+    }
+    return;
+  }
+  if (spec.access === "read_only") {
+    if (toolName === "bash" && spec.role === "collab:deliverer") return;
+    throw new Error("Read-only mode prohibits mutating tools");
+  }
+  if (file) {
+    const absolute = resolve(spec.cwd, file);
+    const forbidden = isForbiddenWorkspacePath(absolute);
+    if (forbidden) throw new Error(forbidden);
+    if (!isWithinDirectory(spec.cwd, absolute)) {
+      throw new Error(`Path outside worker scope: ${file}`);
+    }
+  }
+}
+
+function wrapPiFileTool<T extends ReturnType<typeof createReadTool> | ReturnType<typeof createWriteTool> | ReturnType<typeof createEditTool>>(
+  base: T,
+  state: PiState,
+  policyToolName: "Read" | "Write" | "Edit",
+  requireApproval: boolean,
+): ReturnType<typeof defineTool> {
+  const runtimeBase = base as T & { promptSnippet?: string; promptGuidelines?: readonly string[] };
+  const baseExecute = base.execute as (toolCallId: string, params: Record<string, unknown>, signal: AbortSignal | undefined, onUpdate: unknown, ctx?: unknown) => ReturnType<typeof base.execute>;
+  return defineTool({
+    name: base.name,
+    label: base.label,
+    description: base.description,
+    promptSnippet: runtimeBase.promptSnippet,
+    promptGuidelines: runtimeBase.promptGuidelines ? [...runtimeBase.promptGuidelines] : undefined,
+    parameters: base.parameters,
+    outputSchema: base.outputSchema,
+    constrainedSampling: base.constrainedSampling,
+    prepareArguments: base.prepareArguments,
+    executionMode: base.executionMode,
+    async execute(toolCallId, params, signal, onUpdate, ctx) {
+      const input = params as Record<string, unknown>;
+      guardPiToolAccess(state.spec, base.name, input);
+      if (requireApproval) await askPiPermission(state, toolCallId, policyToolName, input, signal);
+      return baseExecute(toolCallId, input, signal, onUpdate, ctx);
+    },
+  });
+}
+
+export function createPiGuardedTools(state: PiState): ReturnType<typeof defineTool>[] {
+  const bash = createPiBashTool(state.spec.cwd, state.spec.env, async (toolCallId, command, params, signal) => {
+    guardPiToolAccess(state.spec, "bash", params);
+    await askPiPermission(state, toolCallId, "Bash", { ...params, command }, signal);
+  });
+  return [
+    bash,
+    wrapPiFileTool(createReadTool(state.spec.cwd), state, "Read", false),
+    wrapPiFileTool(createWriteTool(state.spec.cwd), state, "Write", true),
+    wrapPiFileTool(createEditTool(state.spec.cwd), state, "Edit", true),
+  ];
+}
+
+export function assertPiImageSupport(session: { model?: { id?: string; input?: unknown } }, configuredModel?: string): void {
+  const input = session.model?.input;
+  if (Array.isArray(input) && !input.includes("image")) {
+    throw new Error(`当前 Pi 模型（${configuredModel ?? session.model?.id ?? "unknown"}）不支持图片输入，请切换支持视觉的模型后再试`);
+  }
 }
 
 export function selectPiToolNames(role: string, hasSidekickRun: boolean, hasImageTools = false): string[] {

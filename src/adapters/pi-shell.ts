@@ -18,7 +18,9 @@ export function buildPiShellEnv(sessionEnv: Record<string, string>, baseEnv: Nod
 }
 
 
-export function createPiBashTool(cwd: string, sessionEnv: Record<string, string>): ReturnType<typeof defineTool> {
+export type PiBashGuard = (toolCallId: string, command: string, params: Record<string, unknown>, signal?: AbortSignal) => Promise<void>;
+
+export function createPiBashTool(cwd: string, sessionEnv: Record<string, string>, guard?: PiBashGuard): ReturnType<typeof defineTool> {
   const base = createBashTool(cwd, {
     operations: createPiShellOperations(),
     spawnHook: (context) => ({ ...context, env: buildPiShellEnv(sessionEnv, context.env) }),
@@ -37,6 +39,7 @@ export function createPiBashTool(cwd: string, sessionEnv: Record<string, string>
     prepareArguments: base.prepareArguments,
     executionMode: base.executionMode,
     async execute(toolCallId, params, signal, onUpdate, ctx) {
+      if (guard) await guard(toolCallId, String((params as Record<string, unknown>).command ?? ""), params as Record<string, unknown>, signal);
       return baseExecute(toolCallId, params, signal, onUpdate, ctx);
     },
   });

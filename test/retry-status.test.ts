@@ -269,3 +269,134 @@ test("applyDurableEvent clears retrying live phase when an error notice arrives"
   assert.equal(state.threads[0]!.status, "ERROR");
   assert.equal(state.livePhaseByThread["th-err"], undefined);
 });
+
+test("ThreadManager emits starting only on cold start and thinking on warm reuse", async () => {
+  const root = await makeRepo("warm-reuse-phase");
+  writePipeline(root);
+  await commitConfig(root);
+  const { orchestrator, db } = makeOrchestrator(root);
+  const paths = {
+    project: root, config: resolve(root, ".tomia"), runtime: resolve(root, ".tomia/runtime"),
+    state: resolve(root, ".tomia/runtime/state.db"), artifacts: resolve(root, ".tomia/runtime/artifacts"),
+    worktrees: resolve(root, ".tomia/runtime/worktrees"), logs: resolve(root, ".tomia/runtime/logs"),
+    socket: resolve(root, ".tomia/runtime/tomiad.sock"),
+  };
+
+  const queues = new Map<string, AsyncQueue<EngineEvent>>();
+  const adapter: EngineAdapter = {
+    engine: "claude-code",
+    capabilities: async () => ({ imageInput: true }),
+    async open(spec: SessionSpec): Promise<SessionHandle> {
+      const q = new AsyncQueue<EngineEvent>();
+      queues.set(spec.sessionId, q);
+      return { sessionId: spec.sessionId };
+    },
+    async resume(ref: string, spec: SessionSpec): Promise<SessionHandle> {
+      const q = new AsyncQueue<EngineEvent>();
+      queues.set(spec.sessionId, q);
+      return { sessionId: spec.sessionId, engineSessionRef: ref };
+    },
+    async sendTurn(handle: SessionHandle): Promise<TurnReceipt> {
+      const q = queues.get(handle.sessionId)!;
+      q.push({ type: "session.opened", ref: "claude-ref-1" });
+      q.push({ type: "message.completed", text: "ok" });
+      q.push({ type: "turn.completed", outcome: "done" });
+      return { accepted: true, delivery: "native" };
+    },
+    async steer(): Promise<TurnReceipt> { return { accepted: false, delivery: "queued" }; },
+    async interrupt(): Promise<void> { return undefined; },
+    async respond(): Promise<void> { return undefined; },
+    async suspend(handle: SessionHandle): Promise<void> { queues.get(handle.sessionId)?.close(); },
+    async close(handle: SessionHandle): Promise<void> { queues.get(handle.sessionId)?.close(); queues.delete(handle.sessionId); },
+    async *events(handle: SessionHandle): AsyncIterable<EngineEvent> {
+      const q = queues.get(handle.sessionId);
+      if (q) yield* q;
+    },
+  };
+
+  const phases: TurnPhasePayload[] = [];
+  const runningPayloads: Array<Record<string, unknown>> = [];
+  const unsub = db.onEvent((event) => {
+    if (event.type === "thread.running") runningPayloads.push(event.payload);
+  });
+  const threads = new ThreadManager({
+    paths, db, log: new Logger(paths.logs), config: loadConfig(root),
+    adapters: new Map<string, EngineAdapter>([["claude-code", adapter]]),
+    artifacts: orchestrator.artifacts, approvals: orchestrator.approvals,
+    onPhase: (payload) => phases.push(payload),
+    idleSuspendMs: 1000,
+  });
+
+  const created = await threads.create({ engine: "claude-code" });
+  await threads.send(created.id, { text: "turn 1" });
+  await waitFor(() => threads.get(created.id).thread.status === "IDLE");
+  assert.equal(phases[0]?.phase, "starting");
+  assert.equal(runningPayloads[0]?.cold_start, true);
+
+  phases.length = 0;
+  await threads.send(created.id, { text: "turn 2" });
+  await waitFor(() => threads.get(created.id).thread.status === "IDLE");
+  assert.equal(phases[0]?.phase, "thinking");
+  assert.ok(!phases.some((p) => p.phase === "starting"));
+  assert.equal(runningPayloads[1]?.cold_start, false);
+
+  const reaped = await threads.reapIdleSessions(Date.now() + 2000);
+  assert.equal(reaped, 1);
+  phases.length = 0;
+  await threads.send(created.id, { text: "turn 3 after suspend" });
+  await waitFor(() => threads.get(created.id).thread.status === "IDLE");
+  assert.equal(phases[0]?.phase, "starting");
+  assert.equal(runningPayloads[2]?.cold_start, true);
+
+  unsub();
+  await threads.shutdown();
+  db.close();
+});
+
+test("applyDurableEvent uses cold_start for thread.running and preserves thinking/generating_image phases", () => {
+  const thread: ThreadRecord = {
+    id: "th-run", title: "Run", engine: "claude-code", workspace_mode: "project", cwd: "/repo",
+    base_commit: "abc", worker_id: "w-1", status: "IDLE", created_at: "2026-12-17T00:00:00Z", updated_at: "2026-12-17T00:00:00Z",
+  };
+  let state = {
+    appliedSeq: 0,
+    threads: [thread],
+    itemsByThread: { "th-run": [] },
+    liveDeltaByThread: {},
+    livePhaseByThread: {},
+    liveThinkingByThread: {},
+    liveToolOutputByKey: {},
+    promptSuggestionByThread: {},
+    streamStatsByThread: {},
+    queuedByThread: {},
+    activeThreadId: "th-run",
+  } as unknown as WorkbenchState;
+  const host: StoreEventsHost = {
+    get state() { return state; },
+    set: (partial) => { state = { ...state, ...partial }; },
+    lastStreamActivityAt: 0,
+    deltaQueue: new Map(),
+    thinkingQueue: new Map(),
+    toolOutputQueue: new Map(),
+    pipeline: { scheduleEventRefresh: () => undefined },
+    startStreamStats: () => undefined,
+    clearStreamStats: () => undefined,
+    loadThread: async () => undefined,
+    refreshWorkspace: async () => undefined,
+    startNewThreadDraft: () => undefined,
+    threadsVersion: 0,
+    scheduleThreadsRefresh: () => undefined,
+    scheduleThreadReload: () => undefined,
+  };
+
+  applyDurableEvent(host, { seq: 1, ts: "2026-12-17T00:00:01Z", type: "thread.running", payload: { thread_id: "th-run", cold_start: true } });
+  assert.deepEqual(state.livePhaseByThread["th-run"], { phase: "starting" });
+
+  state = { ...state, livePhaseByThread: { "th-run": { phase: "thinking" } } };
+  applyDurableEvent(host, { seq: 2, ts: "2026-12-17T00:00:02Z", type: "thread.running", payload: { thread_id: "th-run", cold_start: true } });
+  assert.deepEqual(state.livePhaseByThread["th-run"], { phase: "thinking" });
+
+  state = { ...state, livePhaseByThread: {} };
+  applyDurableEvent(host, { seq: 3, ts: "2026-12-17T00:00:03Z", type: "thread.running", payload: { thread_id: "th-run", cold_start: false } });
+  assert.deepEqual(state.livePhaseByThread["th-run"], { phase: "thinking" });
+});

@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createAdapters } from "../src/adapters/registry.js";
-import { mapAcpUsage } from "../src/adapters/acp.js";
+import { AcpAdapter, mapAcpUsage } from "../src/adapters/acp.js";
+import { AntigravityAdapter } from "../src/adapters/antigravity.js";
 import { applyPiEvent, mapPiUsage, PiAdapter, type PiState } from "../src/adapters/pi.js";
 import { applyClaudeSdkMessage, buildClaudeAccessOptions, claudeContextUsage, ClaudeCodeAdapter, extractPostCompactSummary, formatClaudeCompactCommand, handleClaudeCanUseTool, type ClaudeMessageState } from "../src/adapters/claude-code.js";
 import { applyCodexNotification, CodexAdapter, handleCodexServerRequest } from "../src/adapters/codex.js";
@@ -879,4 +880,41 @@ test("resolveInitialDraftModel falls back to installed compatible engine and emb
   };
   const fellBackToClaude = resolveInitialDraftModel({ engine: "codex", provider_source: "native" }, withCompatibleClaude);
   assert.equal(fellBackToClaude.engine, "claude-code");
+});
+
+test("warm sendTurn emits turn.started for ClaudeCode, ACP, and Antigravity adapters", async () => {
+  const claude = new ClaudeCodeAdapter();
+  const claudeHandle = await claude.open({
+    sessionId: "claude-warm", workerId: "w-c", role: "interactive", cwd: process.cwd(),
+    access: "write", sandbox: "L1", systemPrompt: "", env: {},
+  });
+  const claudeState = (claude as unknown as { states: Map<string, { query?: unknown; events: AsyncQueue<EngineEvent> }> }).states.get("claude-warm")!;
+  claudeState.query = {};
+  await claude.sendTurn(claudeHandle, { text: "follow up", messageId: "m-claude" });
+  const claudeEvents = await drainEvents(claudeState.events);
+  assert.deepEqual(claudeEvents, [{ type: "turn.started", turnId: "m-claude" }]);
+
+  const acp = new AcpAdapter();
+  const acpHandle = await acp.open({
+    sessionId: "acp-warm", workerId: "w-a", role: "interactive", cwd: process.cwd(),
+    access: "write", sandbox: "L1", systemPrompt: "", env: {},
+  });
+  const acpState = (acp as unknown as { states: Map<string, { connection?: unknown; sessionId?: string; events: AsyncQueue<EngineEvent> }> }).states.get("acp-warm")!;
+  acpState.sessionId = "s-acp";
+  acpState.connection = { agent: { request: () => new Promise(() => undefined) } };
+  await acp.sendTurn(acpHandle, { text: "follow up", messageId: "m-acp" });
+  const acpEvents = await drainEvents(acpState.events);
+  assert.deepEqual(acpEvents, [{ type: "turn.started", turnId: "m-acp" }]);
+
+  const agy = new AntigravityAdapter();
+  const agyHandle = await agy.open({
+    sessionId: "agy-warm", workerId: "w-g", role: "interactive", cwd: process.cwd(),
+    access: "write", sandbox: "L1", systemPrompt: "", env: {},
+  });
+  const agyState = (agy as unknown as { states: Map<string, { connection?: unknown; sessionId?: string; events: AsyncQueue<EngineEvent> }> }).states.get("agy-warm")!;
+  agyState.sessionId = "s-agy";
+  agyState.connection = { agent: { request: () => new Promise(() => undefined) } };
+  await agy.sendTurn(agyHandle, { text: "follow up", messageId: "m-agy" });
+  const agyEvents = await drainEvents(agyState.events);
+  assert.deepEqual(agyEvents, [{ type: "turn.started", turnId: "m-agy" }]);
 });

@@ -78,8 +78,14 @@ function stripPiMagpiePrefix(modelId: string): string {
   return modelId.replace(/^(?:magpie_anthropic|magpie_responses|magpie)\//, "");
 }
 
-export function preparePiMagpieAgentDir(runtime: string, baseUrl: string, modelId?: string, home = homedir(), discovered?: DiscoveredModel): string {
-  const dir = resolve(runtime, "engine-home/pi-magpie");
+function safeSessionSegment(sessionId?: string): string | undefined {
+  const clean = sessionId?.trim().replace(/[^A-Za-z0-9._-]/g, "-");
+  return clean ? clean.slice(0, 96) : undefined;
+}
+
+export function preparePiMagpieAgentDir(runtime: string, baseUrl: string, modelId?: string, home = homedir(), discovered?: DiscoveredModel, sessionId?: string): string {
+  const scoped = safeSessionSegment(sessionId);
+  const dir = scoped ? resolve(runtime, "engine-home/pi-magpie/sessions", scoped) : resolve(runtime, "engine-home/pi-magpie");
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   syncIfNewer(resolve(home, ".pi/agent/auth.json"), resolve(dir, "auth.json"));
   const normalized = baseUrl.replace(/\/+$/, "");
@@ -127,6 +133,7 @@ export function applyMagpieRouting(options: {
   env: Record<string, string>;
   home?: string;
   discoveredModel?: DiscoveredModel;
+  sessionId?: string;
 }): { env: Record<string, string>; model?: string } {
   assertEngineProviderSource(options.engine, "magpie");
   const normalized = options.baseUrl.replace(/\/+$/, "");
@@ -142,7 +149,7 @@ export function applyMagpieRouting(options: {
     return { env, ...(options.model ? { model: options.model } : {}) };
   }
   if (options.engine === "pi") {
-    env.TOMIA_AGENT_DIR = preparePiMagpieAgentDir(options.runtime, normalized, options.model, options.home, options.discoveredModel);
+    env.TOMIA_AGENT_DIR = preparePiMagpieAgentDir(options.runtime, normalized, options.model, options.home, options.discoveredModel, options.sessionId);
     const raw = options.model ? stripPiMagpiePrefix(options.model) : undefined;
     const proto = resolvePiMagpieProtocol(raw, options.discoveredModel);
     return { env, ...(raw ? { model: `${proto.providerKey}/${raw}` } : {}) };
@@ -166,6 +173,7 @@ export function applyCustomProviderRouting(options: {
   model?: string;
   env: Record<string, string>;
   home?: string;
+  sessionId?: string;
 }): { env: Record<string, string>; model?: string } {
   assertEngineProviderSource(options.engine, "custom");
   const env = { ...options.env };
@@ -199,7 +207,8 @@ export function applyCustomProviderRouting(options: {
     return { env, ...(options.model ? { model: options.model } : {}) };
   }
   if (options.engine === "pi") {
-    const dir = resolve(options.runtime, `engine-home/pi-custom-${safeId}`);
+    const scoped = safeSessionSegment(options.sessionId);
+    const dir = scoped ? resolve(options.runtime, `engine-home/pi-custom-${safeId}/sessions`, scoped) : resolve(options.runtime, `engine-home/pi-custom-${safeId}`);
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     const base = provider.base_url.replace(/\/+$/, "");
     const api = provider.protocol === "anthropic-messages" ? "anthropic-messages" : provider.protocol === "openai-responses" ? "openai-responses" : "openai-completions";

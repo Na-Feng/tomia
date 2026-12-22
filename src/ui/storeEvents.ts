@@ -74,8 +74,12 @@ export function applyDurableEvent(host: StoreEventsHost, event: EventRecord): vo
     host.startStreamStats(threadId);
     applyThreadPatch(host, threadId, { status: "RUNNING", error: undefined });
     const nextUnread = removeUnreadThread(host.state.unreadCompletedThreadIds, threadId);
+    const existingPhase = host.state.livePhaseByThread[threadId];
+    const nextPhase = existingPhase && existingPhase.phase !== "starting"
+      ? existingPhase
+      : { phase: event.payload.cold_start === true ? "starting" as const : "thinking" as const };
     host.set({
-      livePhaseByThread: { ...host.state.livePhaseByThread, [threadId]: { phase: "starting" } },
+      livePhaseByThread: { ...host.state.livePhaseByThread, [threadId]: nextPhase },
       promptSuggestionByThread: { ...host.state.promptSuggestionByThread, [threadId]: undefined },
       ...(nextUnread ? { unreadCompletedThreadIds: nextUnread } : {}),
     });
