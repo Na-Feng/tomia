@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.9] - 2026-12-22
+
+### Added
+- Codex shared `app-server` reuse pool (`src/adapters/codex-pool.ts`): a single long-lived `codex app-server` serves multiple sessions, with cold recovery that preserves MCP servers, idle reaping and per-session isolation.
+- Pi subprocess isolation: new `PiProcessAdapter` (`src/adapters/pi-process.ts` + `pi-worker.ts`) runs the Pi SDK in a dedicated child process for crash containment, with approval gating, image capability validation and incremental `cost_usd`.
+- Process supervisor persists a managed PID registry (`managed-pids.json`), reaps orphaned engine subprocesses and stale index temp files on startup, and tracks process groups spawned outside the supervisor.
+- Turn inactivity watchdog (30 minute default) auto-aborts stalled turns and posts a recoverable error notice.
+- SSE `live_snapshot` event replays in-flight delta, thinking and tool output after reconnect so the workbench restores live state.
+- Per-session Pi agent directory scoping isolates concurrent Pi sessions sharing Magpie and custom provider configs.
+- New end-to-end (`test/e2e/`) suites plus robustness and Codex/Pi hardening tests, with an `npm run test:e2e` script.
+
+### Changed
+- Pi engine now runs through the subprocess-isolated adapter.
+- Resuming a turn keeps its existing live phase instead of resetting to starting.
+- README engine table and TASKS notes updated for Pi subprocess isolation, the Codex pool and the turn watchdog.
+
 ## [0.0.8] - 2026-12-18
 
 ### Changed
