@@ -23,6 +23,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Resuming a turn keeps its existing live phase instead of resetting to starting.
 - README engine table and TASKS notes updated for Pi subprocess isolation, the Codex pool and the turn watchdog.
 
+### Fixed
+- Orphan reaping on Windows now verifies the live process command line before terminating a registered PID, so a recycled PID pointing at a different process is left alone.
+
 ## [0.0.8] - 2026-12-18
 
 ### Changed

@@ -211,12 +211,18 @@ export class ProcessSupervisor {
   }
 }
 
+function readProcessCommandLine(pid: number): string {
+  if (process.platform === "win32") {
+    return execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").CommandLine`], { encoding: "utf8", timeout: 5000, windowsHide: true });
+  }
+  return execFileSync("ps", ["-p", String(pid), "-o", "command="], { encoding: "utf8", timeout: 2000 });
+}
+
 function isPidMatchingCommand(pid: number, expectedCommand: string): boolean {
   try { process.kill(pid, 0); } catch { return false; }
-  if (process.platform === "win32") return true;
+  const token = basename(expectedCommand).toLowerCase();
   try {
-    const cmdline = execFileSync("ps", ["-p", String(pid), "-o", "command="], { encoding: "utf8", timeout: 2000 }).trim().toLowerCase();
-    const token = basename(expectedCommand).toLowerCase();
+    const cmdline = readProcessCommandLine(pid).trim().toLowerCase();
     return Boolean(cmdline) && (!token || cmdline.includes(token));
   } catch {
     return false;
