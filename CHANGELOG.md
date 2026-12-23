@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.10] - 2026-12-23
+
+### Added
+- Background silent desktop updates: the packaged client now auto-downloads new versions in the background (`autoDownload` + `autoInstallOnAppQuit` by default) and defers the restart decision to the user.
+- In-app update readiness surfacing: sidebar pill, top banner, application menu and tray popover all switch to a "restart to update to vX.Y.Z" entry once the update is downloaded.
+- `update-pref.json` persistence plus an "auto download in the background" toggle in update settings.
+- Restart-install guard: when agents or pipeline runs are active, the update modal asks for confirmation before interrupting them.
+
+### Changed
+- All native `dialog`/`showErrorBox` update popups are removed; every update state now renders through the in-app UI only.
+- Packaged desktop updates use `electron-updater` as the single source of truth; web and desktop dev keep the daemon `update.check` RPC.
+- Update checks now run after a short startup delay and re-poll periodically instead of only once at launch; polls are skipped while a check or download is in flight.
+- Installing an update now stops the local daemon and SSH tunnels before `quitAndInstall`, avoiding quit/install races.
+
+### Fixed
+- Fixed a startup race and the no-window / not-yet-loaded case that could cause the in-app update modal to not open.
+- Fixed the update check firing before the first workspace window existed.
+
 ## [0.0.9] - 2026-12-22
 
 ### Added
