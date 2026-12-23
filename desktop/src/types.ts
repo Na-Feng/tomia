@@ -83,6 +83,7 @@ export type DesktopUpdatePhase =
   | "up-to-date"
   | "downloading"
   | "downloaded"
+  | "installing"
   | "unsupported"
   | "error";
 
@@ -105,6 +106,7 @@ export interface DesktopUpdateState {
   progress?: DesktopUpdateProgress;
   error?: string;
   checkedAt?: string;
+  autoDownload: boolean;
 }
 
 export interface TrayPopoverState {
@@ -118,6 +120,11 @@ export interface TrayPopoverState {
   restarting: boolean;
   connections: SafeConnectionSummary[];
   repoUrl: string;
+  update?: {
+    phase: DesktopUpdatePhase;
+    latestVersion?: string;
+    percent?: number;
+  };
 }
 
 export interface DesktopDiagnosticsMeta {

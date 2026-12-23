@@ -53,6 +53,8 @@ let quitting = false;
 let stopping: Promise<void> | undefined;
 let stopCompleted = false;
 let activeLocalDataDir: string | undefined;
+let pendingOpenUpdateModal = false;
+let lastUpdateDownloaded = false;
 
 const diagnostics = new DesktopDiagnosticsController({
   repoUrl: TOMIA_REPO_URL,
@@ -163,6 +165,14 @@ export function openWorkspaceWindow(meta: WindowConnectionMeta, targetUrl: strin
     if (isExternalUrl(url, origin)) {
       event.preventDefault();
       openExternalSafely(url);
+    }
+  });
+  window.webContents.on("did-finish-load", () => {
+    if (meta.id !== localMeta.id) return;
+    if (desktopUpdater) window.webContents.send("desktop:update-state", desktopUpdater.getState());
+    if (pendingOpenUpdateModal) {
+      pendingOpenUpdateModal = false;
+      window.webContents.send("desktop:open-update-modal");
     }
   });
   diagnostics.attachWindow(window, `workspace:${meta.id}`, true);
@@ -342,7 +352,7 @@ function createApplicationMenu(): void {
       submenu: [
         { label: "关于 Tomia", click: showAbout },
         { type: "separator" as const },
-        { label: "检查更新…", click: () => { void desktopUpdater?.checkForUpdatesInteractive(); } },
+        { label: updateMenuLabel(), click: onUpdateMenuItem },
         { label: "连接管理器…", click: openConnectionManager },
         { label: "重启本机引擎", click: () => { void restartLocalDaemon(); } },
         { type: "separator" as const },
@@ -391,7 +401,7 @@ function createApplicationMenu(): void {
         { label: "发布日志与下载", click: () => openExternalSafely(TOMIA_RELEASES_URL) },
         ...(!isMac ? [
           { type: "separator" as const },
-          { label: "检查更新…", click: () => { void desktopUpdater?.checkForUpdatesInteractive(); } },
+          { label: updateMenuLabel(), click: onUpdateMenuItem },
           { label: "关于 Tomia", click: showAbout },
         ] : []),
       ],
@@ -409,7 +419,7 @@ function buildTrayContextMenu(): Menu {
     { label: "打开日志目录", click: () => { void diagnostics.openLogsDir(); } },
     { label: "反馈问题…", click: () => diagnostics.openFeedbackIssue() },
     { type: "separator" },
-    { label: "检查更新…", click: () => { void desktopUpdater?.checkForUpdatesInteractive(); } },
+    { label: updateMenuLabel(), click: onUpdateMenuItem },
     { label: "重启本机引擎", enabled: !restartingLocal, click: () => { void restartLocalDaemon(); } },
     { type: "separator" },
     { label: "退出 Tomia", click: () => { quitting = true; app.quit(); } },
@@ -435,6 +445,26 @@ function updateTrayTooltip(): void {
 
 function themeFilePath(): string {
   return resolve(app.getPath("userData"), "theme-pref.json");
+}
+
+function updatePrefFilePath(): string {
+  return resolve(app.getPath("userData"), "update-pref.json");
+}
+
+function loadUpdateAutoDownload(): boolean {
+  try {
+    const raw = JSON.parse(readFileSync(updatePrefFilePath(), "utf8")) as { autoDownload?: unknown };
+    if (typeof raw.autoDownload === "boolean") return raw.autoDownload;
+  } catch { /* ignore */ }
+  return true;
+}
+
+function saveUpdateAutoDownload(enabled: boolean): void {
+  try {
+    const target = updatePrefFilePath();
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, JSON.stringify({ autoDownload: enabled }));
+  } catch { /* ignore */ }
 }
 
 function loadSavedDesktopTheme(): DesktopThemeMode {
@@ -468,6 +498,7 @@ function applyDesktopTheme(theme: DesktopThemeMode, persist = true): void {
 
 function buildTrayState(): TrayPopoverState {
   const localState = connectionStates.get(localMeta.id)?.state ?? (daemonInfo ? "connected" : "idle");
+  const updateState = desktopUpdater?.getState();
   return {
     appVersion: app.getVersion(),
     theme: appTheme,
@@ -478,7 +509,28 @@ function buildTrayState(): TrayPopoverState {
     restarting: restartingLocal,
     connections: connectionStore ? connectionStore.list(connectionStates) : [],
     repoUrl: TOMIA_REPO_URL,
+    ...(updateState && (updateState.phase === "downloading" || updateState.phase === "downloaded")
+      ? {
+        update: {
+          phase: updateState.phase,
+          ...(updateState.latestVersion ? { latestVersion: updateState.latestVersion } : {}),
+          ...(updateState.progress ? { percent: Math.round(updateState.progress.percent) } : {}),
+        },
+      }
+      : {}),
   };
+}
+
+function updateMenuLabel(): string {
+  const state = desktopUpdater?.getState();
+  if (state?.phase === "downloaded" && state.latestVersion) return `重启以更新到 v${state.latestVersion}`;
+  return "检查更新…";
+}
+
+function onUpdateMenuItem(): void {
+  const state = desktopUpdater?.getState();
+  if (state?.phase === "downloaded") { void desktopUpdater?.installUpdate(); return; }
+  void desktopUpdater?.checkForUpdatesInteractive();
 }
 
 function sendTrayState(): void {
@@ -666,16 +718,19 @@ function sendManagerStates(): void {
   managerWindow.webContents.send("manager:states-changed", connectionStore.list(connectionStates));
 }
 
-function hasLiveWorkspaceWindow(): boolean {
-  for (const window of workspaceWindows) {
-    if (!window.isDestroyed()) return true;
-  }
-  return false;
-}
-
 function broadcastUpdateState(state: DesktopUpdateState): void {
   for (const window of workspaceWindows) {
     if (!window.isDestroyed()) window.webContents.send("desktop:update-state", state);
+  }
+}
+
+function handleUpdateStateChange(state: DesktopUpdateState): void {
+  broadcastUpdateState(state);
+  sendTrayState();
+  const downloaded = state.phase === "downloaded";
+  if (downloaded !== lastUpdateDownloaded) {
+    lastUpdateDownloaded = downloaded;
+    createApplicationMenu();
   }
 }
 
@@ -683,12 +738,20 @@ function openUpdateModalInWorkspace(): void {
   const target = [...workspaceWindows].find((window) => !window.isDestroyed() && window.isFocused())
     ?? [...workspaceWindows].find((window) => !window.isDestroyed());
   if (!target) {
+    pendingOpenUpdateModal = true;
     focusOrOpenMainWindow();
     return;
   }
   if (target.isMinimized()) target.restore();
   target.show();
   target.focus();
+  if (target.webContents.isLoading()) {
+    target.webContents.once("did-finish-load", () => {
+      if (desktopUpdater) target.webContents.send("desktop:update-state", desktopUpdater.getState());
+      target.webContents.send("desktop:open-update-modal");
+    });
+    return;
+  }
   target.webContents.send("desktop:open-update-modal");
 }
 
@@ -720,28 +783,6 @@ async function bootstrap(): Promise<void> {
     const appIcon = loadAppIcon();
     if (process.platform === "darwin" && appIcon) app.dock?.setIcon(appIcon);
     step("icon");
-    desktopUpdater = new DesktopUpdateController({
-      isPackaged: app.isPackaged,
-      currentVersion: app.getVersion(),
-      releasesUrl: TOMIA_RELEASES_URL,
-      openExternal: openExternalSafely,
-      updater: autoUpdater,
-      hasRendererUi: hasLiveWorkspaceWindow,
-      onOpenUi: openUpdateModalInWorkspace,
-      onStateChange: broadcastUpdateState,
-      onBeforeInstall: () => { quitting = true; },
-      dialog: {
-        showMessageBox: (options) => dialog.showMessageBox(options),
-        showErrorBox: (title, message) => reportErrorBox(title, message),
-      },
-      logError: (message, error) => writeDesktopLog("updater.error", {
-        message,
-        error: error instanceof Error ? error.message : String(error),
-        ...(error instanceof Error && error.stack ? { stack: error.stack } : {}),
-      }),
-    });
-    desktopUpdater.initialize();
-    step("updater");
     connectionStore = new ConnectionStore(resolve(app.getPath("userData"), "connections.json"), createElectronCipher(safeStorage));
     const localProfile = connectionStore.get("local");
     if (localProfile) localMeta = metaFor(localProfile);
@@ -769,6 +810,7 @@ async function bootstrap(): Promise<void> {
       checkForUpdates: () => desktopUpdater?.checkForUpdates(),
       downloadUpdate: () => desktopUpdater?.downloadUpdate(),
       installUpdate: () => desktopUpdater?.installUpdate() ?? false,
+      setUpdateAutoDownload: (enabled) => desktopUpdater?.setAutoDownload(enabled),
       setTheme: (theme) => applyDesktopTheme(theme, true),
       requestAttention: (sender, level) => {
         const target = BrowserWindow.fromWebContents(sender);
@@ -815,6 +857,7 @@ async function bootstrap(): Promise<void> {
       openManager: openConnectionManager,
       restartLocal: restartLocalDaemon,
       checkForUpdates: async () => { await desktopUpdater?.checkForUpdatesInteractive(); },
+      installUpdate: async () => (await desktopUpdater?.installUpdate()) ?? false,
       copyLocalUrl: () => {
         if (!daemonInfo?.url) return false;
         clipboard.writeText(daemonInfo.url);
@@ -833,6 +876,37 @@ async function bootstrap(): Promise<void> {
     step("traywin");
     openWorkspaceWindow(localMeta, daemonInfo.url);
     step("window");
+    desktopUpdater = new DesktopUpdateController({
+      isPackaged: app.isPackaged,
+      currentVersion: app.getVersion(),
+      releasesUrl: TOMIA_RELEASES_URL,
+      updater: autoUpdater,
+      onOpenUi: openUpdateModalInWorkspace,
+      onStateChange: handleUpdateStateChange,
+      onAutoDownloadChange: saveUpdateAutoDownload,
+      autoDownload: loadUpdateAutoDownload(),
+      onBeforeInstall: async () => {
+        if (!stopCompleted) {
+          if (!stopping) stopping = stopEngines();
+          try {
+            await stopping;
+            stopCompleted = true;
+          } catch (error) {
+            stopping = undefined;
+            throw error;
+          }
+        }
+        quitting = true;
+        if (trayWindow && !trayWindow.isDestroyed()) trayWindow.destroy();
+      },
+      logError: (message, error) => writeDesktopLog("updater.error", {
+        message,
+        error: error instanceof Error ? error.message : String(error),
+        ...(error instanceof Error && error.stack ? { stack: error.stack } : {}),
+      }),
+    });
+    desktopUpdater.initialize();
+    step("updater");
   } catch (error) {
     await diagnostics.reportErrorDialog("Tomia 启动失败", error);
     app.quit();
@@ -914,6 +988,7 @@ if (!hasSingleInstanceLock) {
   });
   app.on("before-quit", (event) => {
     quitting = true;
+    desktopUpdater?.dispose();
     if (trayWindow && !trayWindow.isDestroyed()) trayWindow.destroy();
     if (stopCompleted) return;
     event.preventDefault();

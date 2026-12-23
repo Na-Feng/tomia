@@ -110,13 +110,24 @@ test("deriveUpdateView and shouldShowUpdateBanner unify RPC and desktop updater 
     currentVersion: "0.1.0",
     latestVersion: "0.2.0",
     releasesUrl: TOMIA_RELEASES_URL,
+    autoDownload: true,
     progress: { percent: 42, transferred: 20_000_000, total: 48_000_000, bytesPerSecond: 4_000_000 },
   };
   const dlView = deriveUpdateView({ checking: false, info: rpcAvailable, desktop: downloadingDesktop, dismissedVersion: "0.2.0" }, { hasDesktopBridge: true });
   assert.equal(dlView.phase, "downloading");
   assert.equal(dlView.canAutoUpdate, true);
+  assert.equal(dlView.autoDownload, true);
   assert.equal(dlView.releaseNotes, "- Better update UI");
-  assert.equal(shouldShowUpdateBanner(dlView), true);
+  assert.equal(shouldShowUpdateBanner(dlView), false, "silent auto download keeps the top banner hidden");
+
+  const manualDlView = deriveUpdateView({
+    checking: false,
+    info: rpcAvailable,
+    desktop: { ...downloadingDesktop, autoDownload: false },
+    dismissedVersion: "0.2.0",
+  }, { hasDesktopBridge: true });
+  assert.equal(manualDlView.autoDownload, false);
+  assert.equal(shouldShowUpdateBanner(manualDlView), true, "manual download still shows progress banner");
 
   const downloadedView = deriveUpdateView({
     checking: false,
@@ -127,10 +138,19 @@ test("deriveUpdateView and shouldShowUpdateBanner unify RPC and desktop updater 
   assert.equal(downloadedView.phase, "downloaded");
   assert.equal(shouldShowUpdateBanner(downloadedView), true);
 
+  const installingView = deriveUpdateView({
+    checking: false,
+    info: rpcAvailable,
+    desktop: { ...downloadingDesktop, phase: "installing" },
+    dismissedVersion: null,
+  }, { hasDesktopBridge: true });
+  assert.equal(installingView.phase, "installing");
+  assert.equal(shouldShowUpdateBanner(installingView), false);
+
   const desktopErrorView = deriveUpdateView({
     checking: false,
     info: rpcAvailable,
-    desktop: { phase: "error", isPackaged: true, currentVersion: "0.1.0", latestVersion: "0.2.0", releasesUrl: TOMIA_RELEASES_URL, error: "signature invalid" },
+    desktop: { phase: "error", isPackaged: true, currentVersion: "0.1.0", latestVersion: "0.2.0", releasesUrl: TOMIA_RELEASES_URL, autoDownload: true, error: "signature invalid" },
     dismissedVersion: null,
   }, { hasDesktopBridge: true });
   assert.equal(desktopErrorView.phase, "error");
@@ -140,7 +160,7 @@ test("deriveUpdateView and shouldShowUpdateBanner unify RPC and desktop updater 
   const devDesktopView = deriveUpdateView({
     checking: false,
     info: rpcAvailable,
-    desktop: { phase: "unsupported", isPackaged: false, currentVersion: "0.1.0", releasesUrl: TOMIA_RELEASES_URL },
+    desktop: { phase: "unsupported", isPackaged: false, currentVersion: "0.1.0", releasesUrl: TOMIA_RELEASES_URL, autoDownload: true },
     dismissedVersion: null,
   }, { hasDesktopBridge: true });
   assert.equal(devDesktopView.phase, "available");

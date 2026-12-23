@@ -7,7 +7,7 @@ export type DesktopNotifyPayload = { title: string; body: string; threadId?: str
 export type DesktopFocusTarget = { threadId?: string; runId?: string; taskId?: string };
 export type DesktopAttentionLevel = "informational" | "critical" | null;
 export type DesktopConnectionStatus = { id: string; state: "idle" | "connecting" | "connected" | "reconnecting" | "error"; error?: string };
-export type DesktopUpdatePhase = "idle" | "checking" | "available" | "up-to-date" | "downloading" | "downloaded" | "unsupported" | "error";
+export type DesktopUpdatePhase = "idle" | "checking" | "available" | "up-to-date" | "downloading" | "downloaded" | "installing" | "unsupported" | "error";
 export type DesktopUpdateProgress = { percent: number; transferred: number; total: number; bytesPerSecond: number };
 export interface DesktopUpdateState {
   phase: DesktopUpdatePhase;
@@ -21,6 +21,7 @@ export interface DesktopUpdateState {
   progress?: DesktopUpdateProgress;
   error?: string;
   checkedAt?: string;
+  autoDownload: boolean;
 }
 
 export interface DesktopDiagnosticsMeta {
@@ -66,6 +67,7 @@ export interface TomiaDesktopBridge {
   checkForUpdates?: () => Promise<DesktopUpdateState | boolean>;
   downloadUpdate?: () => Promise<DesktopUpdateState | null>;
   installUpdate?: () => Promise<boolean>;
+  setUpdateAutoDownload?: (enabled: boolean) => Promise<DesktopUpdateState | null>;
   onUpdateState?: (handler: (state: DesktopUpdateState) => void) => () => void;
   onOpenUpdateModal?: (handler: () => void) => () => void;
   setTheme?: (theme: "system" | "light" | "dark") => Promise<boolean>;

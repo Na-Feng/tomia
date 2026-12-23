@@ -1,13 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DesktopUpdateController, type DesktopUpdaterAdapter, type DesktopUpdaterDialog, type DesktopUpdaterEvent } from "../src/updater.js";
+import { DesktopUpdateController, type DesktopUpdaterAdapter, type DesktopUpdaterEvent } from "../src/updater.js";
 import type { DesktopUpdateState } from "../src/types.js";
 
 function createMockUpdater() {
   const listeners = new Map<DesktopUpdaterEvent, Array<(payload?: unknown) => void>>();
   let checkCount = 0;
   let downloadCount = 0;
-  let quitCount = 0;
+  const quitCalls: Array<{ isSilent?: boolean; isForceRunAfter?: boolean }> = [];
   let checkError: Error | undefined;
   let downloadError: Error | undefined;
 
@@ -21,8 +21,8 @@ function createMockUpdater() {
       downloadCount += 1;
       if (downloadError) throw downloadError;
     },
-    quitAndInstall() {
-      quitCount += 1;
+    quitAndInstall(isSilent?: boolean, isForceRunAfter?: boolean) {
+      quitCalls.push({ isSilent, isForceRunAfter });
     },
     on(event, listener) {
       const list = listeners.get(event) ?? [];
@@ -39,49 +39,48 @@ function createMockUpdater() {
     },
     setCheckError(error?: Error) { checkError = error; },
     setDownloadError(error?: Error) { downloadError = error; },
-    counts: () => ({ checkCount, downloadCount, quitCount }),
+    counts: () => ({ checkCount, downloadCount, quitCalls }),
   };
 }
 
-function createMockDialog(response = 0) {
-  const messages: Array<{ title: string; message: string }> = [];
-  const errors: Array<{ title: string; message: string }> = [];
-  const dialog: DesktopUpdaterDialog = {
-    async showMessageBox(options) {
-      messages.push({ title: options.title, message: options.message });
-      return { response };
-    },
-    showErrorBox(title, message) {
-      errors.push({ title, message });
-    },
-  };
-  return { dialog, messages, errors };
-}
+const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-test("DesktopUpdateController tracks full packaged lifecycle with progress and install hook", async () => {
-  const mock = createMockUpdater();
-  const dlg = createMockDialog();
+function createController(
+  mock: ReturnType<typeof createMockUpdater>,
+  overrides: Partial<ConstructorParameters<typeof DesktopUpdateController>[0]> = {},
+) {
   const transitions: DesktopUpdateState[] = [];
-  let openedUi = 0;
-  let beforeInstall = 0;
-
   const controller = new DesktopUpdateController({
     isPackaged: true,
     currentVersion: "0.1.0",
     releasesUrl: "https://github.com/Na-Feng/tomia/releases",
     updater: mock.adapter,
-    dialog: dlg.dialog,
-    hasRendererUi: () => true,
-    onOpenUi: () => { openedUi += 1; },
     onStateChange: (state) => transitions.push(state),
-    onBeforeInstall: () => { beforeInstall += 1; },
     logError: () => undefined,
+    initialDelayMs: 60_000,
+    pollIntervalMs: 60_000,
+    ...overrides,
+  });
+  return { controller, transitions };
+}
+
+test("DesktopUpdateController defaults to background auto download and full lifecycle", async () => {
+  const mock = createMockUpdater();
+  let beforeInstall = 0;
+  const { controller, transitions } = createController(mock, {
+    onBeforeInstall: () => { beforeInstall += 1; },
   });
 
   assert.equal(controller.initialize(), true);
-  assert.equal(mock.adapter.autoDownload, false);
-  assert.equal(controller.getState().phase, "checking");
-  assert.equal(controller.installUpdate(), false);
+  assert.equal(mock.adapter.autoDownload, true);
+  assert.equal(mock.adapter.autoInstallOnAppQuit, true);
+  assert.equal(controller.getState().phase, "idle");
+  assert.equal(controller.getState().autoDownload, true);
+  assert.equal(mock.counts().checkCount, 0, "initialize must not check synchronously");
+
+  const installingEarly = await controller.installUpdate();
+  assert.equal(installingEarly, false, "install before download is rejected");
 
   mock.emit("update-available", {
     version: "0.2.0",
@@ -89,84 +88,113 @@ test("DesktopUpdateController tracks full packaged lifecycle with progress and i
     releaseDate: "2026-12-15T00:00:00Z",
     releaseNotes: "### Highlights\n- Added update modal<br/>- Faster startup",
   });
-  await Promise.resolve();
+  await tick();
   const available = controller.getState();
-  assert.equal(available.phase, "available");
-  assert.equal(available.latestVersion, "0.2.0");
-  assert.equal(available.releaseName, "Tomia v0.2.0");
-  assert.match(available.releaseNotes ?? "", /Highlights\n- Added update modal\n- Faster startup/);
-  assert.equal(dlg.messages.length, 0);
-
-  await controller.downloadUpdate();
-  assert.equal(controller.getState().phase, "downloading");
-  assert.equal(mock.counts().downloadCount, 1);
+  assert.equal(available.phase, "downloading");
+  assert.equal(mock.counts().downloadCount, 1, "autoDownload downloads without user action");
 
   mock.emit("download-progress", { percent: 45.6, transferred: 20_000_000, total: 44_000_000, bytesPerSecond: 3_500_000 });
   const mid = controller.getState();
   assert.equal(mid.phase, "downloading");
   assert.deepEqual(mid.progress, { percent: 45.6, transferred: 20_000_000, total: 44_000_000, bytesPerSecond: 3_500_000 });
 
-  mock.emit("update-downloaded", { version: "0.2.0" });
-  await Promise.resolve();
+  mock.emit("update-downloaded", { version: "0.2.0", releaseNotes: "### Highlights\n- Added update modal<br/>- Faster startup" });
+  await tick();
   const ready = controller.getState();
   assert.equal(ready.phase, "downloaded");
   assert.equal(ready.progress?.percent, 100);
+  assert.equal(ready.latestVersion, "0.2.0");
+  assert.match(ready.releaseNotes ?? "", /Highlights\n- Added update modal\n- Faster startup/);
 
-  await controller.checkForUpdatesInteractive();
-  assert.equal(openedUi, 1);
-  assert.equal(controller.getState().phase, "downloaded");
-
-  assert.equal(controller.installUpdate(), true);
+  const installed = await controller.installUpdate();
+  assert.equal(installed, true);
   assert.equal(beforeInstall, 1);
-  assert.equal(mock.counts().quitCount, 1);
+  assert.deepEqual(mock.counts().quitCalls, [{ isSilent: false, isForceRunAfter: true }]);
+  assert.equal(controller.getState().phase, "installing");
   assert.ok(transitions.some((s) => s.phase === "downloading" && s.progress?.percent === 45.6));
 });
 
-test("DesktopUpdateController handles errors and non-packaged dev mode in renderer and fallback modes", async () => {
+test("DesktopUpdateController skips checks while busy and polls after the initial delay", async () => {
   const mock = createMockUpdater();
-  const dlg = createMockDialog(1);
-  let openedUi = 0;
+  const { controller } = createController(mock, { initialDelayMs: 5, pollIntervalMs: 60_000 });
 
-  const devController = new DesktopUpdateController({
-    isPackaged: false,
-    currentVersion: "0.1.0",
-    releasesUrl: "https://github.com/Na-Feng/tomia/releases",
-    updater: mock.adapter,
-    dialog: dlg.dialog,
-    hasRendererUi: () => true,
-    onOpenUi: () => { openedUi += 1; },
-  });
-  assert.equal(devController.initialize(), false);
-  assert.equal(devController.getState().phase, "unsupported");
-  await devController.checkForUpdatesInteractive();
-  assert.equal(openedUi, 1);
-  assert.equal(dlg.messages.length, 0);
+  controller.initialize();
+  assert.equal(mock.counts().checkCount, 0);
+  await sleep(25);
+  assert.ok(mock.counts().checkCount >= 1, "initial delayed check fires");
 
-  const fallbackDev = new DesktopUpdateController({
-    isPackaged: false,
-    currentVersion: "0.1.0",
-    releasesUrl: "https://github.com/Na-Feng/tomia/releases",
-    updater: mock.adapter,
-    dialog: dlg.dialog,
-    hasRendererUi: () => false,
-  });
-  await fallbackDev.checkForUpdatesInteractive();
-  assert.equal(dlg.messages.length, 1);
-  assert.equal(dlg.messages[0]?.title, "检查更新");
+  mock.emit("update-available", { version: "0.2.0" });
+  await tick();
+  const downloadsBefore = mock.counts().downloadCount;
+  const checksBefore = mock.counts().checkCount;
+  await controller.checkForUpdates();
+  assert.equal(mock.counts().checkCount, checksBefore, "no re-check while downloading");
+  assert.equal(mock.counts().downloadCount, downloadsBefore);
 
-  const errMock = createMockUpdater();
-  errMock.setDownloadError(new Error("code signature invalid"));
-  const packaged = new DesktopUpdateController({
-    isPackaged: true,
-    currentVersion: "0.1.0",
-    updater: errMock.adapter,
-    dialog: dlg.dialog,
-    hasRendererUi: () => true,
-    logError: () => undefined,
+  controller.dispose();
+});
+
+test("setAutoDownload disables background download and leaves phase at available", async () => {
+  const mock = createMockUpdater();
+  const { controller: ctrl } = createController(mock);
+  ctrl.initialize();
+
+  ctrl.setAutoDownload(false);
+  assert.equal(mock.adapter.autoDownload, false);
+  assert.equal(ctrl.getState().autoDownload, false);
+
+  mock.emit("update-available", { version: "0.2.0" });
+  await tick();
+  assert.equal(ctrl.getState().phase, "available");
+  assert.equal(mock.counts().downloadCount, 0, "manual mode does not auto download");
+
+  ctrl.setAutoDownload(true);
+  assert.equal(mock.adapter.autoDownload, true);
+});
+
+test("installUpdate rolls back to downloaded when onBeforeInstall fails", async () => {
+  const mock = createMockUpdater();
+  const { controller } = createController(mock, {
+    onBeforeInstall: () => { throw new Error("stop engines failed"); },
   });
-  packaged.initialize();
-  errMock.emit("update-available", { version: "0.2.0" });
-  const failed = await packaged.downloadUpdate();
+  controller.initialize();
+  mock.emit("update-downloaded", { version: "0.2.0" });
+  await tick();
+  assert.equal(controller.getState().phase, "downloaded");
+
+  const ok = await controller.installUpdate();
+  assert.equal(ok, false);
+  assert.equal(controller.getState().phase, "downloaded");
+  assert.equal(mock.counts().quitCalls.length, 0);
+});
+
+test("DesktopUpdateController reports download errors and non-packaged mode", async () => {
+  const mock = createMockUpdater();
+  mock.setDownloadError(new Error("code signature invalid"));
+  const { controller } = createController(mock);
+  controller.initialize();
+  mock.emit("update-available", { version: "0.2.0" });
+  await tick();
+  const failed = controller.getState();
   assert.equal(failed.phase, "error");
   assert.equal(failed.error, "code signature invalid");
+
+  const devMock = createMockUpdater();
+  const { controller: dev } = createController(devMock, { isPackaged: false });
+  assert.equal(dev.initialize(), false);
+  assert.equal(dev.getState().phase, "unsupported");
+  let opened = 0;
+  const { controller: devInteractive } = createController(devMock, { isPackaged: false, onOpenUi: () => { opened += 1; } });
+  await devInteractive.checkForUpdatesInteractive();
+  assert.equal(opened, 1);
+  assert.equal(devInteractive.getState().phase, "unsupported");
+});
+
+test("dispose clears scheduled checks", async () => {
+  const mock = createMockUpdater();
+  const { controller } = createController(mock, { initialDelayMs: 5, pollIntervalMs: 5 });
+  controller.initialize();
+  controller.dispose();
+  await sleep(30);
+  assert.equal(mock.counts().checkCount, 0);
 });

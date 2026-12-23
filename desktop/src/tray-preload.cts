@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld("tomiaTray", {
   openManager: () => ipcRenderer.invoke("tray:open-manager"),
   restartLocal: () => ipcRenderer.invoke("tray:restart-local"),
   checkForUpdates: () => ipcRenderer.invoke("tray:check-updates"),
+  installUpdate: () => ipcRenderer.invoke("tray:install-update"),
   copyLocalUrl: () => ipcRenderer.invoke("tray:copy-local-url"),
   openExternal: (url: string) => ipcRenderer.invoke("tray:open-external", url),
   resize: (height: number) => ipcRenderer.invoke("tray:resize", height),

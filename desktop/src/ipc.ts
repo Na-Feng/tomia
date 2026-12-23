@@ -11,7 +11,8 @@ export interface DesktopIpcContext {
   getUpdateState?: () => DesktopUpdateState | undefined;
   checkForUpdates?: () => DesktopUpdateState | void | Promise<DesktopUpdateState | void>;
   downloadUpdate?: () => DesktopUpdateState | void | Promise<DesktopUpdateState | void>;
-  installUpdate?: () => boolean;
+  installUpdate?: () => boolean | Promise<boolean>;
+  setUpdateAutoDownload?: (enabled: boolean) => DesktopUpdateState | void;
   setTheme?: (theme: DesktopThemeMode) => void;
   requestAttention?: (sender: WebContents, level: DesktopAttentionLevel) => boolean;
   setBadge?: (count: number) => boolean;
@@ -115,7 +116,12 @@ export function registerDesktopIpc(context: DesktopIpcContext): void {
     return result ?? null;
   });
 
-  ipcMain.handle("desktop:install-update", () => context.installUpdate?.() ?? false);
+  ipcMain.handle("desktop:install-update", async () => (await context.installUpdate?.()) ?? false);
+
+  ipcMain.handle("desktop:update-set-auto-download", (_event, enabled) => {
+    if (typeof enabled !== "boolean") throw new Error("enabled must be a boolean");
+    return context.setUpdateAutoDownload?.(enabled) ?? null;
+  });
 
   ipcMain.handle("desktop:set-theme", (_event, theme) => {
     if (theme !== "system" && theme !== "light" && theme !== "dark") throw new Error(`Invalid theme: ${String(theme)}`);
@@ -237,6 +243,7 @@ export interface TrayIpcContext {
   openManager(): void;
   restartLocal(): Promise<void>;
   checkForUpdates(): Promise<void>;
+  installUpdate(): Promise<boolean>;
   copyLocalUrl(): boolean;
   openExternal(url: string): void;
   resize(height: number): void;
@@ -276,6 +283,12 @@ export function registerTrayIpc(context: TrayIpcContext): void {
     context.hide();
     await context.checkForUpdates();
     return true;
+  });
+
+  ipcMain.handle("tray:install-update", async (event) => {
+    requireTraySender(event, context);
+    context.hide();
+    return await context.installUpdate();
   });
 
   ipcMain.handle("tray:copy-local-url", (event) => {

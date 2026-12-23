@@ -2,13 +2,13 @@ import { IconClose, IconDone, IconDownload, IconParentDir, IconRefresh, IconWarn
 import { illustration } from "../mascotAssets";
 import { openExternalUrl } from "../desktop";
 import {
-  checkForUpdates, closeUpdateModal, dismissUpdateVersion, formatCheckedAgo,
+  beginInstallConfirm, cancelInstallConfirm, checkForUpdates, closeUpdateModal, dismissUpdateVersion, formatCheckedAgo,
   formatUpdateDate, useUpdateState,
 } from "../update";
 import { Dialog } from "./Overlay";
 import { MarkdownView } from "./MarkdownView";
 import {
-  runInstallNow, runPrimaryDownload, UpdateProgressBar, UpdateStatusBadge, useResolvedUpdateView,
+  getActiveWorkCount, runInstallNow, runPrimaryDownload, UpdateProgressBar, UpdateStatusBadge, useResolvedUpdateView,
 } from "./UpdateBanner";
 
 export function UpdateModal({ fallbackVersion }: { fallbackVersion?: string }) {
@@ -17,11 +17,14 @@ export function UpdateModal({ fallbackVersion }: { fallbackVersion?: string }) {
   const publishedDate = formatUpdateDate(view.publishedAt);
   const checkedAgo = formatCheckedAgo(view.checkedAt);
   const runtimeLabel = view.canAutoUpdate ? "桌面客户端" : view.isDesktopDev ? "桌面开发版" : "Web 工作台";
-  const showReleaseBox = Boolean(view.releaseNotes) || view.phase === "available" || view.phase === "downloading" || view.phase === "downloaded";
+  const showReleaseBox = Boolean(view.releaseNotes) || view.phase === "available" || view.phase === "downloading" || view.phase === "downloaded" || view.phase === "installing";
+  const activeWorkCount = raw.installConfirm ? getActiveWorkCount() : 0;
 
   const title = view.phase === "downloaded"
     ? `Tomia v${view.latestVersion ?? view.currentVersion} 已准备就绪`
-    : view.phase === "downloading"
+    : view.phase === "installing"
+      ? "正在停止引擎并准备重启…"
+      : view.phase === "downloading"
       ? `正在下载 Tomia${view.latestVersion ? ` v${view.latestVersion}` : ""}`
       : view.phase === "available"
         ? `Tomia v${view.latestVersion} 现已发布`
@@ -85,6 +88,34 @@ export function UpdateModal({ fallbackVersion }: { fallbackVersion?: string }) {
         </div>
 
         <div className="space-y-4 px-6 py-5">
+          {raw.installConfirm && (
+            <div className="space-y-3 rounded-xl border border-[var(--border)] bg-[var(--warn-soft,var(--panel-alt))] px-4 py-3 text-xs">
+              <div className="flex items-start gap-2.5">
+                <IconWarning size={16} className="mt-0.5 shrink-0 text-[var(--warn,#9A6310)]" />
+                <div className="space-y-0.5">
+                  <div className="font-medium text-[var(--text)]">当前有 {activeWorkCount} 个任务正在运行</div>
+                  <div className="text-[var(--text-secondary)]">重启安装将中断正在执行的 Agent 会话或流水线任务。</div>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => { cancelInstallConfirm(); closeUpdateModal(); }}
+                  className="h-8 rounded-lg border border-[var(--border)] bg-[var(--panel)] px-3 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
+                >
+                  稍后（退出时自动安装）
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { cancelInstallConfirm(); void runInstallNow(); }}
+                  className="h-8 rounded-lg bg-[var(--brand)] px-3.5 text-xs font-medium text-[var(--on-solid)] transition-opacity hover:opacity-90 cursor-pointer"
+                >
+                  仍然重启安装
+                </button>
+              </div>
+            </div>
+          )}
+
           {view.phase === "checking" && (
             <div className="space-y-2 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-4">
               <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--panel-alt)]">
@@ -181,7 +212,15 @@ export function UpdateModal({ fallbackVersion }: { fallbackVersion?: string }) {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {view.phase === "downloaded" ? (
+            {view.phase === "installing" ? (
+              <button
+                type="button"
+                disabled
+                className="h-8 rounded-lg bg-[var(--brand)] px-3.5 text-xs font-medium text-[var(--on-solid)] opacity-60"
+              >
+                正在重启安装…
+              </button>
+            ) : view.phase === "downloaded" ? (
               <>
                 <button
                   type="button"
@@ -192,7 +231,7 @@ export function UpdateModal({ fallbackVersion }: { fallbackVersion?: string }) {
                 </button>
                 <button
                   type="button"
-                  onClick={() => void runInstallNow()}
+                  onClick={() => { if (getActiveWorkCount() > 0) beginInstallConfirm(); else void runInstallNow(); }}
                   className="h-8 rounded-lg bg-[var(--brand)] px-3.5 text-xs font-medium text-[var(--on-solid)] transition-opacity hover:opacity-90 cursor-pointer"
                 >
                   立即重启并安装

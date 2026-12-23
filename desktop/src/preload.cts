@@ -37,6 +37,7 @@ contextBridge.exposeInMainWorld("tomiaDesktop", {
   checkForUpdates: () => ipcRenderer.invoke("desktop:check-for-updates"),
   downloadUpdate: () => ipcRenderer.invoke("desktop:download-update"),
   installUpdate: () => ipcRenderer.invoke("desktop:install-update"),
+  setUpdateAutoDownload: (enabled: boolean) => ipcRenderer.invoke("desktop:update-set-auto-download", enabled),
   onUpdateState: (handler: (state: unknown) => void) => {
     const listener = (_event: object, state: unknown) => handler(state);
     ipcRenderer.on("desktop:update-state", listener);

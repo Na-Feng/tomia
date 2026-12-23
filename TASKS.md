@@ -22,6 +22,7 @@
 ### 平台、桌面端与发布
 - [~] Windows（Named Pipe、NSIS 安装包首启 daemon、`icon.ico`、代码签名与 SmartScreen）与 Linux（AppImage / deb、权限与信号）实机全链路验收。
 - [~] 推送 `v*` 标签触发 GitHub Actions 三端打包、GitHub Releases 线上热更新（`electron-updater`）与 Apple 公证签名安装链路。
+- [~] 应用内后台静默更新（默认后台下载 + 就绪后应用内引导重启 + 托盘/菜单联动）仅在源码与单测层验证，冷启动静默下载、托盘唤醒拉起弹窗、运行态拦截、重启安装与退出安装等打包端到端场景待 macOS/Windows 正式包实测。
 - [~] 真实远端 SSH 主机隧道（含断线重连）、HTTPS 反向代理（含远程默认禁 query token 与粘贴令牌登录）及操作系统钥匙串 `safeStorage` 真机加密。
 - [~] 桌面端 GUI 逐项人工验收：原生应用菜单、自定义托盘磨砂弹出面板与多屏/任务栏定位、系统通知点击回跳、多窗口连接管理器、打包后 Dock/任务栏/托盘图标。
 

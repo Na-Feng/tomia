@@ -196,6 +196,16 @@ body[data-vibrancy="true"] .shell{
 .add-remote.subtle{opacity:0}
 .list-section:hover .add-remote.subtle,.list-section:focus-within .add-remote.subtle{opacity:1}
 
+.update-btn{
+  width:100%;height:40px;border:0;border-radius:12px;padding:0 12px;
+  display:flex;align-items:center;justify-content:center;gap:8px;
+  background:var(--ok);color:#fff;font-size:14px;font-weight:600;cursor:pointer;
+  transition:opacity 120ms ease;
+}
+.update-btn:hover{opacity:.9}
+.update-btn:disabled{opacity:.5;cursor:default}
+.update-btn[hidden]{display:none}
+
 .footer{
   display:flex;align-items:center;justify-content:space-between;gap:8px;
   padding:0 4px;
@@ -406,6 +416,17 @@ function render(state) {
     addRemote.classList.toggle('subtle', hasRemote);
   }
 
+  const updateBtn = byId('btn-update');
+  if (updateBtn) {
+    const upd = state.update;
+    if (upd && upd.phase === 'downloaded') {
+      updateBtn.hidden = false;
+      updateBtn.textContent = '重启以更新到 ' + (upd.latestVersion ? 'v' + upd.latestVersion : '新版本');
+    } else {
+      updateBtn.hidden = true;
+    }
+  }
+
   if (activeId) {
     const prev = list.querySelector('button[data-conn-id="' + CSS.escape(activeId) + '"]');
     if (prev) prev.focus();
@@ -429,6 +450,12 @@ byId('btn-restart').addEventListener('click', () => {
   }
   resetRestartConfirm();
   void api.restartLocal();
+});
+byId('btn-update').addEventListener('click', () => {
+  const btn = byId('btn-update');
+  btn.disabled = true;
+  btn.textContent = '正在重启安装…';
+  void api.installUpdate();
 });
 byId('btn-quit').addEventListener('click', () => { void api.quit(); });
 
@@ -493,6 +520,8 @@ export function renderTrayPopoverPage(options: TrayPopoverRenderOptions = {}): s
       <span>连接远程工作区</span>
     </button>
   </section>
+
+  <button id="btn-update" type="button" class="update-btn" hidden></button>
 
   <footer class="footer">
     <button id="btn-manage" type="button" class="foot-btn">管理连接</button>

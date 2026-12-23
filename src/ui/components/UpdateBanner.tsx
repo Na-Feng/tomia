@@ -4,9 +4,11 @@ import {
 import { illustration } from "../mascotAssets";
 import { getDesktopBridge, openExternalUrl } from "../desktop";
 import { pushToast } from "../toast";
+import { groupAssistantRuns, isActiveAssistantStatus } from "../assistantTimeline";
+import { store } from "../store";
 import {
-  checkForUpdates, deriveUpdateView, dismissUpdateVersion, formatCheckedAgo, formatUpdateBytes,
-  formatUpdateDate, formatUpdateSpeed, installDesktopUpdate, openUpdateModal, shouldShowUpdateBanner,
+  beginInstallConfirm, checkForUpdates, deriveUpdateView, dismissUpdateVersion, formatCheckedAgo, formatUpdateBytes,
+  formatUpdateDate, formatUpdateSpeed, installDesktopUpdate, openUpdateModal, setDesktopAutoDownload, shouldShowUpdateBanner,
   startDesktopDownload, TOMIA_RELEASES_URL, TOMIA_REPO_URL, useUpdateState, type UpdatePhase, type UpdateView,
 } from "../update";
 
@@ -41,6 +43,14 @@ export function UpdateStatusBadge({ phase, errorSource }: { phase: UpdatePhase; 
       <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--ok-soft)] px-2.5 py-0.5 text-2xs font-medium text-[var(--ok)]">
         <IconDone size={12} />
         <span>已就绪</span>
+      </span>
+    );
+  }
+  if (phase === "installing") {
+    return (
+      <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--panel-alt)] px-2.5 py-0.5 text-2xs font-medium text-[var(--muted)]">
+        <IconSpinner size={12} className="animate-spin" />
+        <span>正在重启安装</span>
       </span>
     );
   }
@@ -134,6 +144,24 @@ export async function runInstallNow(): Promise<void> {
   if (!ok) pushToast("当前尚未下载可安装的更新包", "warn");
 }
 
+export function getActiveWorkCount(): number {
+  const snap = store.getSnapshot();
+  let count = 0;
+  for (const items of Object.values(snap.itemsByThread)) {
+    count += groupAssistantRuns(items).filter((run) => isActiveAssistantStatus(run.status)).length;
+  }
+  count += snap.runs.filter((run) => run.status === "RUNNING").length;
+  return count;
+}
+
+export function requestInstallNow(): void {
+  if (getActiveWorkCount() > 0) {
+    beginInstallConfirm();
+    return;
+  }
+  void runInstallNow();
+}
+
 export function UpdateBanner({ fallbackVersion }: { fallbackVersion?: string }) {
   const view = useResolvedUpdateView(fallbackVersion);
   if (!shouldShowUpdateBanner(view)) return null;
@@ -198,7 +226,7 @@ export function UpdateBanner({ fallbackVersion }: { fallbackVersion?: string }) 
         {view.phase === "downloaded" ? (
           <button
             type="button"
-            onClick={() => void runInstallNow()}
+            onClick={() => requestInstallNow()}
             className="h-7 rounded-lg bg-[var(--brand)] px-3 text-xs font-medium text-[var(--on-solid)] transition-opacity hover:opacity-90 cursor-pointer"
           >
             立即重启安装
@@ -292,6 +320,7 @@ export function SidebarUpdatePill({ fallbackVersion }: { fallbackVersion?: strin
 }
 
 export function UpdateSettingsCard({ fallbackVersion, daemonBuildId }: { fallbackVersion?: string; daemonBuildId?: string }) {
+  const raw = useUpdateState();
   const view = useResolvedUpdateView(fallbackVersion);
   const runtimeLabel = view.canAutoUpdate ? "桌面客户端" : view.isDesktopDev ? "桌面开发版" : "Web 工作台";
   const checkedLabel = formatCheckedAgo(view.checkedAt);
@@ -304,7 +333,9 @@ export function UpdateSettingsCard({ fallbackVersion, daemonBuildId }: { fallbac
       ? `正在下载 Tomia v${view.latestVersion ?? ""} 安装包，可继续使用工作台`
       : view.phase === "downloaded"
         ? `Tomia v${view.latestVersion ?? ""} 已下载完成，重启后自动替换生效`
-        : view.phase === "available"
+        : view.phase === "installing"
+          ? "正在停止本机引擎并准备重启…"
+          : view.phase === "available"
           ? `发现新版本 v${view.latestVersion}${publishedDate ? ` · 发布于 ${publishedDate}` : ""}`
           : view.phase === "error"
             ? view.error ?? "无法获取更新信息"
@@ -358,7 +389,7 @@ export function UpdateSettingsCard({ fallbackVersion, daemonBuildId }: { fallbac
                 </button>
                 <button
                   type="button"
-                  onClick={() => void runInstallNow()}
+                  onClick={() => requestInstallNow()}
                   className="h-8 rounded-lg bg-[var(--brand)] px-3 text-xs font-medium text-[var(--on-solid)] transition-opacity hover:opacity-90 cursor-pointer"
                 >
                   立即重启安装
@@ -426,6 +457,21 @@ export function UpdateSettingsCard({ fallbackVersion, daemonBuildId }: { fallbac
             )}
           </div>
         </div>
+
+        {view.canAutoUpdate && (
+          <label className="flex items-center justify-between gap-4 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-4 py-3 text-xs">
+            <span className="min-w-0 flex-1">
+              <span className="block font-medium text-[var(--text)]">自动在后台下载更新</span>
+              <span className="mt-0.5 block text-[var(--muted)]">发现新版本时在后台静默下载，完成后提示重启生效。</span>
+            </span>
+            <input
+              type="checkbox"
+              checked={raw.desktop?.autoDownload ?? true}
+              onChange={(event) => { void setDesktopAutoDownload(event.target.checked); }}
+              className="h-4 w-4 shrink-0 cursor-pointer accent-[var(--brand)]"
+            />
+          </label>
+        )}
 
         {view.phase === "downloading" && (
           <div className="rounded-lg border border-[var(--border)] bg-[var(--bg)] p-3">

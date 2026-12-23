@@ -14,7 +14,7 @@ export interface UpdateCheckInfo {
   error?: string;
 }
 
-export type UpdatePhase = "idle" | "checking" | "available" | "up-to-date" | "downloading" | "downloaded" | "error";
+export type UpdatePhase = "idle" | "checking" | "available" | "up-to-date" | "downloading" | "downloaded" | "installing" | "error";
 
 export interface UpdateState {
   checking: boolean;
@@ -22,6 +22,7 @@ export interface UpdateState {
   desktop: DesktopUpdateState | null;
   dismissedVersion: string | null;
   modalOpen: boolean;
+  installConfirm: boolean;
 }
 
 export interface UpdateView {
@@ -37,6 +38,7 @@ export interface UpdateView {
   error?: string;
   errorSource?: "desktop" | "rpc";
   canAutoUpdate: boolean;
+  autoDownload: boolean;
   isDesktop: boolean;
   isDesktopDev: boolean;
   dismissed: boolean;
@@ -58,6 +60,7 @@ let state: UpdateState = {
   desktop: null,
   dismissedVersion: readDismissed(),
   modalOpen: false,
+  installConfirm: false,
 };
 let autoChecked = false;
 let desktopBridgeBound = false;
@@ -89,8 +92,7 @@ export function initDesktopUpdateBridge(): () => void {
     if (isDesktopUpdateState(next)) setState({ desktop: next });
   });
   const unsubOpen = bridge.onOpenUpdateModal?.(() => {
-    setState({ modalOpen: true });
-    void checkForUpdates(true, { skipDesktop: true });
+    setState({ modalOpen: true, installConfirm: false });
   });
   void bridge.getUpdateState?.().then((initial) => {
     if (isDesktopUpdateState(initial)) setState({ desktop: initial });
@@ -103,12 +105,20 @@ export function initDesktopUpdateBridge(): () => void {
 }
 
 export function openUpdateModal(triggerCheck = false): void {
-  setState({ modalOpen: true });
+  setState({ modalOpen: true, installConfirm: false });
   if (triggerCheck) void checkForUpdates(true);
 }
 
 export function closeUpdateModal(): void {
-  setState({ modalOpen: false });
+  setState({ modalOpen: false, installConfirm: false });
+}
+
+export function beginInstallConfirm(): void {
+  setState({ modalOpen: true, installConfirm: true });
+}
+
+export function cancelInstallConfirm(): void {
+  setState({ installConfirm: false });
 }
 
 export function visibleUpdateInfo(current: Pick<UpdateState, "checking" | "info" | "dismissedVersion">): UpdateCheckInfo | null {
@@ -140,7 +150,9 @@ export function deriveUpdateView(
   let error: string | undefined;
   let errorSource: "desktop" | "rpc" | undefined;
 
-  if (desktop?.phase === "downloaded") {
+  if (desktop?.phase === "installing") {
+    phase = "installing";
+  } else if (desktop?.phase === "downloaded") {
     phase = "downloaded";
   } else if (desktop?.phase === "downloading") {
     phase = "downloading";
@@ -172,6 +184,7 @@ export function deriveUpdateView(
     ...(desktop?.progress ? { progress: desktop.progress } : {}),
     ...(error ? { error, errorSource } : {}),
     canAutoUpdate,
+    autoDownload: desktop?.autoDownload ?? true,
     isDesktop,
     isDesktopDev,
     dismissed,
@@ -179,7 +192,9 @@ export function deriveUpdateView(
 }
 
 export function shouldShowUpdateBanner(view: UpdateView): boolean {
-  if (view.phase === "downloading" || view.phase === "downloaded") return true;
+  if (view.phase === "installing") return false;
+  if (view.phase === "downloaded") return true;
+  if (view.phase === "downloading") return view.autoDownload === false;
   if (view.phase === "available") return !view.dismissed;
   if (view.phase === "error" && view.errorSource === "desktop" && Boolean(view.latestVersion)) return !view.dismissed;
   return false;
@@ -194,8 +209,17 @@ export function dismissUpdateVersion(version: string): void {
 
 export async function checkForUpdates(force = false, options: { skipDesktop?: boolean } = {}): Promise<UpdateCheckInfo | null> {
   if (state.checking) return state.info;
-  setState({ checking: true });
   const bridge = getDesktopBridge();
+  if (isPackagedDesktop(state) && !options.skipDesktop && bridge?.checkForUpdates) {
+    setState({ checking: true });
+    try {
+      const res = await bridge.checkForUpdates();
+      if (isDesktopUpdateState(res)) setState({ desktop: res });
+    } catch { /* surfaced via desktop state */ }
+    setState({ checking: false });
+    return state.info;
+  }
+  setState({ checking: true });
   const desktopTask = !options.skipDesktop && bridge?.checkForUpdates
     ? bridge.checkForUpdates().then((res) => {
       if (isDesktopUpdateState(res)) setState({ desktop: res });
@@ -222,6 +246,7 @@ export async function checkForUpdates(force = false, options: { skipDesktop?: bo
 export async function checkForUpdatesAuto(): Promise<void> {
   if (autoChecked) return;
   autoChecked = true;
+  if (isPackagedDesktop(state)) return;
   try {
     const info = await rpc<UpdateCheckInfo>("update.check", { force: false });
     if (!info.error) setState({ info });
@@ -243,6 +268,17 @@ export async function installDesktopUpdate(): Promise<boolean> {
   const bridge = getDesktopBridge();
   if (!bridge?.installUpdate) return false;
   return Boolean(await bridge.installUpdate());
+}
+
+export async function setDesktopAutoDownload(enabled: boolean): Promise<void> {
+  const bridge = getDesktopBridge();
+  if (!bridge?.setUpdateAutoDownload) return;
+  const res = await bridge.setUpdateAutoDownload(enabled);
+  if (isDesktopUpdateState(res)) setState({ desktop: res });
+}
+
+function isPackagedDesktop(current: Pick<UpdateState, "desktop">): boolean {
+  return current.desktop?.isPackaged === true;
 }
 
 export function formatUpdateBytes(bytes: number): string {
