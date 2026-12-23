@@ -34,6 +34,7 @@ interface AgyState {
   child?: ChildProcess;
   connection?: ClientConnection;
   sessionId?: string;
+  modes?: RecordValue;
   events: AsyncQueue<EngineEvent>;
   text: string;
   costSeen: number;
@@ -123,6 +124,20 @@ export class AntigravityAdapter implements EngineAdapter {
     return this.open({ ...spec, engineSessionRef: ref });
   }
 
+  async updateConfig(handle: SessionHandle, patch: { model?: string; effort?: string; access?: "write" | "read_only" }): Promise<boolean> {
+    const state = this.require(handle);
+    if (patch.model !== undefined || patch.effort !== undefined) return false;
+    if (patch.access !== undefined && patch.access !== state.spec.access) {
+      if (state.connection && state.sessionId) {
+        const modeId = resolveAntigravityMode(state.modes, patch.access);
+        if (!modeId) return false;
+        await state.connection.agent.request(methods.agent.session.setMode, { sessionId: state.sessionId, modeId });
+      }
+      state.spec.access = patch.access;
+    }
+    return true;
+  }
+
   async close(handle: SessionHandle): Promise<void> {
     const state = this.states.get(handle.sessionId);
     if (!state) return;
@@ -203,10 +218,12 @@ export class AntigravityAdapter implements EngineAdapter {
       }
       state.sessionId = typeof response?.sessionId === "string" ? response.sessionId : state.spec.engineSessionRef;
       configOptions = response?.configOptions;
+      state.modes = response?.modes as RecordValue | undefined;
     } else {
       const response = await connection.agent.request(methods.agent.session.new, baseParams) as RecordValue;
       state.sessionId = String(response.sessionId);
       configOptions = response.configOptions;
+      state.modes = response.modes as RecordValue | undefined;
     }
     if (state.spec.model && state.spec.model !== "default") {
       const updated = await connection.agent.request(methods.agent.session.setConfigOption, { sessionId: state.sessionId, configId: "model", value: state.spec.model }) as RecordValue;
@@ -227,9 +244,9 @@ export class AntigravityAdapter implements EngineAdapter {
         }
       }
     }
-    if (state.spec.access === "read_only") {
-      await connection.agent.request(methods.agent.session.setMode, { sessionId: state.sessionId, modeId: "plan" });
-    }
+    const modeId = resolveAntigravityMode(state.modes, state.spec.access);
+    if (modeId) await connection.agent.request(methods.agent.session.setMode, { sessionId: state.sessionId, modeId });
+    else if (state.spec.access === "read_only") throw new Error("Antigravity did not advertise a read-only planning mode");
     state.events.push({ type: "session.opened", ref: state.sessionId });
     } catch (error) {
       state.closing = true;
@@ -253,6 +270,7 @@ export class AntigravityAdapter implements EngineAdapter {
 
   private onUpdate(state: AgyState, params: { sessionId: string; update: RecordValue }): void {
     if (params.sessionId !== state.sessionId) return;
+    if (params.update.sessionUpdate === "current_mode_update" && state.modes) state.modes.currentModeId = params.update.currentModeId;
     applyAcpSessionUpdate(state, params.update);
   }
 
@@ -261,4 +279,16 @@ export class AntigravityAdapter implements EngineAdapter {
     if (!state) throw new Error(`Antigravity session not found: ${handle.sessionId}`);
     return state;
   }
+}
+
+export function resolveAntigravityMode(modes: RecordValue | undefined, access: "write" | "read_only"): string | undefined {
+  const available = Array.isArray(modes?.availableModes) ? modes.availableModes as RecordValue[] : [];
+  const planning = (mode: RecordValue) => /^(plan|planning|read[-_ ]?only)$/i.test(String(mode.id)) || /^(plan|planning|read[-_ ]?only)$/i.test(String(mode.name));
+  if (access === "read_only") return available.find(planning)?.id as string | undefined;
+  const writable = available.filter((mode) => !planning(mode));
+  const selected = writable.find((mode) => mode.id === modes?.currentModeId)
+    ?? writable.find((mode) => /^(code|default|agent|write|fast)$/i.test(String(mode.id)))
+    ?? (writable.length === 1 ? writable[0] : undefined);
+  if (!selected && available.length) throw new Error("Antigravity did not advertise an unambiguous coding mode");
+  return selected?.id as string | undefined;
 }

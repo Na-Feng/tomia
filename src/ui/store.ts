@@ -582,19 +582,19 @@ class WorkbenchStore {
 
   async createThread(input: ThreadCreateInput): Promise<ThreadRecord> {
     const thread = await rpc<ThreadRecord>("thread.create", input as unknown as Record<string, unknown>);
-    const recentWorkspaces = await rpc<BoundWorkspace[]>("workspace.recent").catch(() => this.state.recentWorkspaces);
     const threads = [thread, ...this.state.threads.filter((item) => item.id !== thread.id)];
     this.threadsVersion += 1;
     const route: WorkbenchRoute = { view: "workbench", kind: "thread", threadId: thread.id };
     const content = this.state.inspector.content;
     this.set({
-      threads, recentWorkspaces, route, lastWorkbenchRoute: route, lastThreadId: thread.id, error: undefined,
+      threads, route, lastWorkbenchRoute: route, lastThreadId: thread.id, error: undefined,
       activeKind: "thread", activeThreadId: thread.id, activeRunId: null, activeTaskId: null,
       itemsByThread: { ...this.state.itemsByThread, [thread.id]: [] },
       ...(content.kind === "collab_doc" && content.threadId !== thread.id ? { inspector: { ...this.state.inspector, content: { kind: "diff" } } } : {}),
     });
     syncBrowserUrl(route, "push");
-    await this.refreshWorkspace(thread.id);
+    void rpc<BoundWorkspace[]>("workspace.recent").then((recentWorkspaces) => this.set({ recentWorkspaces })).catch((err) => this.set({ error: formatRpcError(err) }));
+    void this.refreshWorkspace(thread.id).catch((err) => this.set({ error: formatRpcError(err) }));
     return thread;
   }
 
@@ -668,7 +668,7 @@ class WorkbenchStore {
       this.set({ threads: upsertById(this.state.threads, res.thread) });
       if (assistants?.length && !this.state.inspector.open && window.matchMedia("(min-width: 1024px)").matches) this.openAssistantPanel();
     } catch (err) {
-      if (starting) this.clearStreamStats(threadId);
+      if (starting) { this.clearStreamStats(threadId); this.clearThreadPhase(threadId); }
       throw err;
     }
   }

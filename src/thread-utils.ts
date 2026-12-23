@@ -114,8 +114,17 @@ export const DEFAULT_IDLE_SUSPEND_MS = 20 * 60 * 1000;
 
 export function prependModeReminder(text: string, mode?: "code" | "plan"): string {
   if (mode === "plan") return `[Mode: PLAN — READ-ONLY: Explore and produce a concrete implementation plan. Do NOT modify files or run mutating commands.]\n\n${text}`;
-  if (mode === "code") return `[Mode: CODE — Edit access is now enabled. You may modify files and run commands as requested.]\n\n${text}`;
+  if (mode === "code") return `[Mode: CODE — Read-only PLAN mode has ended. Full write and command execution access is now enabled. You may modify files, switch git branches, and run commands as requested.]\n\n${text}`;
   return text;
+}
+
+export function acknowledgeModeReminder(db: Database, threadId: string, active: ActiveThread, mode?: "code" | "plan"): void {
+  if (!mode || active.pendingModeReminder !== mode) return;
+  active.pendingModeReminder = undefined;
+  const thread = db.get<ThreadRecord>("thread", threadId);
+  if (!thread || thread.pending_mode_reminder !== mode) return;
+  thread.pending_mode_reminder = undefined;
+  db.commit("thread", threadId, thread, "thread.updated", { thread_id: threadId }, { worker_id: thread.worker_id });
 }
 
 export function queueSummaries(queue: Array<{ id: string; text: string; created_at: string; images?: ImageAttachment[] }>): QueuedMessageSummary[] {
@@ -507,7 +516,7 @@ export function applyConfigureTarget(db: Database, thread: ThreadRecord, target:
     worker.role = thread.interaction_mode === "fusion" ? "fusion:lead" : "interactive";
     worker.engine = thread.engine;
     worker.model = thread.model;
-    worker.read_only = (thread.interaction_mode ?? "code") === "plan";
+    worker.read_only = thread.workspace_mode === "none" || (thread.interaction_mode ?? "code") === "plan";
     worker.permission_mode = thread.permission_mode ?? "ask";
     db.put("worker", worker.id, worker);
   }
@@ -584,17 +593,59 @@ export function buildInteractiveSessionSpec(thread: ThreadRecord, deps: {
   };
 }
 
+export function buildHotUpdatePatch(
+  thread: ThreadRecord,
+  target: ThreadConfigureTarget,
+): { canHotUpdate: boolean; patch: { model?: string; effort?: string; access?: "write" | "read_only" } } {
+  const prevMode = thread.interaction_mode ?? "code";
+  const nextMode = target.interaction_mode;
+  const providerChanged = target.provider_id !== thread.provider_id || target.magpie_base_url !== thread.magpie_base_url;
+  const modelChanged = target.model !== thread.model || providerChanged;
+  const effortChanged = target.effort !== thread.effort;
+  const prevAccess: "write" | "read_only" = thread.workspace_mode === "none" || prevMode === "plan" ? "read_only" : "write";
+  const nextAccess: "write" | "read_only" = thread.workspace_mode === "none" || nextMode === "plan" ? "read_only" : "write";
+  const accessChanged = nextAccess !== prevAccess;
+  if (providerChanged || (modelChanged && target.model === undefined) || (effortChanged && target.effort === undefined)) {
+    return { canHotUpdate: false, patch: {} };
+  }
+  return {
+    canHotUpdate: true,
+    patch: {
+      ...(modelChanged && target.model !== undefined ? { model: target.model } : {}),
+      ...(effortChanged && target.effort !== undefined ? { effort: target.effort } : {}),
+      ...(accessChanged ? { access: nextAccess } : {}),
+    },
+  };
+}
+
+export function resolveNextModeReminder(input: {
+  prevMode: ThreadInteractionMode;
+  nextMode: ThreadInteractionMode;
+  current?: "code" | "plan";
+  hasPriorContext: boolean;
+}): "code" | "plan" | undefined {
+  if (input.prevMode === input.nextMode) return input.current;
+  if (input.nextMode === "plan") return "plan";
+  if (input.nextMode === "collab") return undefined;
+  if (input.prevMode === "plan") return input.hasPriorContext ? "code" : undefined;
+  return undefined;
+}
+
 export async function tryHotUpdateActiveSession(input: {
   active?: { handle: SessionHandle; adapter: EngineAdapter; pendingModeReminder?: "code" | "plan" };
   sessionReset: boolean; nextIsImage: boolean; prevIsImage: boolean; sameUpstream: boolean;
+  canHotUpdate?: boolean;
   prevMode: string; nextMode: string; patch: { model?: string; effort?: string; access?: "write" | "read_only" };
+  nextModeReminder?: "code" | "plan";
 }): Promise<boolean> {
   const active = input.active;
-  if (!active || input.sessionReset || input.nextIsImage || input.prevIsImage || !input.sameUpstream) return false;
+  if (!active || input.canHotUpdate === false || input.sessionReset || input.nextIsImage || input.prevIsImage || !input.sameUpstream) return false;
   if (["fusion", "collab"].includes(input.prevMode) || ["fusion", "collab"].includes(input.nextMode)) return false;
   if (typeof active.adapter.updateConfig !== "function") return false;
   const updated = await active.adapter.updateConfig(active.handle, input.patch);
-  if (updated && input.prevMode !== input.nextMode) active.pendingModeReminder = input.nextMode === "plan" ? "plan" : "code";
+  if (updated && (input.nextModeReminder !== undefined || input.prevMode !== input.nextMode)) {
+    active.pendingModeReminder = input.nextModeReminder;
+  }
   return updated;
 }
 

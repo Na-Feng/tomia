@@ -113,6 +113,7 @@ export class PiAdapter implements EngineAdapter {
 
   async updateConfig(handle: SessionHandle, patch: { model?: string; effort?: string; access?: "write" | "read_only" }): Promise<boolean> {
     const state = this.require(handle);
+    if (patch.access !== undefined && patch.access !== state.spec.access && state.spec.externalMcpServers?.length) return false;
     if (patch.model !== undefined && patch.model !== state.spec.model) {
       if (!state.session) {
         state.spec.model = patch.model;
@@ -196,11 +197,11 @@ export class PiAdapter implements EngineAdapter {
     const tools = [...createPiGuardedTools(state), ...this.tools(state)];
     const result = await createAgentSession({
       cwd: state.spec.cwd, agentDir, modelRuntime, model, settingsManager: settings, resourceLoader: loader, sessionManager: manager,
-      ...(state.spec.access === "read_only" ? { tools: ["read", "grep", "find", "ls"] } : {}),
       ...(state.spec.effort ? { thinkingLevel: state.spec.effort as "low" | "medium" | "high" | "xhigh" | "max" } : {}),
       customTools: tools,
     });
     if (hasExternalMcp) await result.session.bindExtensions({});
+    if (state.spec.access === "read_only") result.session.setActiveToolsByName(["read", "grep", "find", "ls", ...tools.map((tool) => tool.name).filter((name) => !["bash", "edit", "write"].includes(name))]);
     state.session = result.session;
     state.modelRuntime = modelRuntime;
     state.spec.engineSessionRef = manager.getSessionFile() ?? manager.getSessionId();

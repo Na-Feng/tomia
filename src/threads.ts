@@ -11,7 +11,7 @@ import { resolveMagpieBaseUrl, resolveMagpieConfigDir } from "./discovery.js";
 import { executeDirectImageTurn, isKnownImageModelId, isMagpieImageModel, storeBase64Image } from "./image-gen.js";
 import { isCustomImageModel } from "./image-service.js";
 import { extractToolCompleteMeta, extractToolStartMeta } from "./tool-meta.js";
-import { buildErrorNoticePayload, buildInteractiveSessionSpec, buildTurnMetrics, closeRemainingTools as closeToolsUtil, flushAssistantSegment as flushAssistantUtil, flushThinkingSegment as flushThinkingUtil, formatConfigureNotice, analyzeConfigureSession, applyConfigureTarget, applyThreadUsageReport, configureCoreSame, handleTransientEngineEvent, listRecentWorkspaces, resolveConfigureTarget, resolveThreadProjectRoot, safeDefaultProjectPath, upsertConfigureNotice, usageAfterConfigureReset, loadPersistedThreadQueue, materializeFinalAssistantText, netTimestamp, normalizeCollabOverrides, normalizeThreadRecord, persistThreadQueue, previewJson, queueSummaries, removeOpenToolKey, resetActiveTurnState, emitContextGovernanceHints, tryHotUpdateActiveSession, prependModeReminder } from "./thread-utils.js";
+import { buildErrorNoticePayload, buildInteractiveSessionSpec, buildTurnMetrics, closeRemainingTools as closeToolsUtil, flushAssistantSegment as flushAssistantUtil, flushThinkingSegment as flushThinkingUtil, formatConfigureNotice, analyzeConfigureSession, applyConfigureTarget, applyThreadUsageReport, configureCoreSame, handleTransientEngineEvent, listRecentWorkspaces, resolveConfigureTarget, resolveThreadProjectRoot, safeDefaultProjectPath, upsertConfigureNotice, usageAfterConfigureReset, loadPersistedThreadQueue, materializeFinalAssistantText, netTimestamp, normalizeCollabOverrides, normalizeThreadRecord, persistThreadQueue, previewJson, queueSummaries, removeOpenToolKey, resetActiveTurnState, emitContextGovernanceHints, tryHotUpdateActiveSession, prependModeReminder, buildHotUpdatePatch, resolveNextModeReminder, acknowledgeModeReminder } from "./thread-utils.js";
 import { normalizeFusionOverrides, sidekickProfileSignature } from "./fusion-config.js";
 import { ensureFusionUsage } from "./fusion.js";
 import { formatAttachmentsForPrompt } from "./attachments.js";
@@ -267,10 +267,12 @@ export class ThreadManager {
     const { nextDiscovered, nextIsImage, prevIsImage, crossSession, prevContextTokens, sessionReset } = plan;
     const remainingActive = this.active.get(id);
     const prevMode = thread.interaction_mode ?? "code";
+    const hotPatch = buildHotUpdatePatch(thread, target);
+    const nextModeReminder = thread.workspace_mode === "none" && nextMode !== "plan" ? undefined : resolveNextModeReminder({ prevMode, nextMode, current: thread.pending_mode_reminder, hasPriorContext: Boolean(thread.engine_session_ref || thread.needs_context_handoff || this.options.db.listThreadItems(id).some((item) => item.kind === "user" || item.kind === "assistant")) });
     const hotUpdated = await tryHotUpdateActiveSession({
       ...(remainingActive ? { active: remainingActive } : {}), sessionReset, nextIsImage, prevIsImage,
       sameUpstream: plan.prevUpstream === plan.nextUpstream, prevMode, nextMode,
-      patch: { ...(target.model !== undefined ? { model: target.model } : {}), ...(target.effort !== undefined ? { effort: target.effort } : {}), access: nextMode === "plan" ? "read_only" : "write" },
+      canHotUpdate: hotPatch.canHotUpdate, patch: hotPatch.patch, nextModeReminder,
     });
     if (!hotUpdated && remainingActive && !nextIsImage) this.closeActiveInBackground(id, remainingActive);
     if (sessionReset) {
@@ -278,6 +280,7 @@ export class ThreadManager {
       thread.needs_context_handoff = plan.crossUpstreamCompact || this.options.db.listThreadItems(id).some((row) => row.kind === "user" || row.kind === "assistant");
     }
     applyConfigureTarget(this.options.db, thread, target, { overridesProvided, ...(nextOverrides ? { nextOverrides } : {}), fusionOverridesProvided, ...(nextFusionOverrides ? { nextFusionOverrides } : {}) });
+    thread.pending_mode_reminder = nextModeReminder;
     if (thread.usage) thread.usage = usageAfterConfigureReset(thread.usage, sessionReset, nextDiscovered?.context_window);
     thread.updated_at = new Date().toISOString();
 
@@ -285,7 +288,7 @@ export class ThreadManager {
     if (plan.crossUpstreamCompact) message += `。跨上游切换大上下文（约 ${Math.round(prevContextTokens / 1000)}K），已重置会话，下轮将自动注入结构化交接上下文`;
     const notice = upsertConfigureNotice(this.options.db, id, message);
     this.saveThread(thread, "thread.item", { thread_id: id, item: notice });
-    this.options.log.info("thread.configured", { thread_id: id, engine: thread.engine, provider_source: target.provider_source, model: thread.model, effort: thread.effort, cross_session: crossSession });
+    this.options.log.info("thread.configured", { thread_id: id, engine: thread.engine, provider_source: target.provider_source, model: thread.model, effort: thread.effort, cross_session: crossSession, interaction_mode: nextMode, hot_updated: hotUpdated, pending_mode_reminder: nextModeReminder });
     return { thread, item: notice };
   }
 
@@ -568,20 +571,20 @@ export class ThreadManager {
         }
         handle = await adapter.open(spec);
       }
-      active = { handle, adapter, running: false, turnKey: "", text: "", openTools: new Map(), openToolsById: new Map(), toolCounter: 0, segmentIndex: 0, segmentText: "", flushedSegments: [], toolStartTimes: new Map(), thinkingIndex: 0, thinkingText: "", toolOutputBuffers: new Map(), startedAt: 0, pausedMs: 0, pendingApprovals: 0, deltaChars: 0, images: [], queue: [], skipLowCacheOnce: true, lastActivityAt: Date.now(), ...((thread.interaction_mode ?? "code") === "plan" ? { pendingModeReminder: "plan" as const } : {}) };
+      active = { handle, adapter, running: false, turnKey: "", text: "", openTools: new Map(), openToolsById: new Map(), toolCounter: 0, segmentIndex: 0, segmentText: "", flushedSegments: [], toolStartTimes: new Map(), thinkingIndex: 0, thinkingText: "", toolOutputBuffers: new Map(), startedAt: 0, pausedMs: 0, pendingApprovals: 0, deltaChars: 0, images: [], queue: [], skipLowCacheOnce: true, lastActivityAt: Date.now(), pendingModeReminder: thread.pending_mode_reminder ?? ((thread.interaction_mode ?? "code") === "plan" ? "plan" : thread.workspace_mode !== "none" && (thread.engine_session_ref || thread.needs_context_handoff) ? "code" : undefined) };
       this.active.set(thread.id, active);
       this.trackConsumer(thread.id, active);
     }
     for (const item of queueRest) if (!active.queue.some((q) => q.id === item.id)) active.queue.push(item);
     resetActiveTurnState(active, `assistant:${Date.now()}-${randomUUID().slice(0, 6)}`);
-    active.beforeTreeOid = thread.workspace_mode !== "none" && thread.cwd ? await captureWorkingTreeOid(thread.cwd, this.options.paths.runtime).catch(() => undefined) : undefined;
+    active.beforeTreeOid = thread.workspace_mode !== "none" && thread.interaction_mode !== "plan" && thread.cwd ? await captureWorkingTreeOid(thread.cwd, this.options.paths.runtime).catch((error) => { this.options.log.warn("thread.snapshot.failed", { thread_id: thread.id, error: errorMessage(error) }); return undefined; }) : undefined;
     thread.status = "RUNNING";
     thread.updated_at = new Date().toISOString();
     this.saveThread(thread, "thread.running", { cold_start: coldStart });
     if (active.pendingModeReminder) {
       promptText = prependModeReminder(promptText, active.pendingModeReminder);
-      active.pendingModeReminder = undefined;
     }
+    const modeReminder = active.pendingModeReminder;
     active.lastActivityAt = Date.now();
     active.lastUserImages = payload.images?.length ? payload.images : undefined;
     const attachmentBlock = formatAttachmentsForPrompt(payload.attachments, this.options.artifacts);
@@ -597,6 +600,7 @@ export class ThreadManager {
       this.saveThread(thread, "thread.failed", { error: thread.error });
       throw new Error(`Engine rejected turn for thread ${thread.id}: ${thread.error}`);
     }
+    acknowledgeModeReminder(this.options.db, thread.id, active, modeReminder);
   }
 
   private trackConsumer(threadId: string, active: ActiveThread): void {

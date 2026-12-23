@@ -531,7 +531,7 @@ export function ConversationPane({
           {turns.length === 0 && <LiveAssistantTail threadId={thread.id} onOpenFile={openFilePreviewStable} onPreviewImage={setLightbox} onOpenSandbox={openSandboxStable} />}
 
           {turnActive && <LiveTodoDock items={turns.at(-1)?.bodyItems ?? items} />}
-          {(turnActive || state.livePhase?.phase === "compacting") && <LiveTurnFooter thread={thread} items={items} />}
+          {(turnActive || state.livePhase?.phase === "starting" || state.livePhase?.phase === "compacting") && <LiveTurnFooter thread={thread} items={items} />}
 
           <div ref={sentinelRef} className="h-px w-full shrink-0" aria-hidden="true" />
         </div>

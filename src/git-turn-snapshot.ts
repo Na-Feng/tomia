@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, realpathSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, realpathSync, rmSync } from "node:fs";
 import { resolve } from "node:path";
 import type { ArtifactStore } from "./artifacts.js";
 import type { Database } from "./db.js";
-import { isGitRepository, runGit, withRepoGitLock } from "./git.js";
+import { isGitRepository, resolveGitDir, runGit, withRepoGitLock } from "./git.js";
 import { GitReviewError } from "./git-patch.js";
 import { parseNameStatusZ, parseNumstatZ } from "./git-review.js";
 import type { Logger } from "./log.js";
@@ -12,13 +12,22 @@ import type { TurnSnapshotFile, TurnSnapshotRecord } from "./types.js";
 const MAX_SNAPSHOT_PATCH_BYTES = 10 * 1024 * 1024;
 
 export async function captureWorkingTreeOid(cwd: string, runtimeDir: string): Promise<string | undefined> {
-  if (!cwd || !existsSync(cwd) || !await isGitRepository(cwd)) return undefined;
+  if (!cwd || !existsSync(cwd)) return undefined;
   const root = realpathSync(cwd);
+  const gitDir = await resolveGitDir(root);
+  if (!gitDir) return undefined;
   const tmpDir = resolve(runtimeDir, "tmp");
   mkdirSync(tmpDir, { recursive: true, mode: 0o700 });
   const tmpIndex = resolve(tmpDir, `tomia-idx-${randomUUID().slice(0, 12)}`);
   const env = { GIT_INDEX_FILE: tmpIndex };
+  const realIndex = resolve(gitDir, "index");
+  const seeded = existsSync(realIndex);
   try {
+    if (seeded) copyFileSync(realIndex, tmpIndex);
+    if (seeded) {
+      const removeRes = await runGit(root, ["rm", "-r", "--cached", "--ignore-unmatch", "--", ".tomia/runtime"], { env, timeoutMs: 15_000 });
+      if (removeRes.code !== 0) throw new Error(`Cannot exclude runtime from snapshot index: ${removeRes.stderr}`);
+    }
     const addRes = await runGit(root, ["add", "-A", "--", ".", ":!.tomia/runtime"], { env, timeoutMs: 30_000 });
     if (addRes.code !== 0) return undefined;
     const treeRes = await runGit(root, ["write-tree"], { env, timeoutMs: 15_000 });
@@ -26,7 +35,8 @@ export async function captureWorkingTreeOid(cwd: string, runtimeDir: string): Pr
     const oid = treeRes.stdout.trim();
     return /^[0-9a-fA-F]{40,64}$/.test(oid) ? oid : undefined;
   } finally {
-    try { rmSync(tmpIndex, { force: true }); } catch { /* ignore */ }
+    rmSync(tmpIndex, { force: true });
+    rmSync(`${tmpIndex}.lock`, { force: true });
   }
 }
 

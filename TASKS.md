@@ -6,7 +6,7 @@
 
 ### 架构整改残余
 - [ ] 补齐其余只读/低风险 RPC 方法与 MCP 工具参数的 Zod Schema 校验；收口 Web / Unix Socket / MCP 三通道权限一致性。
-- [ ] 拆分接近或超过 1000 行的核心文件（`src/types.ts`、`src/threads.ts`、`src/ui/store.ts`）。
+- [ ] 按需继续拆分接近 1000 行的核心文件（`src/types.ts`、`src/threads.ts`、`src/ui/store.ts`）。
 - [ ] 按需将剩余多写组合（`db.put + db.append` 与 3 处 `db.commit` 耦合点）收敛为显式原子命令；按需将 `idempotency_key` 扩展至 MCP 与内部命令。
 - [ ] 补齐数据库 `schema_meta` 后续版本的增量迁移脚本清单与 legacy `.bak-*` 备份保留/清理策略。
 - [ ] 建立脱敏的真实引擎协议回放 fixture（`test/fixtures/engines/`，不调用真实模型）。
@@ -26,6 +26,7 @@
 - [~] 桌面端 GUI 逐项人工验收：原生应用菜单、自定义托盘磨砂弹出面板与多屏/任务栏定位、系统通知点击回跳、多窗口连接管理器、打包后 Dock/任务栏/托盘图标。
 
 ### 真实引擎与模型长链路
+- [~] Issue #1：首次发送延迟与 Plan → Code 恢复修复待真实引擎及桌面 UI 验收，包含 Antigravity 广播模式 ID、Pi 外部 MCP 恢复和大仓库启动耗时。
 - [~] 默认自动化测试全部使用 Fake / Mock 引擎。当前仅完成 Codex 基础会话、`agy 1.5.18` 单会话全链路、Claude `plan` 模式 `AskUserQuestion`、Claude + Magpie `group/one` 最小回合、Magpie `pic/gpt-image-2.6` 生图冒烟。
 - [~] Claude Code / Codex / Pi / ACP / Antigravity 长耗时工具调用、流式思考/压缩事件、跨引擎原生 `/compact` 与热交接、`updateConfig` 热更新、空闲 suspend/resume 缓存命中率收益及自定义供应商 14 厂商真实端点。
 - [~] 真实 Codex `requestUserInput`、真实 `agy` `elicitation/create`、真实 Pi `ask_user` 及 >10 分钟长时审批/提问等待保活。

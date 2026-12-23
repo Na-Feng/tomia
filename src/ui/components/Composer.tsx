@@ -80,6 +80,7 @@ export function Composer({
   const promptHistoryRef = useRef<string[]>(loadPromptHistory());
   const [sending, setSending] = useState(false);
   const sendingRef = useRef(false);
+  const modeChangeRef = useRef<Promise<void> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const [switching, setSwitching] = useState(false);
@@ -357,12 +358,17 @@ export function Composer({
     }, 0);
   }
 
-  function selectMode(next: ThreadInteractionMode) {
-    if (isRunning || next === interactionMode) return;
+  async function selectMode(next: ThreadInteractionMode) {
+    if (isRunning || configuring || modeChangeRef.current || next === interactionMode) return;
     if (isStandalone && (next === "collab" || next === "fusion")) return;
     if (next === "collab" && thread?.workspace_mode === "worktree") return;
-    if (thread) void store.setThreadInteractionMode(thread.id, next).catch((err) => setError(err instanceof Error ? err.message : String(err)));
-    else store.setDraftInteractionMode(next);
+    if (!thread) { store.setDraftInteractionMode(next); return; }
+    setConfiguring(true);
+    const pending = store.setThreadInteractionMode(thread.id, next);
+    modeChangeRef.current = pending;
+    try { await pending; }
+    catch (err) { setError(err instanceof Error ? err.message : String(err)); }
+    finally { if (modeChangeRef.current === pending) modeChangeRef.current = null; setConfiguring(false); }
   }
 
   function cycleMode() {
@@ -391,6 +397,11 @@ export function Composer({
   }
 
   async function handleSend(delivery?: "queue" | "steer" | "interrupt") {
+    if (sendingRef.current) return;
+    if (modeChangeRef.current) {
+      try { await modeChangeRef.current; }
+      catch (err) { setError(err instanceof Error ? err.message : String(err)); return; }
+    }
     if (sendingRef.current) return;
     if (!isRunning && slashQuery === null && await tryExecuteTypedSlash()) return;
     if (isRunning && interactionMode === "collab") { setError("Ensemble 严格串行运行中，请先停止当前运行"); return; }
@@ -466,7 +477,7 @@ export function Composer({
       }
       if (payload.type === "clear") { clearComposerText(); return; }
       if (payload.type === "new") { store.startNewThreadDraft(); clearComposerText(); return; }
-      if (payload.type === "mode") { selectMode(payload.mode); clearComposerText(); return; }
+      if (payload.type === "mode") { await selectMode(payload.mode); clearComposerText(); return; }
       if (payload.type === "perm") {
         if (thread) await store.setThreadPermissionMode(thread.id, payload.mode);
         else store.setDraftPermissionMode(payload.mode);
