@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.13] - 2026-12-24
+
+### Added
+- Floating desktop cat pet (`desktop/src/pet-runtime.ts`, `pet-page.ts`, `pet-state.ts`, `pet-preload.cts`): transparent, always-on-top, non-focus-stealing mascot window powered by a dedicated v2 sprite sheet (`desktop/build/pet-spritesheet.webp` + `pet-manifest.json`, 6 animated states × 4 frames + 16-angle gaze tracking, with 6 standalone `pet-*.webp` fallbacks). Supports live semantic status bubbles, one-click jump to waiting/error/active threads, drag with screen-edge snapping & position persistence, double-click petting animation, right-click context menu, tray/window menu toggles, and Settings → Notifications controls.
+- Real internal SVG sub-path hover animations across icons (`src/ui/icons.ts`, `src/ui/styles.css`) and layered hover animations on `TomiaMascot`.
+- Unified **Settings → 远程与连接** page merging saved remote connections (`src/ui/components/RemoteConnectionsSection.tsx`) and host LAN sharing (`LanAccessSettingsTab.tsx`), split into `远端设备` / `共享本机` sub-tabs with a collapsible add-connection form, plus a native sidebar connection quick-switcher menu.
+
+### Changed
+- Human-readable execution trace summaries across all 5 engines (Claude Code, Codex, Antigravity, Pi, ACP): shell rows now fold into explore groups with intent labels and move raw `$ command` details into the expanded view; `LiveTurnStatus` and `ExecutionTraceBox` are simplified to avoid duplicate light beams, timers, and shimmers.
+- Sidebar workspace groups now default to showing the 6 most recent threads with dynamic keep-alive for active, running, waiting, and unread threads, plus persisted `collapsedDirs`.
+- Unified desktop monochrome color tokens across tray popover, fallback connection manager, title bar overlays, and `UpdateModal`.
+- Settings UX & copy cleanup: converted Notifications events into a 5-row matrix table, collapsed advanced binary/ACP settings in Engines, compacted Tandem/Ensemble flow bars, moved Engines under Providers, deduplicated sidebar nav icons, fixed dirty-state indicators and approval rule delete confirmation, and trimmed redundant copy across 12 components.
+- Recolored `hero-idle.webp` and `hero-typing.webp` to match the graphite charcoal + cool off-white + single muted fog-blue palette, added soft dark-mode dimming, and removed the duplicate small brand mark under the hero banner.
+
+### Fixed
+- Fixed `src/tool-meta.ts` discarding engine-provided `description`, `toolSummary`, and `title` fields for shell tools, and updated `unwrapShellCommand()` to handle POSIX (`zsh -lc`, `bash -c`, `sh -c`) and Windows (`cmd.exe /c`, `powershell -Command`) wrappers.
+- Fixed `LiveTurnStatus` leaking raw shell commands instead of using `shellDisplayLabel()`.
+- Fixed `normalizeEngineSettings()` silently dropping `default_image_model` when saving in the Engines settings tab.
+- Fixed flaky multi-byte DER length encoding in `desktop/test/remote-connections.test.ts`.
+
 ## [0.0.12] - 2026-12-24
 
 ### Added

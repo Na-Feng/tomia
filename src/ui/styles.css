@@ -476,8 +476,14 @@ kbd {
   background: var(--bg);
 }
 
-.welcome-stage-bg:has([data-composer-input]:focus) .hero-idle { opacity: 0; }
-.welcome-stage-bg:has([data-composer-input]:focus) .hero-typing { opacity: 1; }
+.welcome-stage-bg:has([data-composer-input]:focus) .hero-idle,
+.hero-banner:hover .hero-idle { opacity: 0; }
+.welcome-stage-bg:has([data-composer-input]:focus) .hero-typing,
+.hero-banner:hover .hero-typing { opacity: 1; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .hero-stage img { filter: brightness(0.88) contrast(0.96); }
+}
+:root[data-theme="dark"] .hero-stage img { filter: brightness(0.88) contrast(0.96); }
 
 .shimmer-text {
   color: var(--muted);
@@ -552,6 +558,416 @@ kbd {
 
 .animate-mascot-float {
   animation: mascot-float 2.4s ease-in-out infinite;
+}
+
+@keyframes tomia-blink {
+  0%, 100% { transform: scaleY(1); }
+  45% { transform: scaleY(0.12); }
+}
+
+@keyframes tomia-tail-wag {
+  0%, 100% { transform: rotate(0deg); }
+  30% { transform: rotate(10deg); }
+  65% { transform: rotate(-6deg); }
+}
+
+@keyframes tomia-wave {
+  0%, 100% { transform: rotate(0deg); }
+  30% { transform: rotate(-14deg); }
+  65% { transform: rotate(8deg); }
+}
+
+@keyframes tomia-swing {
+  0%, 100% { transform: rotate(0deg); }
+  25% { transform: rotate(14deg); }
+  55% { transform: rotate(-10deg); }
+  80% { transform: rotate(6deg); }
+}
+
+@keyframes tomia-shake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-1.5px) rotate(-3deg); }
+  60% { transform: translateX(1.5px) rotate(3deg); }
+}
+
+@keyframes tomia-dot-hop {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-2px); }
+}
+
+.tomia-brand-mark,
+.tomia-mascot,
+.mascot-empty-img,
+.icon-mi-rotate90,
+.icon-mi-rotate45,
+.icon-mi-rotate20,
+.icon-mi-refresh,
+.icon-mi-pop,
+.icon-mi-pop-lift,
+.icon-mi-pop-tilt,
+.icon-mi-pop-spin,
+.icon-mi-tilt,
+.icon-mi-tilt-strong,
+.icon-mi-left,
+.icon-mi-left-sm,
+.icon-mi-right,
+.icon-mi-right-sm,
+.icon-mi-up,
+.icon-mi-up-sm,
+.icon-mi-down,
+.icon-mi-down-sm,
+.icon-mi-diag-up,
+.icon-mi-expand,
+.icon-mi-collapse,
+.icon-mi-pin {
+  transition: transform 240ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  transform-origin: center;
+}
+
+.hero-stage {
+  transition: rotate 240ms cubic-bezier(0.34, 1.56, 0.64, 1), scale 240ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  transform-origin: center;
+}
+
+.tomia-brand-mark .tomia-eye,
+.tomia-mascot .tomia-eye,
+.tomia-brand-mark .tomia-sparkle,
+.tomia-mascot .tomia-sparkle,
+.tomia-brand-mark .tomia-ear-left,
+.tomia-brand-mark .tomia-ear-right,
+.tomia-mascot .tomia-tail,
+.tomia-mascot .tomia-wave-paw,
+.tomia-mascot .tomia-bulb,
+.tomia-mascot .tomia-alert-badge {
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.tomia-mascot .tomia-tail { transform-origin: 18% 72%; }
+.tomia-mascot .tomia-wave-paw { transform-origin: 15% 85%; }
+.tomia-mascot .tomia-wait-dot { transform-box: fill-box; transform-origin: center; }
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .hero-banner:hover .hero-stage { rotate: -1.5deg; scale: 1.03; }
+  .mascot-empty:hover .mascot-empty-img { transform: translateY(-3px) rotate(-2deg) scale(1.06); }
+
+  .tomia-brand-mark:hover,
+  :is(div, button, a):hover > .tomia-brand-mark {
+    transform: translateY(-1px) rotate(-5deg) scale(1.08);
+  }
+  .tomia-brand-mark:hover .tomia-eye,
+  :is(div, button, a):hover > .tomia-brand-mark .tomia-eye {
+    animation: tomia-blink 340ms ease-in-out;
+  }
+  .tomia-brand-mark:hover .tomia-sparkle,
+  :is(div, button, a):hover > .tomia-brand-mark .tomia-sparkle {
+    transform: rotate(28deg) scale(1.25);
+  }
+  .tomia-brand-mark:hover .tomia-ear-left,
+  :is(div, button, a):hover > .tomia-brand-mark .tomia-ear-left { transform: rotate(-7deg); }
+  .tomia-brand-mark:hover .tomia-ear-right,
+  :is(div, button, a):hover > .tomia-brand-mark .tomia-ear-right { transform: rotate(7deg); }
+
+  .tomia-mascot:hover,
+  :is(button, a, [role="button"]):hover .tomia-mascot { transform: translateY(-1.5px) scale(1.06); }
+  .tomia-mascot:hover .tomia-eye,
+  :is(button, a, [role="button"]):hover .tomia-mascot .tomia-eye { animation: tomia-blink 340ms ease-in-out; }
+  .tomia-mascot:hover .tomia-tail,
+  :is(button, a, [role="button"]):hover .tomia-tail { animation: tomia-tail-wag 560ms ease-in-out; }
+  .tomia-mascot:hover .tomia-wave-paw,
+  :is(button, a, [role="button"]):hover .tomia-wave-paw { animation: tomia-wave 520ms ease-in-out; }
+  .tomia-mascot:hover .tomia-sparkle,
+  :is(button, a, [role="button"]):hover .tomia-sparkle { transform: rotate(24deg) scale(1.22); }
+  .tomia-mascot:hover .tomia-bulb,
+  :is(button, a, [role="button"]):hover .tomia-bulb { transform: scale(1.16) rotate(-6deg); }
+  .tomia-mascot:hover .tomia-alert-badge,
+  :is(button, a, [role="button"]):hover .tomia-alert-badge { animation: tomia-shake 360ms ease-in-out; }
+  .tomia-mascot:hover .tomia-wait-dot,
+  :is(button, a, [role="button"]):hover .tomia-wait-dot { animation: tomia-dot-hop 420ms ease-in-out; }
+  .tomia-mascot:hover .tomia-wait-dot:nth-of-type(2),
+  :is(button, a, [role="button"]):hover .tomia-wait-dot:nth-of-type(2) { animation-delay: 80ms; }
+  .tomia-mascot:hover .tomia-wait-dot:nth-of-type(3),
+  :is(button, a, [role="button"]):hover .tomia-wait-dot:nth-of-type(3) { animation-delay: 160ms; }
+
+  :is(button, a, label, summary, [role="button"], [role="tab"], [role="menuitem"]):hover .icon-mi-rotate90,
+  .icon-mi-rotate90:hover { transform: rotate(90deg) scale(1.06); }
+  :is(button, a, label, summary, [role="button"], [role="tab"], [role="menuitem"]):hover .icon-mi-rotate45,
+  .icon-mi-rotate45:hover { transform: rotate(45deg) scale(1.1); }
+  :is(button, a, label, summary, [role="button"], [role="tab"], [role="menuitem"]):hover .icon-mi-rotate20,
+  .icon-mi-rotate20:hover { transform: rotate(22deg) scale(1.1); }
+  :is(button, a, label, summary, [role="button"], [role="tab"], [role="menuitem"]):hover .icon-mi-refresh:not(.animate-spin),
+  .icon-mi-refresh:not(.animate-spin):hover { transform: rotate(180deg); }
+  :is(button, a, label, summary, [role="button"], [role="tab"], [role="menuitem"]):hover .icon-mi-pop,
+  .icon-mi-pop:hover { transform: scale(1.14); }
+  :is(button, a, label, summary, [role="button"], [role="tab"], [role="menuitem"]):hover .icon-mi-pop-lift,
+  .icon-mi-pop-lift:hover { transform: translateY(-1.5px) scale(1.14); }
+  :is(button, a, label, summary, [role="button"], [role="tab"], [role="menuitem"]):hover .icon-mi-pop-tilt,
+  .icon-mi-pop-tilt:hover { transform: translateY(-1px) rotate(-8deg) scale(1.15); }
+  :is(button, a, label, summary, [role="button"], [role="tab"], [role="menuitem"]):hover .icon-mi-pop-spin,
+  .icon-mi-pop-spin:hover { transform: scale(1.2) rotate(24deg); }
+  :is(button, a, label, summary, [role="button"], [role="tab"], [role="menuitem"]):hover .icon-mi-tilt,
+  .icon-mi-tilt:hover { transform: rotate(-10deg) scale(1.08); }
+  :is(button, a, label, summary, [role="button"], [role="tab"], [role="menuitem"]):hover .icon-mi-tilt-strong,
+  .icon-mi-tilt-strong:hover { transform: rotate(-14deg) scale(1.14); }
+  :is(button, a, label, summary, [role="button"], [role="tab"], [role="menuitem"]):hover .icon-mi-left,
+  .icon-mi-left:hover { transform: translateX(-2.5px); }
+  :is(button, a, label, summary, [role="button"], [role="tab"], [role="menuitem"]):hover .icon-mi-left-sm,
+  .icon-mi-left-sm:hover { transform: translateX(-1.5px) scale(1.08); }
+  :is(button, a, label, summary, [role="button"], [role="tab"], [role="menuitem"]):hover .icon-mi-right,
+  .icon-mi-right:hover { transform: translateX(2px); }
+  :is(button, a, label, summary, [role="button"], [role="tab"], [role="menuitem"]):hover .icon-mi-right-sm,
+  .icon-mi-right-sm:hover { transform: translateX(1.5px) scale(1.08); }
+  :is(button, a, label, summary, [role="button"], [role="tab"], [role="menuitem"]):hover .icon-mi-up,
+  .icon-mi-up:hover { transform: translateY(-2.5px); }
+  :is(button, a, label, summary, [role="button"], [role="tab"], [role="menuitem"]):hover .icon-mi-up-sm,
+  .icon-mi-up-sm:hover { transform: translateY(-1.5px); }
+  :is(button, a, label, summary, [role="button"], [role="tab"], [role="menuitem"]):hover .icon-mi-down,
+  .icon-mi-down:hover { transform: translateY(2.5px); }
+  :is(button, a, label, summary, [role="button"], [role="tab"], [role="menuitem"]):hover .icon-mi-down-sm,
+  .icon-mi-down-sm:hover { transform: translateY(1.5px); }
+  :is(button, a, label, summary, [role="button"], [role="tab"], [role="menuitem"]):hover .icon-mi-diag-up,
+  .icon-mi-diag-up:hover { transform: translate(1.5px, -1.5px) scale(1.08); }
+  :is(button, a, label, summary, [role="button"], [role="tab"], [role="menuitem"]):hover .icon-mi-expand,
+  .icon-mi-expand:hover { transform: scale(1.18); }
+  :is(button, a, label, summary, [role="button"], [role="tab"], [role="menuitem"]):hover .icon-mi-collapse,
+  .icon-mi-collapse:hover { transform: scale(0.88); }
+  :is(button, a, label, summary, [role="button"], [role="tab"], [role="menuitem"]):hover .icon-mi-pin,
+  .icon-mi-pin:hover { transform: translateY(-2px) rotate(-14deg) scale(1.1); }
+  :is(button, a, label, summary, [role="button"], [role="tab"], [role="menuitem"]):hover .icon-mi-swing,
+  .icon-mi-swing:hover {
+    transform-origin: 50% 15%;
+    animation: tomia-swing 480ms ease-in-out;
+  }
+  :is(button, a, label, summary, [role="button"], [role="tab"], [role="menuitem"]):hover .icon-mi-shake,
+  .icon-mi-shake:hover { animation: tomia-shake 340ms ease-in-out; }
+}
+
+/* 内部 SVG 子路径级动画（按部件独立驱动，非整图标缩放） */
+.svg-anim {
+  overflow: visible;
+}
+
+.svg-anim .svg-plus,
+.svg-anim .svg-plus-small,
+.svg-anim .svg-trash-lid,
+.svg-anim .svg-archive-lid,
+.svg-anim .svg-folder-flap,
+.svg-anim .svg-fold,
+.svg-anim .svg-pen,
+.svg-anim .svg-wrench,
+.svg-anim .svg-rays,
+.svg-anim .svg-hand,
+.svg-anim .svg-ring-spin,
+.svg-anim .svg-meridian,
+.svg-anim .svg-bell-body,
+.svg-anim .svg-bell-clapper,
+.svg-anim .svg-knob-1,
+.svg-anim .svg-knob-2,
+.svg-anim .svg-knob-3,
+.svg-anim .svg-copy-front,
+.svg-anim .svg-copy-back,
+.svg-anim .svg-dl-arrow,
+.svg-anim .svg-lens,
+.svg-anim .svg-handle,
+.svg-anim .svg-pupil,
+.svg-anim .svg-shackle,
+.svg-anim .svg-prongs,
+.svg-anim .svg-person-front,
+.svg-anim .svg-person-back,
+.svg-anim .svg-divider-left,
+.svg-anim .svg-divider-right,
+.svg-anim .svg-shift-left,
+.svg-anim .svg-shift-right,
+.svg-anim .svg-shift-up,
+.svg-anim .svg-shift-down,
+.svg-anim .svg-dot,
+.svg-anim .svg-bang,
+.svg-anim .svg-wave-1,
+.svg-anim .svg-wave-2,
+.svg-anim .svg-sun-dot {
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform 260ms cubic-bezier(0.34, 1.56, 0.64, 1), opacity 220ms ease;
+}
+
+.svg-anim .svg-trash-lid { transform-origin: 10% 85%; }
+.svg-anim .svg-pen { transform-origin: 15% 85%; }
+.svg-anim .svg-wrench { transform-origin: 20% 80%; }
+.svg-anim .svg-bell-body { transform-origin: 50% 0%; }
+.svg-anim .svg-bell-clapper { transform-origin: 50% -20%; }
+.svg-anim .svg-hand { transform-origin: 15% 85%; }
+.svg-anim .svg-folder-flap { transform-origin: 0% 100%; }
+
+.svg-anim .svg-draw {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+}
+
+@keyframes svg-path-draw {
+  0% { stroke-dashoffset: 1; opacity: 0.4; }
+  100% { stroke-dashoffset: 0; opacity: 1; }
+}
+
+@keyframes svg-dl-bounce {
+  0%, 100% { transform: translateY(0); }
+  45% { transform: translateY(2.2px); }
+  75% { transform: translateY(-0.6px); }
+}
+
+@keyframes svg-pen-write {
+  0%, 100% { transform: rotate(0deg) translate(0, 0); }
+  25% { transform: rotate(-10deg) translate(-0.8px, 0.5px); }
+  55% { transform: rotate(6deg) translate(0.6px, -0.4px); }
+  80% { transform: rotate(-6deg) translate(-0.4px, 0.3px); }
+}
+
+@keyframes svg-wave-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  40% { opacity: 0.25; transform: scale(0.92); }
+  75% { opacity: 1; transform: scale(1.08); }
+}
+
+@keyframes svg-cursor-blink {
+  0%, 100% { opacity: 1; }
+  45% { opacity: 0.15; }
+}
+
+@keyframes svg-node-hop {
+  0%, 100% { transform: translateY(0) scale(1); }
+  45% { transform: translateY(-1.4px) scale(1.12); }
+}
+
+@keyframes svg-pupil-blink {
+  0%, 100% { transform: scaleY(1); }
+  45% { transform: scaleY(0.2); }
+}
+
+@keyframes svg-clapper-swing {
+  0%, 100% { transform: rotate(0deg); }
+  30% { transform: rotate(-20deg); }
+  65% { transform: rotate(16deg); }
+  85% { transform: rotate(-8deg); }
+}
+
+@keyframes svg-prongs-tap {
+  0%, 100% { transform: translateY(0); }
+  45% { transform: translateY(1.6px); }
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  :is(button, a, label, summary, [role="button"], [role="tab"], [role="menuitem"]):hover .svg-anim .svg-draw,
+  .svg-anim:hover .svg-draw {
+    animation: svg-path-draw 420ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+  :is(button, a, label, summary, [role="button"], [role="tab"], [role="menuitem"]):hover .svg-anim .svg-plus,
+  .svg-anim:hover .svg-plus,
+  :is(button, a, label, summary, [role="button"], [role="tab"], [role="menuitem"]):hover .svg-anim .svg-plus-small,
+  .svg-anim:hover .svg-plus-small { transform: rotate(90deg); }
+
+  :is(button, a, label, summary, [role="button"], [role="tab"], [role="menuitem"]):hover .svg-anim .svg-trash-lid,
+  .svg-anim:hover .svg-trash-lid { transform: translate(-0.8px, -1.6px) rotate(-18deg); }
+
+  :is(button, a, label, summary, [role="button"], [role="tab"], [role="menuitem"]):hover .svg-anim .svg-archive-lid,
+  .svg-anim:hover .svg-archive-lid { transform: translateY(-2px); }
+
+  :is(button, a, label, summary, [role="button"], [role="tab"], [role="menuitem"]):hover .svg-anim .svg-folder-flap,
+  .svg-anim:hover .svg-folder-flap { transform: scaleY(0.92) skewX(-6deg); }
+
+  :is(button, a, label, summary, [role="button"], [role="tab"], [role="menuitem"]):hover .svg-anim .svg-fold,
+  .svg-anim:hover .svg-fold { transform: translate(0.6px, -0.6px) scale(1.1); }
+
+  :is(button, a, label, summary, [role="button"], [role="tab"], [role="menuitem"]):hover .svg-anim .svg-knob-1,
+  .svg-anim:hover .svg-knob-1 { transform: translateX(2.4px); }
+  :is(button, a, label, summary, [role="button"], [role="tab"], [role="menuitem"]):hover .svg-anim .svg-knob-2,
+  .svg-anim:hover .svg-knob-2 { transform: translateX(-2.4px); }
+  :is(button, a, label, summary, [role="button"], [role="tab"], [role="menuitem"]):hover .svg-anim .svg-knob-3,
+  .svg-anim:hover .svg-knob-3 { transform: translateX(2.2px); }
+
+  :is(button, a, label, summary, [role="button"], [role="tab"], [role="menuitem"]):hover .svg-anim .svg-copy-front,
+  .svg-anim:hover .svg-copy-front { transform: translate(1px, -1px); }
+  :is(button, a, label, summary, [role="button"], [role="tab"], [role="menuitem"]):hover .svg-anim .svg-copy-back,
+  .svg-anim:hover .svg-copy-back { transform: translate(-1px, 1px); }
+
+  :is(button, a, label, summary, [role="button"], [role="tab"], [role="menuitem"]):hover .svg-anim .svg-dl-arrow,
+  .svg-anim:hover .svg-dl-arrow { animation: svg-dl-bounce 480ms ease-in-out; }
+
+  :is(button, a, label, summary, [role="button"], [role="tab"], [role="menuitem"]):hover .svg-anim .svg-pen,
+  .svg-anim:hover .svg-pen { animation: svg-pen-write 520ms ease-in-out; }
+
+  :is(button, a, label, summary, [role="button"], [role="tab"], [role="menuitem"]):hover .svg-anim .svg-wrench,
+  .svg-anim:hover .svg-wrench { animation: tomia-swing 520ms ease-in-out; }
+
+  :is(button, a, label, summary, [role="button"], [role="tab"], [role="menuitem"]):hover .svg-anim .svg-rays,
+  .svg-anim:hover .svg-rays { transform: rotate(45deg); }
+
+  :is(button, a, label, summary, [role="button"], [role="tab"], [role="menuitem"]):hover .svg-anim .svg-hand,
+  .svg-anim:hover .svg-hand { transform: rotate(360deg); transition-duration: 580ms; }
+
+  :is(button, a, label, summary, [role="button"], [role="tab"], [role="menuitem"]):hover .svg-anim .svg-ring-spin,
+  .svg-anim:hover .svg-ring-spin { transform: rotate(90deg); transition-duration: 420ms; }
+
+  :is(button, a, label, summary, [role="button"], [role="tab"], [role="menuitem"]):hover .svg-anim .svg-meridian,
+  .svg-anim:hover .svg-meridian { transform: scaleX(0.75); transition-duration: 380ms; }
+
+  :is(button, a, label, summary, [role="button"], [role="tab"], [role="menuitem"]):hover .svg-anim .svg-bell-body,
+  .svg-anim:hover .svg-bell-body { animation: tomia-swing 520ms ease-in-out; }
+  :is(button, a, label, summary, [role="button"], [role="tab"], [role="menuitem"]):hover .svg-anim .svg-bell-clapper,
+  .svg-anim:hover .svg-bell-clapper { animation: svg-clapper-swing 520ms ease-in-out 70ms; }
+
+  :is(button, a, label, summary, [role="button"], [role="tab"], [role="menuitem"]):hover .svg-anim .svg-lens,
+  .svg-anim:hover .svg-lens { transform: scale(1.1) translate(-0.4px, -0.4px); }
+  :is(button, a, label, summary, [role="button"], [role="tab"], [role="menuitem"]):hover .svg-anim .svg-handle,
+  .svg-anim:hover .svg-handle { transform: translate(0.9px, 0.9px); }
+
+  :is(button, a, label, summary, [role="button"], [role="tab"], [role="menuitem"]):hover .svg-anim .svg-pupil,
+  .svg-anim:hover .svg-pupil { animation: svg-pupil-blink 340ms ease-in-out; }
+
+  :is(button, a, label, summary, [role="button"], [role="tab"], [role="menuitem"]):hover .svg-anim .svg-shackle,
+  .svg-anim:hover .svg-shackle { transform: translateY(-1.4px); }
+
+  :is(button, a, label, summary, [role="button"], [role="tab"], [role="menuitem"]):hover .svg-anim .svg-prongs,
+  .svg-anim:hover .svg-prongs { animation: svg-prongs-tap 420ms ease-in-out; }
+
+  :is(button, a, label, summary, [role="button"], [role="tab"], [role="menuitem"]):hover .svg-anim .svg-person-front,
+  .svg-anim:hover .svg-person-front { transform: translateX(-0.8px); }
+  :is(button, a, label, summary, [role="button"], [role="tab"], [role="menuitem"]):hover .svg-anim .svg-person-back,
+  .svg-anim:hover .svg-person-back { transform: translate(1.2px, -0.8px); }
+
+  :is(button, a, label, summary, [role="button"], [role="tab"], [role="menuitem"]):hover .svg-anim .svg-divider-left,
+  .svg-anim:hover .svg-divider-left { transform: translateX(-1.3px); }
+  :is(button, a, label, summary, [role="button"], [role="tab"], [role="menuitem"]):hover .svg-anim .svg-divider-right,
+  .svg-anim:hover .svg-divider-right { transform: translateX(1.3px); }
+
+  :is(button, a, label, summary, [role="button"], [role="tab"], [role="menuitem"]):hover .svg-anim .svg-shift-left,
+  .svg-anim:hover .svg-shift-left { transform: translateX(-1.3px); }
+  :is(button, a, label, summary, [role="button"], [role="tab"], [role="menuitem"]):hover .svg-anim .svg-shift-right,
+  .svg-anim:hover .svg-shift-right { transform: translateX(1.3px); }
+  :is(button, a, label, summary, [role="button"], [role="tab"], [role="menuitem"]):hover .svg-anim .svg-shift-up,
+  .svg-anim:hover .svg-shift-up { transform: translateY(-1.2px); }
+  :is(button, a, label, summary, [role="button"], [role="tab"], [role="menuitem"]):hover .svg-anim .svg-shift-down,
+  .svg-anim:hover .svg-shift-down { transform: translateY(1.2px); }
+
+  :is(button, a, label, summary, [role="button"], [role="tab"], [role="menuitem"]):hover .svg-anim .svg-dot,
+  .svg-anim:hover .svg-dot { animation: svg-node-hop 420ms ease-in-out; }
+  :is(button, a, label, summary, [role="button"], [role="tab"], [role="menuitem"]):hover .svg-anim .svg-d2,
+  .svg-anim:hover .svg-d2 { animation-delay: 80ms; }
+  :is(button, a, label, summary, [role="button"], [role="tab"], [role="menuitem"]):hover .svg-anim .svg-d3,
+  .svg-anim:hover .svg-d3 { animation-delay: 160ms; }
+
+  :is(button, a, label, summary, [role="button"], [role="tab"], [role="menuitem"]):hover .svg-anim .svg-bang,
+  .svg-anim:hover .svg-bang { animation: tomia-shake 360ms ease-in-out; }
+
+  :is(button, a, label, summary, [role="button"], [role="tab"], [role="menuitem"]):hover .svg-anim .svg-wave-1,
+  .svg-anim:hover .svg-wave-1 { animation: svg-wave-pulse 520ms ease-in-out; }
+  :is(button, a, label, summary, [role="button"], [role="tab"], [role="menuitem"]):hover .svg-anim .svg-wave-2,
+  .svg-anim:hover .svg-wave-2 { animation: svg-wave-pulse 520ms ease-in-out 110ms; }
+
+  :is(button, a, label, summary, [role="button"], [role="tab"], [role="menuitem"]):hover .svg-anim .svg-blink,
+  .svg-anim:hover .svg-blink { animation: svg-cursor-blink 540ms steps(2, end) 2; }
+
+  :is(button, a, label, summary, [role="button"], [role="tab"], [role="menuitem"]):hover .svg-anim .svg-sun-dot,
+  .svg-anim:hover .svg-sun-dot { transform: scale(1.35) translate(0.4px, -0.4px); }
 }
 
 .desktop-drag-region {

@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { IconVolume } from "../icons";
-import { getDesktopBridge } from "../desktop";
+import { getDesktopBridge, type DesktopPetPref } from "../desktop";
 import {
   DEFAULT_NOTIFICATION_SETTINGS, NOTIFICATION_EVENT_KINDS, NOTIFICATION_TONES,
   getWebNotificationPermission, previewNotificationTone, requestWebNotificationPermission,
@@ -12,12 +12,12 @@ import { store } from "../store";
 import { pushToast } from "../toast";
 import { SegmentedControl, SettingsPageHeader, SettingsRow, SettingsSection, Switch } from "./SettingsPrimitives";
 
-const EVENT_META: Record<NotificationEventKind, { label: string; description: string }> = {
-  turn_complete: { label: "对话回答完成", description: "普通对话或生图回合正常结束时" },
-  approval: { label: "需要审批", description: "智能体请求执行命令或受保护操作权限时" },
-  question: { label: "智能体提问", description: "智能体暂停并等待你补充回答或做选择时" },
-  error: { label: "执行失败", description: "会话、Ensemble 或流水线任务遇到错误中断时" },
-  pipeline: { label: "Ensemble 与流水线完成", description: "Ensemble 多角色交付、单任务或整条流水线结束时" },
+const EVENT_META: Record<NotificationEventKind, { label: string }> = {
+  turn_complete: { label: "对话回答完成" },
+  approval: { label: "需要审批" },
+  question: { label: "智能体提问" },
+  error: { label: "执行失败" },
+  pipeline: { label: "Ensemble 与流水线完成" },
 };
 
 const TONE_LABELS: Record<NotificationTone, string> = {
@@ -49,6 +49,15 @@ export function NotificationSettingsTab() {
   const isMac = desktop?.platform === "darwin";
   const [webPerm, setWebPerm] = useState<WebNotificationPermission>(() => getWebNotificationPermission());
   const [testing, setTesting] = useState(false);
+  const [petPref, setPetPref] = useState<DesktopPetPref | null>(null);
+
+  useEffect(() => {
+    const pet = desktop?.pet;
+    if (!pet) return;
+    let alive = true;
+    void pet.getPref().then((pref) => { if (alive) setPetPref(pref); }).catch(() => undefined);
+    return () => { alive = false; };
+  }, [desktop]);
 
   function update(updater: (current: NotificationSettings) => NotificationSettings) {
     saveNotificationSettings(updater(settings));
@@ -106,7 +115,7 @@ export function NotificationSettingsTab() {
     <div>
       <SettingsPageHeader
         title="通知与提醒"
-        description="配置桌面通知、合成提示音以及窗口未读提醒，避免漏掉已完成的回复或审批。"
+        description="管理桌面通知、提示音与角标提醒。"
         action={
           <button
             type="button"
@@ -120,7 +129,7 @@ export function NotificationSettingsTab() {
 
       <div className="space-y-6">
         <SettingsSection title="桌面通知">
-          <SettingsRow label="启用桌面通知" description="智能体完成回复、需要审批或任务异常时在系统角落弹出提醒">
+          <SettingsRow label="启用桌面通知">
             <Switch
               checked={settings.desktop.enabled}
               onChange={(enabled) => update((s) => ({ ...s, desktop: { ...s.desktop, enabled } }))}
@@ -157,14 +166,14 @@ export function NotificationSettingsTab() {
               </button>
             </div>
           </SettingsRow>
-          <SettingsRow label="什么时候通知" description="双屏或分屏工作时，推荐选「切到别处时」以避免漏掉提醒">
+          <SettingsRow label="什么时候通知" description="推荐「切到别处时」">
             <SegmentedControl
               value={settings.desktop.when}
               options={WHEN_OPTIONS}
               onChange={(when) => update((s) => ({ ...s, desktop: { ...s.desktop, when } }))}
             />
           </SettingsRow>
-          <SettingsRow label="隐藏通知正文" description="保护屏幕隐私：通知里只提示有新动态，不显示会话标题或具体命令">
+          <SettingsRow label="隐藏通知正文" description="仅提示有新动态，隐藏标题与命令">
             <Switch
               checked={settings.desktop.hideBody}
               disabled={!settings.desktop.enabled}
@@ -172,30 +181,17 @@ export function NotificationSettingsTab() {
               label="隐藏通知正文"
             />
           </SettingsRow>
-          {NOTIFICATION_EVENT_KINDS.map((kind) => (
-            <SettingsRow key={kind} label={EVENT_META[kind].label} description={EVENT_META[kind].description}>
-              <Switch
-                checked={settings.desktop.events[kind]}
-                disabled={!settings.desktop.enabled}
-                onChange={(checked) => update((s) => ({
-                  ...s,
-                  desktop: { ...s.desktop, events: { ...s.desktop.events, [kind]: checked } },
-                }))}
-                label={`桌面通知：${EVENT_META[kind].label}`}
-              />
-            </SettingsRow>
-          ))}
         </SettingsSection>
 
-        <SettingsSection title="提示音" description="内置 Web Audio 合成短音，无需额外音频文件，自动防连续刷屏。">
-          <SettingsRow label="启用提示音" description="发生重要事件时播放柔和的短提示音">
+        <SettingsSection title="提示音与图标提醒">
+          <SettingsRow label="启用提示音">
             <Switch
               checked={settings.sound.enabled}
               onChange={(enabled) => update((s) => ({ ...s, sound: { ...s.sound, enabled } }))}
               label="启用提示音"
             />
           </SettingsRow>
-          <SettingsRow label="仅在未看 Tomia 时播放" description="当前窗口聚焦可见时保持安静，切到其他窗口才响">
+          <SettingsRow label="仅在未看 Tomia 时播放">
             <Switch
               checked={settings.sound.onlyWhenUnfocused}
               disabled={!settings.sound.enabled}
@@ -203,7 +199,7 @@ export function NotificationSettingsTab() {
               label="仅在未看 Tomia 时播放"
             />
           </SettingsRow>
-          <SettingsRow label="音量" description="调节所有事件提示音的播放音量">
+          <SettingsRow label="音量">
             <div className="flex items-center gap-3">
               <input
                 type="range"
@@ -224,80 +220,135 @@ export function NotificationSettingsTab() {
               </span>
             </div>
           </SettingsRow>
-          {NOTIFICATION_EVENT_KINDS.map((kind) => {
-            const tone = settings.sound.tones[kind];
-            return (
-              <SettingsRow key={kind} label={EVENT_META[kind].label} description={EVENT_META[kind].description}>
-                <div className="flex items-center gap-2">
-                  <select
-                    aria-label={`${EVENT_META[kind].label}提示音`}
-                    disabled={!settings.sound.enabled}
-                    value={tone}
-                    onChange={(e) => {
-                      const nextTone = e.target.value as NotificationTone;
-                      update((s) => ({ ...s, sound: { ...s.sound, tones: { ...s.sound.tones, [kind]: nextTone } } }));
-                      if (nextTone !== "none") previewNotificationTone(nextTone, settings.sound.volume || 0.5);
-                    }}
-                    className="h-8 rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] px-2.5 text-xs text-[var(--text)] focus:border-[var(--border-strong)] focus:outline-none disabled:opacity-45 cursor-pointer"
-                  >
-                    {NOTIFICATION_TONES.map((option) => (
-                      <option key={option} value={option}>{TONE_LABELS[option]}</option>
-                    ))}
-                  </select>
-                  <button
-                    type="button"
-                    disabled={!settings.sound.enabled || tone === "none" || settings.sound.volume <= 0}
-                    aria-label={`试听${EVENT_META[kind].label}提示音`}
-                    onClick={() => previewNotificationTone(tone, settings.sound.volume)}
-                    className="flex h-8 items-center gap-1 rounded-lg border border-[var(--border)] px-2.5 text-xs text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-                  >
-                    <IconVolume size={14} />
-                    <span>试听</span>
-                  </button>
-                </div>
+          {isDesktop && (
+            <>
+              <SettingsRow
+                label={isMac ? "启用 Dock 图标跳动" : "启用任务栏闪烁"}
+                description="「提醒一下」一次，「一直提醒」持续到切回窗口"
+              >
+                <Switch
+                  checked={settings.attention.enabled}
+                  onChange={(enabled) => update((s) => ({ ...s, attention: { ...s.attention, enabled } }))}
+                  label="启用窗口提醒"
+                />
               </SettingsRow>
-            );
-          })}
+              <SettingsRow label="应用图标未读角标" description="显示待审批与未读完成总数">
+                <Switch
+                  checked={settings.attention.badgeEnabled}
+                  onChange={(badgeEnabled) => update((s) => ({ ...s, attention: { ...s.attention, badgeEnabled } }))}
+                  label="应用图标未读角标"
+                />
+              </SettingsRow>
+            </>
+          )}
         </SettingsSection>
 
-        {isDesktop && (
-          <SettingsSection
-            title={isMac ? "Dock 提醒与角标" : "任务栏提醒与角标"}
-            description={isMac
-              ? "切换至其他应用时，通过 Dock 图标跳动和数字角标提醒你回到 Tomia。"
-              : "切换至其他窗口时，通过任务栏闪烁和角标提醒你回到 Tomia。"}
-          >
-            <SettingsRow
-              label={isMac ? "启用 Dock 图标跳动" : "启用任务栏闪烁"}
-              description="「提醒一下」轻跳/短闪一次；「一直提醒」持续提示直到你切回窗口"
-            >
+        <SettingsSection title="事件提醒矩阵">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-[var(--border)] text-[var(--muted)]">
+                  <th className="px-5 py-3 font-medium">事件</th>
+                  <th className="px-3 py-3 text-center font-medium">桌面通知</th>
+                  <th className="px-3 py-3 font-medium">提示音</th>
+                  {isDesktop && <th className="px-4 py-3 font-medium">{isMac ? "Dock 提醒" : "任务栏提醒"}</th>}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--border)]">
+                {NOTIFICATION_EVENT_KINDS.map((kind) => {
+                  const tone = settings.sound.tones[kind];
+                  return (
+                    <tr key={kind}>
+                      <td className="px-5 py-3 text-ui font-medium text-[var(--text)] whitespace-nowrap">{EVENT_META[kind].label}</td>
+                      <td className="px-3 py-3 text-center">
+                        <div className="inline-flex justify-center">
+                          <Switch
+                            checked={settings.desktop.events[kind]}
+                            disabled={!settings.desktop.enabled}
+                            onChange={(checked) => update((s) => ({
+                              ...s,
+                              desktop: { ...s.desktop, events: { ...s.desktop.events, [kind]: checked } },
+                            }))}
+                            label={`桌面通知：${EVENT_META[kind].label}`}
+                          />
+                        </div>
+                      </td>
+                      <td className="px-3 py-3">
+                        <div className="flex items-center gap-1.5">
+                          <select
+                            aria-label={`${EVENT_META[kind].label}提示音`}
+                            disabled={!settings.sound.enabled}
+                            value={tone}
+                            onChange={(e) => {
+                              const nextTone = e.target.value as NotificationTone;
+                              update((s) => ({ ...s, sound: { ...s.sound, tones: { ...s.sound.tones, [kind]: nextTone } } }));
+                              if (nextTone !== "none") previewNotificationTone(nextTone, settings.sound.volume || 0.5);
+                            }}
+                            className="h-8 rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] px-2 text-xs text-[var(--text)] focus:border-[var(--border-strong)] focus:outline-none disabled:opacity-45 cursor-pointer"
+                          >
+                            {NOTIFICATION_TONES.map((option) => (
+                              <option key={option} value={option}>{TONE_LABELS[option]}</option>
+                            ))}
+                          </select>
+                          <button
+                            type="button"
+                            disabled={!settings.sound.enabled || tone === "none" || settings.sound.volume <= 0}
+                            aria-label={`试听${EVENT_META[kind].label}提示音`}
+                            onClick={() => previewNotificationTone(tone, settings.sound.volume)}
+                            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--border)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                          >
+                            <IconVolume size={14} />
+                          </button>
+                        </div>
+                      </td>
+                      {isDesktop && (
+                        <td className="px-4 py-3">
+                          <div className={settings.attention.enabled ? "" : "pointer-events-none opacity-45"}>
+                            <SegmentedControl
+                              value={settings.attention.levels[kind]}
+                              options={ATTENTION_OPTIONS}
+                              onChange={(level) => update((s) => ({
+                                ...s,
+                                attention: { ...s.attention, levels: { ...s.attention.levels, [kind]: level } },
+                              }))}
+                            />
+                          </div>
+                        </td>
+                      )}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </SettingsSection>
+
+        {desktop?.pet && petPref && (
+          <SettingsSection title="桌面小猫宠物">
+            <SettingsRow label="启用桌面宠物" description="置顶显示透明小猫，点击直达待审批或运行中会话">
               <Switch
-                checked={settings.attention.enabled}
-                onChange={(enabled) => update((s) => ({ ...s, attention: { ...s.attention, enabled } }))}
-                label="启用窗口提醒"
+                checked={petPref.enabled}
+                onChange={(enabled) => void desktop.pet!.setEnabled(enabled).then(setPetPref)}
+                label="启用桌面宠物"
               />
             </SettingsRow>
-            <SettingsRow label="应用图标未读角标" description="在应用图标上显示待处理审批与未读完成会话的总数">
+            <SettingsRow label="静音气泡提醒" description="隐藏自动弹出的状态气泡，悬停时仍可查看">
               <Switch
-                checked={settings.attention.badgeEnabled}
-                onChange={(badgeEnabled) => update((s) => ({ ...s, attention: { ...s.attention, badgeEnabled } }))}
-                label="应用图标未读角标"
+                checked={petPref.quiet}
+                disabled={!petPref.enabled}
+                onChange={(quiet) => void desktop.pet!.setQuiet(quiet).then(setPetPref)}
+                label="静音气泡提醒"
               />
             </SettingsRow>
-            {NOTIFICATION_EVENT_KINDS.map((kind) => (
-              <SettingsRow key={kind} label={EVENT_META[kind].label} description={EVENT_META[kind].description}>
-                <div className={settings.attention.enabled ? "" : "pointer-events-none opacity-45"}>
-                  <SegmentedControl
-                    value={settings.attention.levels[kind]}
-                    options={ATTENTION_OPTIONS}
-                    onChange={(level) => update((s) => ({
-                      ...s,
-                      attention: { ...s.attention, levels: { ...s.attention.levels, [kind]: level } },
-                    }))}
-                  />
-                </div>
-              </SettingsRow>
-            ))}
+            <SettingsRow label="悬浮窗位置">
+              <button
+                type="button"
+                onClick={() => void desktop.pet!.resetPosition().then((next) => { setPetPref(next); pushToast("已重置宠物位置到右下角", "ok"); })}
+                className="h-8 rounded-lg border border-[var(--border)] px-3 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
+              >
+                重置到右下角
+              </button>
+            </SettingsRow>
           </SettingsSection>
         )}
       </div>

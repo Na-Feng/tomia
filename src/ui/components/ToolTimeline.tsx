@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from "react";
 import type { ThreadItemRecord } from "../../types";
 import type { TodoItem } from "../../tool-meta";
-import { groupTimelineEntries, isTodoTool, summarizeExploreGroup, summarizeTraceHeader, toolCategory, toolItemPath, truncateParamPreview } from "../timelineUtils";
+import { groupTimelineEntries, isTodoTool, shellDisplayLabel, summarizeExploreGroup, summarizeTraceHeader, toolCategory, toolItemPath, truncateParamPreview } from "../timelineUtils";
 import { formatLiveElapsed, formatSmartDuration } from "../formatUtils";
 import { useNowTick } from "../store";
 export { groupExecutionTraces, type TurnTimelineBlock } from "../timelineUtils";
@@ -49,18 +49,24 @@ export function ExploreSummaryRow({ items, cwd }: { items: ThreadItemRecord[]; c
         <div className="ml-4 min-w-0 max-w-full border-l-2 border-[var(--border)] pl-3 space-y-1">
           {items.map((item) => {
             const expanded = expandedSeq === item.seq;
+            const isShell = toolCategory(item) === "shell";
+            const label = isShell ? shellDisplayLabel(item) : (item.data.pattern ? String(item.data.pattern) : toolItemPath(item, cwd));
+            const rawCmd = isShell ? String(item.data.command ?? "") : "";
             return (
               <div key={`${item.seq}-${item.item_key ?? ""}`}>
                 <button
                   type="button"
                   onClick={() => setExpandedSeq(expanded ? null : item.seq)}
-                  className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left font-mono text-2xs tabular-nums text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
+                  className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-2xs tabular-nums text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
                 >
-                  {statusIcon(item, toolCategory(item) === "search" ? IconSearch : IconFile)}
-                  <span className="min-w-0 flex-1 truncate">{truncateParamPreview(item.data.pattern ? String(item.data.pattern) : toolItemPath(item, cwd))}</span>
+                  {statusIcon(item, toolCategory(item) === "search" || (isShell && /搜索|目录/.test(label)) ? IconSearch : IconFile)}
+                  <span className={`min-w-0 flex-1 truncate ${isShell ? "" : "font-mono"}`}>{truncateParamPreview(label)}</span>
                 </button>
                 <Collapse open={expanded}>
-                  <pre className="mb-1 max-h-40 max-w-full overflow-x-auto whitespace-pre-wrap break-all rounded-md border border-[var(--border)] bg-[var(--code-bg)] p-2 font-mono text-2xs text-[var(--text-secondary)]">{previewText(item)}</pre>
+                  <div className="mb-1 space-y-1">
+                    {rawCmd && <pre className="max-w-full overflow-x-auto whitespace-pre-wrap break-all rounded-md border border-[var(--border)] bg-[var(--panel-alt)] px-2 py-1 font-mono text-2xs text-[var(--muted)]">$ {rawCmd}</pre>}
+                    <pre className="max-h-40 max-w-full overflow-x-auto whitespace-pre-wrap break-all rounded-md border border-[var(--border)] bg-[var(--code-bg)] p-2 font-mono text-2xs text-[var(--text-secondary)]">{previewText(item)}</pre>
+                  </div>
                 </Collapse>
               </div>
             );
@@ -165,6 +171,7 @@ function ShellToolRow({ item, liveOutput }: { item: ThreadItemRecord; liveOutput
   const startedAt = Date.parse(String(item.data.started_at ?? ""));
   const elapsed = Number.isFinite(startedAt) ? Math.max(0, now - startedAt) : 0;
   const command = String(item.data.command ?? item.data.summary ?? item.data.name ?? "command");
+  const summaryLabel = shellDisplayLabel(item);
   const output = liveOutput ? liveOutput : String(item.data.output_text ?? "");
   const exitCode = typeof item.data.exit_code === "number" ? item.data.exit_code : undefined;
   const failed = exitCode !== undefined && exitCode !== 0;
@@ -190,34 +197,39 @@ function ShellToolRow({ item, liveOutput }: { item: ThreadItemRecord; liveOutput
   }
 
   return (
-    <div className={`min-w-0 max-w-full rounded-lg border px-3 py-1 ${failed ? "border-[var(--err)]/30 bg-[var(--err-soft)]/35" : "border-[var(--border)] bg-[var(--code-bg)]"}`}>
+    <div className={`min-w-0 max-w-full rounded-lg border px-3 py-1 ${failed ? "border-[var(--err)]/30 bg-[var(--err-soft)]/35" : "border-[var(--border)] bg-[var(--panel)]"}`}>
       <div className="flex h-7 min-w-0 items-center gap-2 text-xs">
         {statusIcon(item, toolIcon(String(item.data.name ?? "")))}
-        <span className="shrink-0 font-mono text-xs text-[var(--muted)]">$</span>
-        <span className="min-w-0 flex-1 truncate font-mono text-[var(--text)]">{truncateParamPreview(command)}</span>
-        {exitCode !== undefined && <span className={`shrink-0 rounded-md px-2 py-1 font-mono text-2xs tabular-nums ${exitCode === 0 ? "bg-[var(--ok-soft)] text-[var(--ok)]" : "bg-[var(--err-soft)] text-[var(--err)]"}`}>exit {exitCode}</span>}
+        <span className="min-w-0 flex-1 truncate text-[var(--text-secondary)]">{truncateParamPreview(summaryLabel)}</span>
+        {failed && <span className="shrink-0 rounded-md bg-[var(--err-soft)] px-2 py-0.5 font-mono text-2xs tabular-nums text-[var(--err)]">失败 ({exitCode})</span>}
         {duration && <span className="shrink-0 font-mono text-2xs tabular-nums text-[var(--muted)]">{duration}</span>}
-        <Tooltip content={copiedCmd ? "已复制命令" : "复制命令"}>
-          <button type="button" aria-label="复制命令" onClick={copyCommand} className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer">
-            {copiedCmd ? <IconCheck size={12} className="text-[var(--ok)]" /> : <IconCopy size={12} />}
-          </button>
-        </Tooltip>
-        <button type="button" aria-label="展开命令输出" onClick={() => setUserOpen(!open)} className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer">
+        <button type="button" aria-label="展开命令详情" onClick={() => setUserOpen(!open)} className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer">
           <CollapseCaret open={open} />
         </button>
       </div>
       {showTail && !open && <pre className={`mt-1 max-w-full overflow-x-auto whitespace-pre-wrap break-all rounded-md border bg-[var(--sidebar)] p-2 font-mono text-2xs ${failed ? "border-[var(--err)]/25 text-[var(--err)]" : "border-[var(--border)] text-[var(--muted)]"}`}>{tail}</pre>}
       <Collapse open={open}>
-        <div className="relative mt-1">
-          {fullOutput && (
-            <Tooltip content={copiedOut ? "已复制输出" : "复制命令输出"}>
-              <button type="button" aria-label="复制命令输出" onClick={copyOutput} className="absolute right-2 top-2 flex h-6 items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--panel)] px-2 text-xs text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer">
-                {copiedOut ? <IconCheck size={12} className="text-[var(--ok)]" /> : <IconCopy size={12} />}
-                <span>{copiedOut ? "已复制" : "复制"}</span>
+        <div className="space-y-1.5 pb-1 pt-1">
+          <div className="flex items-center gap-2 rounded-md border border-[var(--border)] bg-[var(--code-bg)] px-2.5 py-1.5 font-mono text-2xs text-[var(--text-secondary)]">
+            <span className="shrink-0 text-[var(--muted)]">$</span>
+            <span className="min-w-0 flex-1 break-all">{command}</span>
+            <Tooltip content={copiedCmd ? "已复制命令" : "复制命令"}>
+              <button type="button" aria-label="复制命令" onClick={copyCommand} className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer">
+                {copiedCmd ? <IconCheck size={12} className="text-[var(--ok)]" /> : <IconCopy size={12} />}
               </button>
             </Tooltip>
+          </div>
+          {fullOutput && (
+            <div className="relative">
+              <Tooltip content={copiedOut ? "已复制输出" : "复制命令输出"}>
+                <button type="button" aria-label="复制命令输出" onClick={copyOutput} className="absolute right-2 top-2 flex h-6 items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--panel)] px-2 text-xs text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer">
+                  {copiedOut ? <IconCheck size={12} className="text-[var(--ok)]" /> : <IconCopy size={12} />}
+                  <span>{copiedOut ? "已复制" : "复制"}</span>
+                </button>
+              </Tooltip>
+              <pre className="max-h-56 max-w-full overflow-x-auto whitespace-pre-wrap break-all rounded-md border border-[var(--border)] bg-[var(--sidebar)] p-2 font-mono text-2xs text-[var(--text-secondary)]">{fullOutput}</pre>
+            </div>
           )}
-          <pre className="max-h-56 max-w-full overflow-x-auto whitespace-pre-wrap break-all rounded-md border border-[var(--border)] bg-[var(--sidebar)] p-2 font-mono text-2xs text-[var(--text-secondary)]">{fullOutput}</pre>
         </div>
       </Collapse>
     </div>
@@ -391,18 +403,16 @@ export function ExecutionTraceBox({
     );
   }
   return (
-    <div className="min-w-0 max-w-full overflow-hidden rounded-xl border border-[var(--border-strong)] bg-[var(--panel)] surface-card">
-      <div aria-hidden="true" className="h-0.5 w-full bg-[var(--border)] live-beam-track" />
+    <div className="min-w-0 max-w-full overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--panel)] surface-card">
       <button
         type="button"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
         className="flex h-9 w-full min-w-0 items-center gap-2 px-3 text-left text-xs text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
       >
-        <IconSpinner size={12} className="shrink-0 animate-spin text-[var(--link)]" />
+        <IconSpinner size={12} className="shrink-0 animate-spin text-[var(--muted)]" />
         <span className="shrink-0 font-medium text-[var(--text)]">执行操作 · {summary.stepCount} 个</span>
-        {summary.totalDurationMs > 0 && <span className="shrink-0 font-mono text-2xs tabular-nums text-[var(--muted)]">{formatDurationValue(summary.totalDurationMs)}</span>}
-        {summary.latestSummary && <span className="min-w-0 flex-1 truncate shimmer-text">{summary.latestSummary}</span>}
+        {summary.latestSummary && <span className="min-w-0 flex-1 truncate text-[var(--muted)]">{summary.latestSummary}</span>}
         <IconChevronRight size={12} className={`ml-auto shrink-0 transition-transform duration-150 ${open ? "rotate-90" : ""}`} />
       </button>
       <Collapse open={open}>

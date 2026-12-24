@@ -91,7 +91,7 @@ export function UpdateModal({ fallbackVersion }: { fallbackVersion?: string }) {
           {raw.installConfirm && (
             <div className="space-y-3 rounded-xl border border-[var(--border)] bg-[var(--warn-soft,var(--panel-alt))] px-4 py-3 text-xs">
               <div className="flex items-start gap-2.5">
-                <IconWarning size={16} className="mt-0.5 shrink-0 text-[var(--warn,#9A6310)]" />
+                <IconWarning size={16} className="mt-0.5 shrink-0 text-[var(--warn)]" />
                 <div className="space-y-0.5">
                   <div className="font-medium text-[var(--text)]">当前有 {activeWorkCount} 个任务正在运行</div>
                   <div className="text-[var(--text-secondary)]">重启安装将中断正在执行的 Agent 会话或流水线任务。</div>

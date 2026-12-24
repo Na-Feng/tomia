@@ -8,6 +8,7 @@ import { dispatchComposerCommand } from "./composerBridge";
 import { deleteThread } from "./threadActions";
 import { pushToast } from "./toast";
 import { computeDocumentTitle, summarizeThreadAttention } from "./turnInsights";
+import { shellDisplayLabel, toolCategory } from "./timelineUtils";
 import { Sidebar } from "./components/Sidebar";
 import { Composer, type ComposerExternalDraft } from "./components/Composer";
 import { ToastViewport } from "./components/ToastViewport";
@@ -52,6 +53,59 @@ export function DraftWelcomeStage({
       </div>
     </div>
   );
+}
+
+function PetStatusBridge() {
+  const pet = getDesktopBridge()?.pet;
+  const snap = useWorkbenchSelector((s) => {
+    const { waiting, running, errored } = summarizeThreadAttention(s.threads);
+    const unread = s.unreadCompletedThreadIds;
+    const target = waiting[0] ?? errored[0] ?? (unread.length > 0 ? s.threads.find((t) => t.id === unread[0]) : undefined) ?? running[0];
+    let headline: string | undefined;
+    if (running[0]) {
+      const items = s.itemsByThread[running[0].id] ?? [];
+      const activeTool = [...items].reverse().find((row) => row.kind === "tool" && row.data.status === "running" && !row.data.actor);
+      if (activeTool) {
+        const cat = toolCategory(activeTool);
+        headline = cat === "shell" ? `${shellDisplayLabel(activeTool)}…`
+          : cat === "edit" ? `正在编辑 ${String(activeTool.data.file_path ?? "文件")}…`
+          : cat === "read" ? `正在查阅 ${String(activeTool.data.file_path ?? "文件")}…`
+          : cat === "search" ? `正在搜索 ${String(activeTool.data.pattern ?? "引用")}…`
+          : cat === "image" ? "正在生成图片…"
+          : "正在处理任务…";
+      } else {
+        const phase = s.livePhaseByThread[running[0].id]?.phase;
+        headline = phase === "starting" ? "启动引擎会话…" : phase === "compacting" ? "正在压缩上下文…" : phase === "generating_image" ? "正在生成图片…" : s.liveDeltaByThread[running[0].id] ? "生成回复…" : "思考中…";
+      }
+    }
+    return {
+      runningCount: running.length,
+      waitingCount: waiting.length,
+      unreadCount: unread.length,
+      errorCount: errored.length,
+      headline,
+      targetThreadId: target?.id,
+      targetTitle: target?.title,
+    };
+  }, shallowEqual);
+
+  useEffect(() => {
+    if (!pet) return;
+    const timer = window.setTimeout(() => {
+      pet.reportStatus({
+        runningCount: snap.runningCount,
+        waitingCount: snap.waitingCount,
+        unreadCount: snap.unreadCount,
+        errorCount: snap.errorCount,
+        ...(snap.headline ? { headline: snap.headline } : {}),
+        ...(snap.targetThreadId ? { targetThreadId: snap.targetThreadId } : {}),
+        ...(snap.targetTitle ? { targetTitle: snap.targetTitle } : {}),
+      });
+    }, 150);
+    return () => window.clearTimeout(timer);
+  }, [pet, snap.runningCount, snap.waitingCount, snap.unreadCount, snap.errorCount, snap.headline, snap.targetThreadId, snap.targetTitle]);
+
+  return null;
 }
 
 export function App() {
@@ -101,6 +155,7 @@ export function App() {
 
   useEffect(() => {
     const unbindUpdate = initDesktopUpdateBridge();
+    const unbindRemoteSettings = getDesktopBridge()?.onOpenRemoteSettings?.(() => store.openSettings("lan"));
     void store.init();
     const unbindAudio = bindAudioUnlock();
     function onWindowFocused() {
@@ -170,6 +225,7 @@ export function App() {
       : window.setTimeout(preloadSettings, 500);
     return () => {
       unbindUpdate();
+      unbindRemoteSettings?.();
       unbindAudio();
       window.removeEventListener("focus", onWindowFocused);
       document.removeEventListener("visibilitychange", onWindowFocused);
@@ -576,6 +632,7 @@ export function App() {
       </Suspense>
     )}
     <ToastViewport />
+    {desktopBridge?.pet && <PetStatusBridge />}
     </>
   );
 }

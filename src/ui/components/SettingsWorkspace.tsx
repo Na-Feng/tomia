@@ -8,7 +8,7 @@ import type { EngineSettingsRecord } from "../../types";
 import { store, useWorkbench, type SettingsTab } from "../store";
 import { getDesktopBridge, isRemoteDesktop } from "../desktop";
 import { UpdateSettingsCard } from "./UpdateBanner";
-import { hasOpenLayer, MOD_KEY, Tooltip } from "./Overlay";
+import { Collapse, CollapseCaret, hasOpenLayer, MOD_KEY, Tooltip } from "./Overlay";
 import { ProvidersSettingsTab } from "./ProvidersSettingsTab";
 import { CollabSettingsTab } from "./CollabSettingsTab";
 import { FusionSettingsTab } from "./FusionSettingsTab";
@@ -32,7 +32,7 @@ const NAV_GROUPS: Array<{ label: string; items: Array<{ id: SettingsTab; label: 
     label: "工作台偏好",
     items: [
       { id: "general", label: "通用", icon: IconSettings, keywords: "通用 主题 亮色 暗色 系统 发送 快捷键 默认 模式 权限 工作区 worktree 连接 守护进程 版本 更新 升级 关于 github" },
-      { id: "lan", label: "局域网控制", icon: IconPlug, keywords: "局域网 远程 配对 lan tailscale tls 证书 设备 吊销 remote" },
+      { id: "lan", label: "远程与连接", icon: IconDesktop, keywords: "远程 连接 局域网 配对 ssh https lan tailscale tls 证书 设备 吊销 remote" },
       { id: "notifications", label: "通知与提醒", icon: IconBell, keywords: "通知 提醒 声音 提示音 音量 dock 角标 闪烁 桌面通知 静默 隐私 测试 notification sound badge" },
       { id: "diagnostics", label: "日志与诊断", icon: IconTrace, keywords: "日志 错误 诊断 反馈 导出 崩溃 体检 log error debug bug issue doctor bundle" },
       { id: "shortcuts", label: "快捷键", icon: IconShortcut, keywords: "快捷键 keyboard esc tab shift 全宽 侧栏 变更 导航 保存" },
@@ -42,12 +42,12 @@ const NAV_GROUPS: Array<{ label: string; items: Array<{ id: SettingsTab; label: 
     label: "模型与智能体",
     items: [
       { id: "providers", label: "供应商与模型", icon: IconPlug, keywords: "供应商 模型 api key base url anthropic openai deepseek openrouter ollama magpie 自动发现 预设" },
+      { id: "engines", label: "引擎", icon: IconTools, keywords: "引擎 claude codex pi acp 二进制 命令 环境变量 探测" },
       { id: "fusion", label: "Tandem 配对", icon: IconFusion, keywords: "Tandem fusion lead sidekick 主控 副手 配对 省钱 日常 委派" },
       { id: "collab", label: "Ensemble 角色", icon: IconCollab, keywords: "Ensemble collab 协作 角色 需求确认者 执行者 审查者 交付者 返工 打回 编排" },
       { id: "assistants", label: "自定义助手", icon: IconMention, keywords: "助手 assistant 自定义 头像 提示词 模型 唤起 @ 多助手 只读" },
       { id: "pipeline", label: "流水线", icon: IconWorkflow, keywords: "流水线 pipeline 角色 门禁 build test 预算 回环 规划 planner coder reviewer" },
       { id: "policy", label: "审批与策略", icon: IconShieldLock, keywords: "安全 权限 审批 策略 规则 白名单 黑名单 命令 受保护路径 域名" },
-      { id: "engines", label: "引擎", icon: IconTools, keywords: "引擎 claude codex pi acp 二进制 命令 环境变量 探测" },
     ],
   },
 ];
@@ -59,7 +59,7 @@ const THEMES = [
 ];
 
 function wideSettingsTab(tab: SettingsTab): string {
-  return tab === "collab" || tab === "fusion" || tab === "pipeline" || tab === "diagnostics" ? "max-w-3xl" : tab === "assistants" ? "max-w-5xl" : "max-w-2xl";
+  return tab === "assistants" ? "max-w-4xl" : "max-w-3xl";
 }
 
 export function SettingsWorkspace() {
@@ -261,13 +261,13 @@ function GeneralTab() {
   const prefs = state.prefs;
   return (
     <div>
-      <SettingsPageHeader title="通用" description="管理界面外观、发送快捷键与新会话默认行为。" />
+      <SettingsPageHeader title="通用" description="外观、快捷键与新会话默认值。" />
       <div className="space-y-5">
         <SettingsSection title="外观与输入">
-          <SettingsRow label="界面主题" description="选择亮暗配色或跟随操作系统自动切换">
+          <SettingsRow label="界面主题">
             <SegmentedControl value={state.theme} options={THEMES} onChange={(theme) => store.setTheme(theme)} />
           </SettingsRow>
-          <SettingsRow label="发送消息快捷键" description="换行键将自动对应为 Shift+Enter 或 Enter">
+          <SettingsRow label="发送消息快捷键">
             <SegmentedControl
               value={prefs.sendKey}
               options={[{ id: "enter" as const, label: "Enter 发送" }, { id: "mod-enter" as const, label: `${MOD_KEY}Enter 发送` }]}
@@ -277,34 +277,14 @@ function GeneralTab() {
         </SettingsSection>
 
         <SettingsSection title="新会话默认值">
-          <SettingsRow label="默认交互模式" description="新建会话时的初始读写模式">
+          <SettingsRow label="默认交互模式">
             <SegmentedControl value={prefs.defaultInteractionMode} options={[{ id: "code" as const, label: "编码" }, { id: "plan" as const, label: "规划" }, { id: "fusion" as const, label: "Tandem" }]} onChange={(defaultInteractionMode) => store.updatePreferences({ defaultInteractionMode })} />
           </SettingsRow>
-          <SettingsRow label="默认执行权限" description="是否自动放行工作区内的安全开发命令">
+          <SettingsRow label="默认执行权限" description="自动放行工作区内安全命令">
             <SegmentedControl value={prefs.defaultPermissionMode} options={[{ id: "ask" as const, label: "询问" }, { id: "auto" as const, label: "自动" }]} onChange={(defaultPermissionMode) => store.updatePreferences({ defaultPermissionMode })} />
           </SettingsRow>
-          <SettingsRow label="默认工作区模式" description="新会话默认不绑定目录自由对话，或在 Git 仓库下原地/Worktree 修改">
+          <SettingsRow label="默认工作区模式">
             <SegmentedControl value={prefs.defaultWorkspaceMode} options={[{ id: "none" as const, label: "自由对话" }, { id: "project" as const, label: "本地" }, { id: "worktree" as const, label: "Worktree" }]} onChange={(defaultWorkspaceMode) => store.updatePreferences({ defaultWorkspaceMode })} />
-          </SettingsRow>
-        </SettingsSection>
-
-        <SettingsSection title="守护进程状态">
-          <SettingsRow label="连接状态">
-            <span className={state.connection === "live" ? "text-ui text-[var(--text-secondary)]" : "text-ui text-[var(--warn)]"}>
-              {state.connection === "live" ? "已连接" : state.connection === "reconnecting" ? "重连中…" : "连接中…"}
-            </span>
-          </SettingsRow>
-          <SettingsRow label="回环监听地址">
-            <span className="font-mono text-xs text-[var(--text-secondary)]">{location.origin}</span>
-          </SettingsRow>
-          <SettingsRow label="日志与问题反馈" description="查看运行日志、运行环境体检或一键导出脱敏诊断包">
-            <button
-              type="button"
-              onClick={() => store.setSettingsTab("diagnostics")}
-              className="h-8 rounded-lg border border-[var(--border)] bg-[var(--panel)] px-3 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
-            >
-              打开日志与诊断
-            </button>
           </SettingsRow>
         </SettingsSection>
 
@@ -364,11 +344,14 @@ function ShortcutsTab() {
       <div className="space-y-5">
         {groups.map((group) => (
           <SettingsSection key={group.title} title={group.title}>
-            {group.rows.map(([key, label]) => (
-              <SettingsRow key={key} label={label}>
-                <kbd className="rounded-md border border-[var(--border)] bg-[var(--panel-alt)] px-2 py-1 font-mono text-xs text-[var(--text-secondary)] surface-card">{key}</kbd>
-              </SettingsRow>
-            ))}
+            <div className="grid grid-cols-1 divide-y divide-[var(--border)] sm:grid-cols-2">
+              {group.rows.map(([key, label]) => (
+                <div key={key} className="flex min-h-12 items-center justify-between gap-3 px-4 py-2.5 sm:odd:border-r sm:odd:border-[var(--border)]">
+                  <span className="min-w-0 text-ui text-[var(--text)]">{label}</span>
+                  <kbd className="shrink-0 rounded-md border border-[var(--border)] bg-[var(--panel-alt)] px-2 py-1 font-mono text-xs text-[var(--text-secondary)] surface-card">{key}</kbd>
+                </div>
+              ))}
+            </div>
           </SettingsSection>
         ))}
       </div>
@@ -393,6 +376,7 @@ function normalizeEngineSettings(settings: EngineSettingsRecord): EngineSettings
     ...(settings.acp_args?.length ? { acp_args: settings.acp_args } : {}),
     ...(settings.acp_env && Object.keys(settings.acp_env).length ? { acp_env: settings.acp_env } : {}),
     ...(settings.magpie_url_override?.trim() ? { magpie_url_override: settings.magpie_url_override.trim() } : {}),
+    ...(settings.default_image_model ? { default_image_model: settings.default_image_model } : {}),
   };
 }
 
@@ -405,6 +389,7 @@ function EnginesTab({ registerGuard }: { registerGuard?: (handle: SettingsGuardH
   const [message, setMessage] = useState<string>();
   const [error, setError] = useState<string>();
   const [copiedEngine, setCopiedEngine] = useState<string | null>(null);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const formRef = useRef(form);
   const envRef = useRef(envText);
   const savedRef = useRef(state.discovery?.engine_settings ?? {});
@@ -427,6 +412,8 @@ function EnginesTab({ registerGuard }: { registerGuard?: (handle: SettingsGuardH
   useEffect(() => {
     store.setSettingsDirty(dirty);
   }, [dirty]);
+
+  useEffect(() => () => store.setSettingsDirty(false), []);
 
   async function save(): Promise<boolean> {
     setSaving(true);
@@ -475,7 +462,7 @@ function EnginesTab({ registerGuard }: { registerGuard?: (handle: SettingsGuardH
     <div>
       <SettingsPageHeader
         title="引擎"
-        description="查看本机 Agent 引擎探测结果并配置自定义启动路径与 ACP 进程参数。"
+        description="本机探测状态与自定义启动路径。"
         action={
           <button
             type="button"
@@ -550,27 +537,42 @@ function EnginesTab({ registerGuard }: { registerGuard?: (handle: SettingsGuardH
           </div>
         </SettingsSection>
 
-        <SettingsSection title="引擎高级配置">
-          <SettingsRow label="Claude 二进制路径" description="留空时自动探测系统 PATH 与常见安装目录">
-            <input value={form.claude_binary ?? ""} onChange={(event) => patchForm({ claude_binary: event.target.value })} placeholder="claude" className="h-8 w-56 rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] px-3 font-mono text-xs focus:border-[var(--border-strong)] focus:outline-none" />
-          </SettingsRow>
-          <SettingsRow label="Codex 二进制路径" description="留空时自动探测系统 PATH 与常见安装目录">
-            <input value={form.codex_binary ?? ""} onChange={(event) => patchForm({ codex_binary: event.target.value })} placeholder="codex" className="h-8 w-56 rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] px-3 font-mono text-xs focus:border-[var(--border-strong)] focus:outline-none" />
-          </SettingsRow>
-          <SettingsRow label="Antigravity 二进制路径" description="留空时自动探测 PATH 与 ~/.local/bin/agy">
-            <input value={form.agy_binary ?? ""} onChange={(event) => patchForm({ agy_binary: event.target.value })} placeholder="agy" className="h-8 w-56 rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] px-3 font-mono text-xs focus:border-[var(--border-strong)] focus:outline-none" />
-          </SettingsRow>
-          <SettingsRow label="ACP 启动命令" description="自定义 Agent Client Protocol 进程命令">
-            <input value={form.acp_command ?? ""} onChange={(event) => patchForm({ acp_command: event.target.value })} placeholder="agent-acp" className="h-8 w-56 rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] px-3 font-mono text-xs focus:border-[var(--border-strong)] focus:outline-none" />
-          </SettingsRow>
-          <SettingsRow label="ACP 参数" description="以空格分隔的进程启动参数">
-            <input value={(form.acp_args ?? []).join(" ")} onChange={(event) => patchForm({ acp_args: event.target.value.split(/\s+/).filter(Boolean) })} placeholder="--stdio" className="h-8 w-56 rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] px-3 font-mono text-xs focus:border-[var(--border-strong)] focus:outline-none" />
-          </SettingsRow>
-          <div className="px-4 py-3">
-            <div className="text-ui font-medium text-[var(--text)]">ACP 环境变量</div>
-            <div className="mt-1 text-xs text-[var(--muted)]">每行一个 KEY=VALUE，保存后随 ACP 进程注入</div>
-            <textarea value={envText} onChange={(event) => { setError(undefined); setMessage(undefined); setEnvText(event.target.value); }} rows={4} className="mt-3 w-full rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] px-3 py-2 font-mono text-xs focus:border-[var(--border-strong)] focus:outline-none" />
+        <SettingsSection title="高级路径与 ACP">
+          <div className="px-5 py-3">
+            <button
+              type="button"
+              aria-expanded={advancedOpen}
+              onClick={() => setAdvancedOpen((prev) => !prev)}
+              className="flex w-full items-center justify-between gap-2 text-left text-ui font-medium text-[var(--text)] cursor-pointer"
+            >
+              <span>自定义二进制路径、ACP 启动命令与环境变量</span>
+              <CollapseCaret open={advancedOpen} />
+            </button>
           </div>
+          <Collapse open={advancedOpen}>
+            <div className="divide-y divide-[var(--border)] border-t border-[var(--border)]">
+              <SettingsRow label="Claude 二进制路径" description="留空自动探测">
+                <input value={form.claude_binary ?? ""} onChange={(event) => patchForm({ claude_binary: event.target.value })} placeholder="claude" className="h-8 w-56 rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] px-3 font-mono text-xs focus:border-[var(--border-strong)] focus:outline-none" />
+              </SettingsRow>
+              <SettingsRow label="Codex 二进制路径" description="留空自动探测">
+                <input value={form.codex_binary ?? ""} onChange={(event) => patchForm({ codex_binary: event.target.value })} placeholder="codex" className="h-8 w-56 rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] px-3 font-mono text-xs focus:border-[var(--border-strong)] focus:outline-none" />
+              </SettingsRow>
+              <SettingsRow label="Antigravity 二进制路径" description="留空自动探测（含 ~/.local/bin/agy）">
+                <input value={form.agy_binary ?? ""} onChange={(event) => patchForm({ agy_binary: event.target.value })} placeholder="agy" className="h-8 w-56 rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] px-3 font-mono text-xs focus:border-[var(--border-strong)] focus:outline-none" />
+              </SettingsRow>
+              <SettingsRow label="ACP 启动命令">
+                <input value={form.acp_command ?? ""} onChange={(event) => patchForm({ acp_command: event.target.value })} placeholder="agent-acp" className="h-8 w-56 rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] px-3 font-mono text-xs focus:border-[var(--border-strong)] focus:outline-none" />
+              </SettingsRow>
+              <SettingsRow label="ACP 参数" description="空格分隔">
+                <input value={(form.acp_args ?? []).join(" ")} onChange={(event) => patchForm({ acp_args: event.target.value.split(/\s+/).filter(Boolean) })} placeholder="--stdio" className="h-8 w-56 rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] px-3 font-mono text-xs focus:border-[var(--border-strong)] focus:outline-none" />
+              </SettingsRow>
+              <div className="px-5 py-3">
+                <div className="text-ui font-medium text-[var(--text)]">ACP 环境变量</div>
+                <div className="mt-1 text-xs text-[var(--muted)]">每行一个 KEY=VALUE，保存后随 ACP 进程注入</div>
+                <textarea value={envText} onChange={(event) => { setError(undefined); setMessage(undefined); setEnvText(event.target.value); }} rows={4} className="mt-3 w-full rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] px-3 py-2 font-mono text-xs focus:border-[var(--border-strong)] focus:outline-none" />
+              </div>
+            </div>
+          </Collapse>
         </SettingsSection>
 
       </div>

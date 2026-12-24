@@ -128,3 +128,28 @@ export function computeDocumentTitle(threads: ThreadRecord[], activeThread?: Thr
   if (activeThread?.title) return `${activeThread.title} · Tomia`;
   return "Tomia";
 }
+
+export const SIDEBAR_DIR_DEFAULT_LIMIT = 6;
+
+export function selectVisibleThreadsInDir(
+  threads: ThreadRecord[],
+  options: {
+    expanded: boolean;
+    limit?: number;
+    activeThreadId?: string | null;
+    unreadIds?: Set<string>;
+  },
+): { visible: ThreadRecord[]; hiddenCount: number } {
+  const limit = options.limit ?? SIDEBAR_DIR_DEFAULT_LIMIT;
+  if (options.expanded || threads.length <= limit) {
+    return { visible: threads, hiddenCount: 0 };
+  }
+  const visible = threads.filter((thread, index) => {
+    if (index < limit) return true;
+    if (options.activeThreadId && thread.id === options.activeThreadId) return true;
+    if (thread.status === "RUNNING" || thread.status === "WAITING_APPROVAL" || thread.status === "WAITING_INPUT") return true;
+    if (options.unreadIds?.has(thread.id)) return true;
+    return false;
+  });
+  return { visible, hiddenCount: Math.max(0, threads.length - visible.length) };
+}

@@ -8,10 +8,102 @@ export function toolCategory(item: ThreadItemRecord): string {
   return typeof item.data.category === "string" ? item.data.category : classifyTool(String(item.data.name ?? ""));
 }
 
-export function isExploreTool(item: ThreadItemRecord): boolean {
-  if (item.kind !== "tool") return false;
+const BARE_SHELL_NAMES = new Set(["bash", "shell", "exec", "execute", "commandexecution", "run_command", "run command", "powershell", "command", "tool"]);
+const MUTATING_SHELL_RE = /(?:>>?|\b(?:rm|mv|cp|mkdir|rmdir|touch|chmod|chown|tee|dd|kill|pkill|curl\s+-X|wget\s+-O)\b|sed\s+-i|git\s+(?:add|commit|push|pull|fetch|checkout|switch|merge|rebase|reset|stash|clean|branch\s+-[dDmM]|worktree\s+(?:add|remove)))/i;
+
+function stripOuterQuotes(value: string): string {
+  const trimmed = value.trim();
+  if (trimmed.length >= 2) {
+    const first = trimmed[0];
+    const last = trimmed[trimmed.length - 1];
+    if ((first === "'" && last === "'") || (first === '"' && last === '"')) return trimmed.slice(1, -1).trim();
+  }
+  return trimmed;
+}
+
+function unwrapShellCommand(raw: string): string {
+  let cmd = raw.replace(/\s+/g, " ").trim();
+  for (let i = 0; i < 3; i++) {
+    const posix = cmd.match(/^(?:\/(?:usr\/)?(?:local\/)?bin\/)?(?:z|ba|da|a)?sh\s+-[a-z]*c\s+([\s\S]+)$/i);
+    if (posix?.[1]) { cmd = stripOuterQuotes(posix[1]); continue; }
+    const winCmd = cmd.match(/^cmd(?:\.exe)?\s+(?:\/[a-z]\s+)*\/c\s+([\s\S]+)$/i);
+    if (winCmd?.[1]) { cmd = stripOuterQuotes(winCmd[1]); continue; }
+    const ps = cmd.match(/^(?:powershell|pwsh)(?:\.exe)?\s+(?:-[a-z]+\s+)*-(?:command|c)\s+([\s\S]+)$/i);
+    if (ps?.[1]) { cmd = stripOuterQuotes(ps[1]); continue; }
+    break;
+  }
+  cmd = cmd.replace(/^(?:cd\s+(?:'[^']*'|"[^"]*"|\S+)\s*(?:&&|;)\s*)+/i, "");
+  cmd = cmd.replace(/^(?:[A-Za-z_][A-Za-z0-9_]*=(?:'[^']*'|"[^"]*"|\S*)\s+)+/, "");
+  return cmd.trim();
+}
+
+export function shellCommandIntent(rawCommand: string): { label: string; exploreKind?: "read" | "search" } | undefined {
+  const full = rawCommand.replace(/\s+/g, " ").trim();
+  if (!full) return undefined;
+  const cmd = unwrapShellCommand(full);
+  const readOnlySafe = !MUTATING_SHELL_RE.test(full);
+  if (/^(?:ls|dir|tree|find|fd)\b/i.test(cmd)) return { label: "浏览目录结构", ...(readOnlySafe ? { exploreKind: "search" as const } : {}) };
+  if (/^(?:grep|egrep|fgrep|rg|ag|git\s+grep)\b/i.test(cmd)) return { label: "搜索代码引用", ...(readOnlySafe ? { exploreKind: "search" as const } : {}) };
+  if (/^(?:cat|head|tail|nl|bat|wc|sed\s+-n)\b/i.test(cmd)) return { label: "查阅文件内容", ...(readOnlySafe ? { exploreKind: "read" as const } : {}) };
+  if (/^git\s+status\b/i.test(cmd)) return { label: "查看仓库状态", ...(readOnlySafe ? { exploreKind: "read" as const } : {}) };
+  if (/^git\s+(?:diff|show)\b/i.test(cmd)) return { label: "查看代码变更", ...(readOnlySafe ? { exploreKind: "read" as const } : {}) };
+  if (/^git\s+(?:log|tag|branch(?:\s|$)(?!-[dDmM]))\b/i.test(cmd)) return { label: "查看仓库历史", ...(readOnlySafe ? { exploreKind: "read" as const } : {}) };
+  if (/^git\s+/i.test(cmd)) return { label: "执行 Git 操作" };
+  if (/(?:^|&&\s*|;\s*)(?:npm\s+(?:test|run\s+test)|pnpm\s+test|yarn\s+test|npx\s+(?:vitest|jest|tsx\s+--test)|pytest|go\s+test|cargo\s+test)\b/i.test(cmd)) return { label: "运行测试" };
+  if (/(?:^|&&\s*|;\s*)(?:npm\s+run\s+build|pnpm\s+(?:run\s+)?build|yarn\s+build|vite\s+build|tsc(?:\s|$)|go\s+build|cargo\s+build)\b/i.test(cmd)) return { label: "执行构建" };
+  if (/(?:^|&&\s*|;\s*)(?:npm\s+run\s+(?:check|typecheck|lint)|pnpm\s+(?:run\s+)?(?:check|typecheck|lint)|eslint|ruff|flake8|cargo\s+check)\b/i.test(cmd)) return { label: "运行代码检查" };
+  if (/^(?:npm|pnpm|yarn|bun)\s+(?:install|ci|add|remove)\b/i.test(cmd)) return { label: "管理项目依赖" };
+  if (/^(?:pgrep|ps|lsof|which|command\s+-v|uname|sw_vers|pwd|echo|node\s+-v|npm\s+-v|python3?\s+--version)\b/i.test(cmd)) return { label: "检查运行环境", ...(readOnlySafe ? { exploreKind: "read" as const } : {}) };
+  return undefined;
+}
+
+function isSyntheticShellSummary(text: string, name: string, command: string): boolean {
+  const lower = text.toLowerCase();
+  if (BARE_SHELL_NAMES.has(lower)) return true;
+  if (name && lower === name.toLowerCase()) return true;
+  if (command && text === command) return true;
+  if (name && lower.startsWith(`${name.toLowerCase()}:`)) return true;
+  const colon = text.match(/^([A-Za-z0-9_.-]+):\s*([\s\S]+)$/);
+  if (colon) {
+    const prefix = colon[1]!.toLowerCase();
+    const rest = colon[2]!.trim();
+    if (BARE_SHELL_NAMES.has(prefix)) return true;
+    if (command && (rest === command || (rest.length >= 60 && command.startsWith(rest.slice(0, 110))))) return true;
+  }
+  return false;
+}
+
+export function shellDisplayLabel(item: ThreadItemRecord): string {
+  const name = String(item.data.name ?? "").trim();
+  const command = String(item.data.command ?? "").replace(/\s+/g, " ").trim();
+  const candidates = [item.data.summary, item.data.description, item.data.title];
+  for (const raw of candidates) {
+    if (typeof raw !== "string") continue;
+    const text = raw.replace(/\s+/g, " ").trim();
+    if (!text) continue;
+    if (isSyntheticShellSummary(text, name, command)) continue;
+    return text;
+  }
+  const intent = command ? shellCommandIntent(command) : undefined;
+  if (intent) return intent.label;
+  return "执行终端命令";
+}
+
+function exploreItemKind(item: ThreadItemRecord): "read" | "search" | undefined {
+  if (item.kind !== "tool") return undefined;
   const category = toolCategory(item);
-  return category === "read" || category === "search";
+  if (category === "read" || category === "search") return category;
+  if (category === "shell") {
+    const failed = item.data.status === "interrupted" || (typeof item.data.exit_code === "number" && item.data.exit_code !== 0);
+    if (failed) return undefined;
+    const command = String(item.data.command ?? item.data.summary ?? "");
+    return shellCommandIntent(command)?.exploreKind;
+  }
+  return undefined;
+}
+
+export function isExploreTool(item: ThreadItemRecord): boolean {
+  return exploreItemKind(item) !== undefined;
 }
 
 export function isTodoTool(item: ThreadItemRecord): boolean {
@@ -42,14 +134,27 @@ export function toolItemPath(item: ThreadItemRecord, cwd?: string): string {
 }
 
 export function summarizeExploreGroup(items: ThreadItemRecord[], cwd?: string): string {
-  const reads = items.filter((item) => toolCategory(item) === "read");
-  const searches = items.filter((item) => toolCategory(item) === "search");
-  const firstPath = reads[0] ? toolItemPath(reads[0], cwd) : "";
+  const nativeReads = items.filter((item) => toolCategory(item) === "read");
+  const nativeSearches = items.filter((item) => toolCategory(item) === "search");
+  const shellItems = items.filter((item) => toolCategory(item) === "shell");
+  const shellReads = shellItems.filter((item) => exploreItemKind(item) === "read");
+  const shellSearches = shellItems.filter((item) => exploreItemKind(item) === "search");
+  const firstPath = nativeReads[0] ? toolItemPath(nativeReads[0], cwd) : "";
   const parts: string[] = [];
-  if (reads.length === 1) parts.push(`查阅了 ${firstPath}`);
-  else if (reads.length > 1) parts.push(`查阅了 ${baseName(firstPath)} 等 ${reads.length} 个文件`);
-  if (searches.length === 1) parts.push(`搜索了 ${String(searches[0]?.data.pattern ?? toolItemPath(searches[0]!, cwd) ?? "引用")}`);
-  else if (searches.length > 1) parts.push(`搜索了 ${searches.length} 处引用`);
+  if (nativeReads.length === 1) parts.push(`查阅了 ${firstPath}`);
+  else if (nativeReads.length > 1) parts.push(`查阅了 ${baseName(firstPath)} 等 ${nativeReads.length} 个文件`);
+  if (nativeSearches.length === 1) parts.push(`搜索了 ${String(nativeSearches[0]?.data.pattern ?? toolItemPath(nativeSearches[0]!, cwd) ?? "引用")}`);
+  else if (nativeSearches.length > 1) parts.push(`搜索了 ${nativeSearches.length} 处引用`);
+  if (shellItems.length > 0 && nativeReads.length === 0 && nativeSearches.length === 0) {
+    if (shellItems.length === 1) return shellDisplayLabel(shellItems[0]!);
+    const sParts: string[] = [];
+    if (shellReads.length > 0) sParts.push(`查阅 ${shellReads.length} 项`);
+    if (shellSearches.length > 0) sParts.push(`搜索 ${shellSearches.length} 项`);
+    return `探索代码库（${sParts.join("，") || `${shellItems.length} 步`}）`;
+  }
+  if (shellItems.length > 0) {
+    parts.push(`探索了 ${shellItems.length} 处`);
+  }
   return parts.join("，") || `查阅了 ${items.length} 个文件`;
 }
 
@@ -136,7 +241,7 @@ export function summarizeTraceHeader(items: ThreadItemRecord[], cwd?: string, li
       } else if (item.kind === "tool") {
         const category = toolCategory(item);
         const path = toolItemPath(item, cwd);
-        if (category === "shell") latestSummary = `执行 ${String(item.data.command ?? item.data.summary ?? item.data.name ?? "")}`;
+        if (category === "shell") latestSummary = shellDisplayLabel(item);
         else if (category === "edit") latestSummary = `${/^Write\b/i.test(String(item.data.name ?? "")) ? "写入" : "编辑"} ${path}`;
         else if (category === "read") latestSummary = `查阅 ${path}`;
         else if (category === "search") latestSummary = `搜索 ${String(item.data.pattern ?? path)}`;

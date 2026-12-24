@@ -5,7 +5,7 @@ import { buildConversationTurns, filterOutlineTurns, shouldShowOutline } from ".
 import { formatUserMessageText, parseUserMessageText } from "../src/ui/messageUtils.js";
 import type { ThreadItemRecord } from "../src/types.js";
 import { classifyTool, extractToolCompleteMeta, extractToolStartMeta, toRelativeWorkspacePath } from "../src/tool-meta.js";
-import { groupTimelineEntries, isExploreTool, isTodoTool, resolvePendingApprovalQueue, summarizeExploreGroup } from "../src/ui/timelineUtils.js";
+import { groupTimelineEntries, isExploreTool, isTodoTool, resolvePendingApprovalQueue, shellCommandIntent, shellDisplayLabel, summarizeExploreGroup } from "../src/ui/timelineUtils.js";
 
 
 
@@ -120,6 +120,68 @@ test("timeline grouping merges only consecutive explore tools and summarizes rea
   assert.equal(summarizeExploreGroup([rows[0]!, rows[1]!], "/repo"), "查阅了 a.ts 等 2 个文件");
   assert.equal(summarizeExploreGroup([rows[2]!], "/repo"), "搜索了 needle");
   assert.equal(summarizeExploreGroup([rows[0]!, rows[1]!, rows[2]!], "/repo"), "查阅了 a.ts 等 2 个文件，搜索了 needle");
+});
+
+test("read-only shell commands map to intent labels and fold into explore groups while mutations stay separate", () => {
+  assert.equal(shellCommandIntent("ls -la")?.label, "浏览目录结构");
+  assert.equal(shellCommandIntent("rg -n foo src/")?.label, "搜索代码引用");
+  assert.equal(shellCommandIntent("cat src/app.ts")?.exploreKind, "read");
+  assert.equal(shellCommandIntent("grep foo > out.txt")?.exploreKind, undefined);
+  assert.equal(shellCommandIntent("npm test")?.label, "运行测试");
+  assert.equal(shellCommandIntent("cd /repo && git diff")?.exploreKind, "read");
+
+  const withSummary = item(1, "tool", { name: "Bash", category: "shell", command: "grep -rn foo src", summary: "查找鉴权入口", status: "done" });
+  assert.equal(shellDisplayLabel(withSummary), "查找鉴权入口");
+
+  const rows = [
+    item(1, "tool", { name: "Bash", category: "shell", command: "ls -la", status: "done" }),
+    item(2, "tool", { name: "Bash", category: "shell", command: "grep -rn needle src", status: "done" }),
+    item(3, "tool", { name: "Bash", category: "shell", command: "npm test", status: "done" }),
+    item(4, "tool", { name: "Bash", category: "shell", command: "ls -la", status: "done", exit_code: 2 }),
+  ];
+  assert.equal(isExploreTool(rows[0]!), true);
+  assert.equal(isExploreTool(rows[2]!), false);
+  assert.equal(isExploreTool(rows[3]!), false);
+  const grouped = groupTimelineEntries(rows);
+  assert.deepEqual(grouped.map((entry) => entry.type), ["explore", "single", "single"]);
+  assert.equal(summarizeExploreGroup([rows[0]!, rows[1]!]), "探索代码库（搜索 2 项）");
+});
+
+test("cross-engine shell start metadata preserves descriptions and strips synthetic command prefixes", () => {
+  const claudeMeta = extractToolStartMeta("Bash", { command: "grep -rn auth src", description: "搜索鉴权代码" }, "/repo");
+  assert.equal(claudeMeta.summary, "搜索鉴权代码");
+  assert.equal(shellDisplayLabel(item(1, "tool", { name: "Bash", ...claudeMeta, status: "done" })), "搜索鉴权代码");
+
+  const agyMeta = extractToolStartMeta("run_command", { CommandLine: "ls -la", toolSummary: "列出工作区目录" }, "/repo");
+  assert.equal(agyMeta.summary, "列出工作区目录");
+  assert.equal(shellDisplayLabel(item(2, "tool", { name: "run_command", ...agyMeta, status: "done" })), "列出工作区目录");
+
+  const codexMeta = extractToolStartMeta("commandExecution", { command: ["/bin/zsh", "-lc", "rg -n foo src"] }, "/repo");
+  assert.equal(codexMeta.summary, "commandExecution");
+  const codexItem = item(3, "tool", { name: "commandExecution", ...codexMeta, status: "done" });
+  assert.equal(shellDisplayLabel(codexItem), "搜索代码引用");
+  assert.equal(isExploreTool(codexItem), true);
+
+  const piMeta = extractToolStartMeta("bash", { command: "cat src/a.ts" }, "/repo");
+  assert.equal(piMeta.summary, "bash");
+  const piItem = item(4, "tool", { name: "bash", ...piMeta, status: "done" });
+  assert.equal(shellDisplayLabel(piItem), "查阅文件内容");
+  assert.equal(isExploreTool(piItem), true);
+
+  const acpMeta = extractToolStartMeta("execute", { command: "npm test", title: "运行单元测试" }, "/repo");
+  assert.equal(acpMeta.category, "shell");
+  assert.equal(acpMeta.summary, "运行单元测试");
+  const acpItem = item(5, "tool", { name: "execute", ...acpMeta, status: "done" });
+  assert.equal(shellDisplayLabel(acpItem), "运行单元测试");
+  assert.equal(isExploreTool(acpItem), false);
+
+  const longCmd = `grep -rn "very_long_pattern_${"x".repeat(130)}" src/`;
+  const legacyItem = item(6, "tool", { name: "Bash", category: "shell", command: longCmd, summary: `Bash: ${longCmd.slice(0, 120)}`, status: "done" });
+  assert.equal(shellDisplayLabel(legacyItem), "搜索代码引用");
+
+  assert.equal(shellCommandIntent('/bin/bash -c "git status --short"')?.exploreKind, "read");
+  assert.equal(shellCommandIntent('cmd.exe /d /s /c "dir /b"')?.label, "浏览目录结构");
+  assert.equal(shellCommandIntent('powershell -NoProfile -Command "cat README.md"')?.exploreKind, "read");
 });
 
 test("conversation outline groups leading items turns headings approvals and errors", () => {

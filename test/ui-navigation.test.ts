@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { parseRoute, sameRoute, serializeRoute } from "../src/ui/router.js";
 import { reconcileBootstrapRoute, routeViewPatch } from "../src/ui/storeNavigation.js";
 import type { AppRoute, WorkbenchRoute } from "../src/ui/router.js";
+import { selectVisibleThreadsInDir } from "../src/ui/turnInsights.js";
 import type { TaskRecord, ThreadRecord } from "../src/types.js";
 
 test("navigation routes parse serialize and compare safely", () => {
@@ -101,6 +102,38 @@ test("bootstrap reconciliation and route patches preserve restore context safely
     { open: true, maximized: false, content: { kind: "collab_doc", threadId: "th-1", itemSeq: 7, title: "终审报告" } },
   );
   assert.deepEqual(switched.patch.inspector?.content, { kind: "diff" });
+});
+
+test("selectVisibleThreadsInDir caps idle history at 6 while keeping active running waiting and unread threads", () => {
+  const make = (id: string, status: ThreadRecord["status"] = "IDLE"): ThreadRecord => ({ id, status } as ThreadRecord);
+  const threads = [
+    make("t1"), make("t2"), make("t3"), make("t4"), make("t5"), make("t6"),
+    make("t7-idle"),
+    make("t8-selected"),
+    make("t9-running", "RUNNING"),
+    make("t10-waiting", "WAITING_APPROVAL"),
+    make("t11-unread"),
+    make("t12-idle"),
+  ];
+
+  const collapsed = selectVisibleThreadsInDir(threads, {
+    expanded: false,
+    activeThreadId: "t8-selected",
+    unreadIds: new Set(["t11-unread"]),
+  });
+  assert.deepEqual(
+    collapsed.visible.map((t) => t.id),
+    ["t1", "t2", "t3", "t4", "t5", "t6", "t8-selected", "t9-running", "t10-waiting", "t11-unread"],
+  );
+  assert.equal(collapsed.hiddenCount, 2);
+
+  const expanded = selectVisibleThreadsInDir(threads, { expanded: true });
+  assert.equal(expanded.visible.length, 12);
+  assert.equal(expanded.hiddenCount, 0);
+
+  const exact = selectVisibleThreadsInDir(threads.slice(0, 6), { expanded: false });
+  assert.equal(exact.visible.length, 6);
+  assert.equal(exact.hiddenCount, 0);
 });
 
 

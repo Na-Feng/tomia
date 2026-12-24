@@ -65,6 +65,7 @@ export function PolicySettingsTab({ registerGuard }: { registerGuard?: (handle: 
   const [newKind, setNewKind] = useState<ApprovalRuleMatchKind>("command_prefix");
   const [newAction, setNewAction] = useState<"allow" | "deny">("allow");
   const [newScope, setNewScope] = useState<ApprovalRuleScope>("project");
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const snapshotRef = useRef(snapshot);
   const dirtyRef = useRef(false);
@@ -116,6 +117,8 @@ export function PolicySettingsTab({ registerGuard }: { registerGuard?: (handle: 
   useEffect(() => {
     store.setSettingsDirty(dirty);
   }, [dirty]);
+
+  useEffect(() => () => store.setSettingsDirty(false), []);
 
   async function save(): Promise<boolean> {
     const current = draftRef.current;
@@ -188,9 +191,17 @@ export function PolicySettingsTab({ registerGuard }: { registerGuard?: (handle: 
 
   return (
     <div>
-      <SettingsPageHeader title="审批与策略" description="管理审批记忆；基础安全策略主要服务无人值守流水线，谨慎修改。" />
+      <SettingsPageHeader
+        title="审批与策略"
+        description="管理审批记忆与全局安全边界。"
+        action={currentProjectRoot ? (
+          <span title={currentProjectRoot} className="inline-flex h-7 max-w-56 items-center truncate rounded-md border border-[var(--border)] bg-[var(--panel-alt)] px-2.5 font-mono text-xs text-[var(--muted)]">
+            {currentProjectRoot.split(/[\\/]/).filter(Boolean).at(-1) ?? currentProjectRoot}
+          </span>
+        ) : undefined}
+      />
       <div className="space-y-5">
-        <SettingsSection title="审批记忆" description="审批卡片中保存的规则会出现在这里；拒绝规则永远优先，项目规则只在对应项目根目录生效。">
+        <SettingsSection title="审批记忆" description="拒绝规则永远优先，项目规则仅在该目录生效。">
           <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
             <div className="text-ui text-[var(--text-secondary)]">
               {snapshot.rules.length === 0 ? "暂无规则" : `${enabledCount} 条启用 / ${snapshot.rules.length} 条规则`}
@@ -219,11 +230,20 @@ export function PolicySettingsTab({ registerGuard }: { registerGuard?: (handle: 
                 </label>
                 <button
                   type="button"
-                  aria-label="删除审批规则"
-                  onClick={() => void mutateRules(() => rpc("policy.rules.delete", { id: rule.id }))}
-                  className="flex h-7 w-7 items-center justify-center rounded-md text-[var(--muted)] transition-colors hover:bg-[var(--err-soft)] hover:text-[var(--err)] cursor-pointer"
+                  aria-label={confirmDeleteId === rule.id ? "确认删除审批规则" : "删除审批规则"}
+                  onBlur={() => setConfirmDeleteId((id) => (id === rule.id ? null : id))}
+                  onClick={() => {
+                    if (confirmDeleteId === rule.id) {
+                      setConfirmDeleteId(null);
+                      void mutateRules(() => rpc("policy.rules.delete", { id: rule.id }));
+                    } else {
+                      setConfirmDeleteId(rule.id);
+                    }
+                  }}
+                  className={`flex h-7 items-center justify-center gap-1 rounded-md px-2 text-xs transition-colors cursor-pointer ${confirmDeleteId === rule.id ? "bg-[var(--err-soft)] text-[var(--err)] font-medium" : "text-[var(--muted)] hover:bg-[var(--err-soft)] hover:text-[var(--err)]"}`}
                 >
                   <IconTrash size={14} />
+                  {confirmDeleteId === rule.id && <span>确认</span>}
                 </button>
                 {rule.scope === "project" && rule.project_root ? <div className="w-full truncate pl-1 font-mono text-2xs text-[var(--muted)]">{rule.project_root}</div> : null}
               </div>
@@ -267,7 +287,7 @@ export function PolicySettingsTab({ registerGuard }: { registerGuard?: (handle: 
           </div>
         </SettingsSection>
 
-        <SettingsSection title="基础安全策略" description="守护进程级硬边界，对所有绑定目录生效；日常交互优先使用审批记忆。">
+        <SettingsSection title="基础安全策略" description="全局硬边界，对所有绑定目录生效。">
           <div className="px-4 py-3">
             <button
               type="button"
@@ -288,22 +308,22 @@ export function PolicySettingsTab({ registerGuard }: { registerGuard?: (handle: 
                   这是全局硬边界，不是当前选中项目的独立配置；过严的网络或路径规则会同时影响交互会话、Ensemble 与流水线。
                 </div>
                 <div className="grid gap-3 md:grid-cols-2">
-                  <PolicyTextArea label="允许命令" description="每行一个命令通配模式" value={allowText} rows={4} onChange={(value) => { setMessage(undefined); setError(undefined); setAllowText(value); }} />
-                  <PolicyTextArea label="拒绝命令" description="拒绝命令优先于所有允许规则" value={denyText} rows={4} onChange={(value) => { setMessage(undefined); setError(undefined); setDenyText(value); }} />
-                  <PolicyTextArea label="受保护路径" description="用户允许规则永远不能绕过这些路径" value={protectedText} rows={3} onChange={(value) => { setMessage(undefined); setError(undefined); setProtectedText(value); }} />
-                  <PolicyTextArea label="允许网络域名" description="命令中出现的其他 HTTP 域名会被直接拒绝" value={domainsText} rows={3} onChange={(value) => { setMessage(undefined); setError(undefined); setDomainsText(value); }} />
+                  <PolicyTextArea label="允许命令" description="每行一个通配模式" value={allowText} rows={4} onChange={(value) => { setMessage(undefined); setError(undefined); setAllowText(value); }} />
+                  <PolicyTextArea label="拒绝命令" description="优先于允许规则" value={denyText} rows={4} onChange={(value) => { setMessage(undefined); setError(undefined); setDenyText(value); }} />
+                  <PolicyTextArea label="受保护路径" description="无法被允许规则绕过" value={protectedText} rows={3} onChange={(value) => { setMessage(undefined); setError(undefined); setProtectedText(value); }} />
+                  <PolicyTextArea label="允许网络域名" description="其他域名会被拒绝" value={domainsText} rows={3} onChange={(value) => { setMessage(undefined); setError(undefined); setDomainsText(value); }} />
                 </div>
               </div>
-              <SettingsRow label="未知命令默认行为" description="没有被基础策略或用户规则覆盖时如何处理">
+              <SettingsRow label="未知命令默认行为">
                 <SegmentedControl value={unknownCommand} options={[{ id: "escalate" as const, label: "询问" }, { id: "allow" as const, label: "允许" }, { id: "deny" as const, label: "拒绝" }]} onChange={(value) => { setMessage(undefined); setUnknownCommand(value); }} />
               </SettingsRow>
               {unknownCommand === "allow" ? <div className="px-4 py-2 text-xs text-[var(--warn)]">允许未知命令会显著降低安全性，仅建议在隔离测试环境使用。</div> : null}
-              <SettingsRow label="人工审批超时" description="等待人工处理超过该时长后执行超时策略">
+              <SettingsRow label="人工审批超时">
                 <select value={timeoutAfter} onChange={(event) => { setMessage(undefined); setTimeoutAfter(event.target.value); }} aria-label="人工审批超时时长" className="h-8 rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] px-2 text-xs focus:border-[var(--border-strong)] focus:outline-none">
                   {["30s", "2m", "5m", "30m", "1h"].map((value) => <option key={value} value={value}>{value}</option>)}
                 </select>
               </SettingsRow>
-              <SettingsRow label="超时后行为" description="等待会持续保留审批，允许或拒绝会自动收口">
+              <SettingsRow label="超时后行为">
                 <SegmentedControl value={timeoutThen} options={[{ id: "deny" as const, label: "拒绝" }, { id: "allow" as const, label: "允许" }, { id: "wait" as const, label: "等待" }]} onChange={(value) => { setMessage(undefined); setTimeoutThen(value); }} />
               </SettingsRow>
             </>

@@ -122,7 +122,7 @@ function effortBadge(effort: string) {
 }
 
 export function PipelineSettingsTab({ registerGuard }: { registerGuard?: (handle: SettingsGuardHandle | null) => void }) {
-  const state = useWorkbenchSelector((s) => ({ pipelineConfig: s.pipelineConfig, discovery: s.discovery }), shallowEqual);
+  const state = useWorkbenchSelector((s) => ({ pipelineConfig: s.pipelineConfig, discovery: s.discovery, project: s.project }), shallowEqual);
   const configPipeline = state.pipelineConfig?.pipeline ?? null;
   const baseSnapshot = useRef<PipelineSpec | null>(configPipeline ? clonePipeline(configPipeline) : null);
   const [draft, setDraft] = useState<PipelineSpec | null>(baseSnapshot.current ? clonePipeline(baseSnapshot.current) : null);
@@ -291,6 +291,11 @@ export function PipelineSettingsTab({ registerGuard }: { registerGuard?: (handle
         description="配置流水线角色模型、阶段门禁流转与运行预算。"
         action={(
           <div className="flex h-8 items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--panel)] px-3 text-xs surface-card">
+            {state.project && (
+              <span title={state.project} className="max-w-36 truncate font-mono text-[var(--muted)]">
+                {state.project.split(/[\\/]/).filter(Boolean).at(-1) ?? state.project}
+              </span>
+            )}
             <span className="max-w-36 truncate font-medium text-[var(--text)]">{draft.name}</span>
             <span className={`rounded-full px-2 py-1 text-xs ${initialized ? "bg-[var(--ok-soft)] text-[var(--ok)]" : "bg-[var(--warn-soft)] text-[var(--warn)]"}`}>{initialized ? "已初始化" : "未初始化"}</span>
           </div>
@@ -345,7 +350,7 @@ export function PipelineSettingsTab({ registerGuard }: { registerGuard?: (handle
           </div>
         </section>
 
-        <SettingsSection title="流水线角色" description="点击模型快速切换，权限、沙箱与系统提示词收起在高级配置中。">
+        <SettingsSection title="流水线角色">
           <div className="grid grid-cols-1 divide-y divide-[var(--border)]">
             {roleEntries.map(([id, role]) => (
               <PipelineRoleRow
@@ -371,7 +376,7 @@ export function PipelineSettingsTab({ registerGuard }: { registerGuard?: (handle
           )}
         </SettingsSection>
 
-        <SettingsSection title="阶段与门禁" description="直观查看每阶段流转规则，调整最大回环与门禁检查命令。">
+        <SettingsSection title="阶段与门禁">
           <div className="divide-y divide-[var(--border)]">
             {draft.stages.map((stage, stageIndex) => {
               const focused = focusedStageId === stage.id;
@@ -413,8 +418,8 @@ export function PipelineSettingsTab({ registerGuard }: { registerGuard?: (handle
           </div>
         </SettingsSection>
 
-        <SettingsSection title="预算与升级策略" description="控制单次流水线资源上限与异常升级路径。">
-          <SettingsRow label="默认升级目标" description="任务反复失败或权限无法自动判定时的升级路径">
+        <SettingsSection title="预算与升级策略">
+          <SettingsRow label="默认升级目标">
             <SegmentedControl
               value={draft.defaults.escalate_to}
               options={[{ id: "human" as const, label: "人工处理" }, { id: "lead" as const, label: "Lead" }, { id: "skip" as const, label: "跳过" }]}

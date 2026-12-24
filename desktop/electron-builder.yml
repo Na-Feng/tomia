@@ -27,6 +27,22 @@ extraResources:
     to: trayTemplate.png
   - from: build/trayTemplate@2x.png
     to: trayTemplate@2x.png
+  - from: build/pet-idle.webp
+    to: pet-idle.webp
+  - from: build/pet-working.webp
+    to: pet-working.webp
+  - from: build/pet-waiting.webp
+    to: pet-waiting.webp
+  - from: build/pet-done.webp
+    to: pet-done.webp
+  - from: build/pet-error.webp
+    to: pet-error.webp
+  - from: build/pet-offline.webp
+    to: pet-offline.webp
+  - from: build/pet-spritesheet.webp
+    to: pet-spritesheet.webp
+  - from: build/pet-manifest.json
+    to: pet-manifest.json
 mac:
   icon: build/icon.icns
   category: public.app-category.developer-tools

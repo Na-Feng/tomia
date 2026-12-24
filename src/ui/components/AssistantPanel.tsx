@@ -32,7 +32,7 @@ export function AssistantPanel() {
     try { await fn(); } catch (err) { setError(err instanceof Error ? err.message : String(err)); } finally { setBusy(false); }
   }
 
-  if (runs.length === 0) return <MascotEmpty name="scene-team" size={80} title="本会话还没有助手运行" description="在输入框用「助手」唤起一个或多个助手。" className="p-4" />;
+  if (runs.length === 0) return <MascotEmpty name="scene-team" size={80} title="暂无助手运行" description="在输入框选择助手唤起" className="p-4" />;
 
   return (
     <div className="flex h-full min-h-0 flex-col">

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ASSISTANT_LIMITS } from "../../assistant-schemas";
 import type { AssistantAvatar, AssistantRecord, AssistantTone } from "../../types";
 import { uploadImage } from "../api";
@@ -138,6 +138,12 @@ export function AssistantsSettingsTab({ registerGuard }: { registerGuard: (handl
   }
 
   registerGuard({ isDirty: () => dirty, save, discard });
+
+  useEffect(() => {
+    store.setSettingsDirty(dirty);
+  }, [dirty]);
+
+  useEffect(() => () => store.setSettingsDirty(false), []);
 
   async function toggleEnabled(record: AssistantListItem, enabled: boolean) {
     setTogglingId(record.id);

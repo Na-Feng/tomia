@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { IconCopy, IconRefresh } from "../icons";
 import { rpc } from "../api";
 import { pushToast } from "../toast";
-import { SETTINGS_INPUT, SettingsPageHeader, SettingsRow, SettingsSection, Switch } from "./SettingsPrimitives";
+import { SegmentedControl, SETTINGS_INPUT, SettingsPageHeader, SettingsRow, SettingsSection, Switch } from "./SettingsPrimitives";
+import { RemoteConnectionsSection } from "./RemoteConnectionsSection";
 
 interface LanAddress {
   ip: string;
@@ -50,6 +51,7 @@ function formatRemaining(expiresAt: string, now: number): string {
 }
 
 export function LanAccessSettingsTab() {
+  const [subTab, setSubTab] = useState<"clients" | "host">("clients");
   const [status, setStatus] = useState<LanStatus | null>(null);
   const [devices, setDevices] = useState<LanDevice[]>([]);
   const [pairInfo, setPairInfo] = useState<PairCodePayload | null>(null);
@@ -194,37 +196,54 @@ export function LanAccessSettingsTab() {
   }
 
   const running = Boolean(status?.enabled && status?.running);
+  const listenerDirty = Boolean(status && (nameInput.trim() !== status.display_name || portInput.trim() !== String(status.port)));
   const expiresAt = pairInfo?.expires_at ?? status?.active_pair_code?.expires_at;
   const remainingText = expiresAt ? formatRemaining(expiresAt, now) : null;
 
   return (
     <div>
       <SettingsPageHeader
-        title="局域网控制"
-        description="开启独立 HTTPS TLS 监听器，允许同一局域网（或 Tailscale 私网）内的另一台 Tomia 经 6 位配对码安全控制本机工作台。"
+        title="远程与连接"
+        description="管理远端电脑连接与本机局域网共享。"
         action={(
-          <button
-            type="button"
-            onClick={() => void load()}
-            className="flex h-8 items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--panel)] px-3 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
-          >
-            <IconRefresh size={14} />
-            刷新
-          </button>
+          <div className="flex items-center gap-2">
+            <SegmentedControl
+              value={subTab}
+              options={[
+                { id: "clients" as const, label: "远端设备" },
+                { id: "host" as const, label: running ? `共享本机 · 运行中` : "共享本机" },
+              ]}
+              onChange={setSubTab}
+            />
+            {subTab === "host" && (
+              <button
+                type="button"
+                onClick={() => void load()}
+                className="flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--panel)] px-3 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
+              >
+                <IconRefresh size={14} />
+                刷新
+              </button>
+            )}
+          </div>
         )}
       />
 
-      {error && (
-        <div className="mb-5 rounded-xl border border-[var(--err)]/40 bg-[var(--err-soft)] px-4 py-3 text-ui text-[var(--err)]">
-          {error}
-        </div>
-      )}
+      {subTab === "clients" ? (
+        <RemoteConnectionsSection />
+      ) : (
+        <>
+          {error && (
+            <div className="mb-5 rounded-xl border border-[var(--err)]/40 bg-[var(--err-soft)] px-4 py-3 text-ui text-[var(--err)]">
+              {error}
+            </div>
+          )}
 
-      <div className="space-y-5">
-        <SettingsSection title="共享状态" description="默认关闭；关闭后立即释放端口并断开全部远端连接，不影响本机正在进行的会话。">
+          <div className="space-y-5">
+        <SettingsSection title="共享状态" description="关闭后立即断开全部远端连接，不影响本机会话。">
           <SettingsRow
             label="允许局域网内其他设备控制本机"
-            description={running ? `运行中 · 端口 ${status?.port} · 仅放行私网来源 IP（MCP 与本地 Socket 仍锁定本机）` : "未开启 · 仅监听 127.0.0.1 回环地址"}
+            description={running ? `运行中 · :${status?.port} · 仅私网可连` : "未开启 · 仅本机可连"}
           >
             <Switch
               checked={Boolean(status?.enabled)}
@@ -233,15 +252,27 @@ export function LanAccessSettingsTab() {
               onChange={(checked) => void toggleEnabled(checked)}
             />
           </SettingsRow>
-          <SettingsRow label="显示名称" description="在另一台电脑的连接管理器与自动发现列表中展示的主机名">
-            <input
-              value={nameInput}
-              onChange={(e) => setNameInput(e.target.value)}
-              className={`${SETTINGS_INPUT} w-56`}
-              placeholder="例如：办公室 Mac Studio"
-            />
+          <SettingsRow label="显示名称" description={!running && listenerDirty ? "开启共享时生效" : "在自动发现与连接列表中显示"}>
+            <div className="flex items-center gap-2">
+              <input
+                value={nameInput}
+                onChange={(e) => setNameInput(e.target.value)}
+                className={`${SETTINGS_INPUT} w-52`}
+                placeholder="例如：办公室 Mac Studio"
+              />
+              {running && listenerDirty && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void saveListenerSettings()}
+                  className="h-9 rounded-lg bg-[var(--accent)] px-3 text-xs font-medium text-[var(--on-solid)] hover:opacity-90 cursor-pointer disabled:opacity-50"
+                >
+                  应用
+                </button>
+              )}
+            </div>
           </SettingsRow>
-          <SettingsRow label="HTTPS 监听端口" description="如被系统防火墙拦截，请在 macOS 防火墙或 Windows Defender 中放行该 TCP 端口（自动发现使用 UDP 19481）">
+          <SettingsRow label="HTTPS 监听端口" description={!running && listenerDirty ? "开启共享时生效 · 防火墙放行该 TCP 端口" : "防火墙需放行该 TCP 端口（发现端口 UDP 19481）"}>
             <div className="flex items-center gap-2">
               <input
                 value={portInput}
@@ -252,9 +283,9 @@ export function LanAccessSettingsTab() {
               {running && (
                 <button
                   type="button"
-                  disabled={busy}
+                  disabled={busy || !listenerDirty}
                   onClick={() => void saveListenerSettings()}
-                  className="h-9 rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] px-3 text-xs font-medium text-[var(--text)] hover:bg-[var(--hover)] cursor-pointer disabled:opacity-50"
+                  className={`h-9 rounded-lg px-3 text-xs font-medium cursor-pointer disabled:opacity-45 ${listenerDirty ? "bg-[var(--accent)] text-[var(--on-solid)] hover:opacity-90" : "border border-[var(--border)] bg-[var(--panel-alt)] text-[var(--text)] hover:bg-[var(--hover)]"}`}
                 >
                   应用
                 </button>
@@ -262,7 +293,7 @@ export function LanAccessSettingsTab() {
             </div>
           </SettingsRow>
           {status?.addresses && status.addresses.length > 0 && (
-            <SettingsRow label="本机可用私网地址" description="同时包含局域网 IP 与检测到的 Tailscale 地址（100.64.0.0/10）">
+            <SettingsRow label="本机可用私网地址" description="局域网与 Tailscale IP">
               <div className="flex flex-wrap justify-end gap-1.5">
                 {status.addresses.map((addr) => (
                   <span key={addr.ip} className="rounded-md border border-[var(--border)] bg-[var(--panel-alt)] px-2 py-1 font-mono text-xs text-[var(--text-secondary)]">
@@ -274,7 +305,7 @@ export function LanAccessSettingsTab() {
             </SettingsRow>
           )}
           {status?.cert_fingerprint && (
-            <SettingsRow label="TLS 证书指纹（SHA-256）" description="控制端首次配对时将精确钉扎此指纹，防止局域网中间人劫持">
+            <SettingsRow label="TLS 证书指纹（SHA-256）" description="首次配对时钉扎校验">
               <button
                 type="button"
                 onClick={() => void copyText(status.cert_fingerprint, "证书指纹")}
@@ -290,7 +321,7 @@ export function LanAccessSettingsTab() {
         <SettingsSection title="新设备配对" description="配对码 5 分钟内单次有效，连续输错 5 次自动作废。">
           <SettingsRow
             label={pairInfo ? `配对码：${pairInfo.formatted_code}` : status?.active_pair_code ? "存在有效配对码" : "生成一次性配对码"}
-            description={remainingText ? `剩余有效时间 ${remainingText} · 可直接复制下方配对串粘贴到另一台电脑` : "在另一台电脑打开「连接管理器 → 局域网配对」即可连接"}
+            description={remainingText ? `剩余 ${remainingText} · 可直接复制下方配对串` : "在另一台电脑打开「设置 → 远程与连接」配对"}
           >
             <div className="flex items-center gap-2">
               {(pairInfo || status?.active_pair_code) && (
@@ -335,7 +366,7 @@ export function LanAccessSettingsTab() {
           )}
         </SettingsSection>
 
-        <SettingsSection title={`已配对设备（${devices.length}）`} description="吊销后服务端立即失效其设备令牌并断开活跃推送连接。">
+        <SettingsSection title={`已配对设备（${devices.length}）`} description="吊销后立即失效并断开连接。">
           {devices.length === 0 ? (
             <div className="px-5 py-6 text-center text-ui text-[var(--muted)]">暂无已配对的局域网设备</div>
           ) : devices.map((device) => (
@@ -355,7 +386,9 @@ export function LanAccessSettingsTab() {
             </SettingsRow>
           ))}
         </SettingsSection>
-      </div>
+          </div>
+        </>
+      )}
     </div>
   );
 }

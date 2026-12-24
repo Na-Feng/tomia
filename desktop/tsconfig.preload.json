@@ -13,5 +13,5 @@
     "sourceMap": true,
     "declaration": true
   },
-  "include": ["src/preload.cts", "src/manager-preload.cts", "src/tray-preload.cts"]
+  "include": ["src/preload.cts", "src/manager-preload.cts", "src/tray-preload.cts", "src/pet-preload.cts"]
 }

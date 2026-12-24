@@ -43,7 +43,7 @@ test("renderTrayPopoverPage enforces strict SHA-256 CSP and includes redesigned 
   assert.ok(html.includes("img-src 'none'"));
   assert.ok(html.includes("工作区连接"));
   assert.ok(html.includes("连接远程工作区"));
-  assert.ok(html.includes("管理连接"));
+  assert.ok(html.includes("远程与连接"));
   assert.ok(html.includes("重启引擎"));
   assert.ok(html.includes("确认重启？"));
   assert.ok(html.includes("退出"));

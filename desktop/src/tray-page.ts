@@ -50,39 +50,39 @@ const style = `
 :root{
   color-scheme:light;
   --bg:#FFFFFF;
-  --border:rgba(24,24,24,0.08);
-  --hover:rgba(24,24,24,0.05);
-  --active:rgba(24,24,24,0.09);
-  --text:#181818;
-  --muted:#6A6A6A;
-  --ok:#16794B;
-  --warn:#9A6310;
-  --err:#C13842;
+  --border:#E8E8EC;
+  --hover:rgba(17,17,19,0.05);
+  --active:rgba(17,17,19,0.09);
+  --text:#111113;
+  --muted:#71717A;
+  --ok:#1D7A4C;
+  --warn:#9A5B13;
+  --err:#B8323A;
 }
 :root[data-theme="dark"]{
   color-scheme:dark;
-  --bg:#181818;
-  --border:rgba(255,255,255,0.10);
-  --hover:rgba(255,255,255,0.08);
-  --active:rgba(255,255,255,0.12);
-  --text:#F5F5F7;
-  --muted:#8E8E93;
-  --ok:#4DC48B;
-  --warn:#E0AE58;
-  --err:#E67E85;
+  --bg:#111113;
+  --border:#242429;
+  --hover:rgba(255,255,255,0.06);
+  --active:rgba(255,255,255,0.10);
+  --text:#ECECEF;
+  --muted:#7C7C86;
+  --ok:#5CB388;
+  --warn:#CFA054;
+  --err:#D9797F;
 }
 @media (prefers-color-scheme:dark){
   :root:not([data-theme="light"]){
     color-scheme:dark;
-    --bg:#181818;
-    --border:rgba(255,255,255,0.10);
-    --hover:rgba(255,255,255,0.08);
-    --active:rgba(255,255,255,0.12);
-    --text:#F5F5F7;
-    --muted:#8E8E93;
-    --ok:#4DC48B;
-    --warn:#E0AE58;
-    --err:#E67E85;
+    --bg:#111113;
+    --border:#242429;
+    --hover:rgba(255,255,255,0.06);
+    --active:rgba(255,255,255,0.10);
+    --text:#ECECEF;
+    --muted:#7C7C86;
+    --ok:#5CB388;
+    --warn:#CFA054;
+    --err:#D9797F;
   }
 }
 *{box-sizing:border-box;user-select:none;-webkit-user-select:none}
@@ -524,7 +524,7 @@ export function renderTrayPopoverPage(options: TrayPopoverRenderOptions = {}): s
   <button id="btn-update" type="button" class="update-btn" hidden></button>
 
   <footer class="footer">
-    <button id="btn-manage" type="button" class="foot-btn">管理连接</button>
+    <button id="btn-manage" type="button" class="foot-btn">远程与连接</button>
     <button id="btn-restart" type="button" class="foot-btn" title="重启本机引擎">重启引擎</button>
     <button id="btn-quit" type="button" class="foot-btn quit">退出</button>
   </footer>

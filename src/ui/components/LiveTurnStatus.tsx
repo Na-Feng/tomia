@@ -2,12 +2,12 @@ import type { ThreadItemRecord, ThreadRecord } from "../../types";
 import { formatLiveRetryStatus, type LivePhaseState } from "../../turn-status";
 import { classifyTool } from "../../tool-meta";
 import { TomiaMascot } from "./TomiaMascot";
-import { illustration, type IllustrationKey } from "../mascotAssets";
+import { IconSpinner } from "../icons";
 import { formatLiveElapsed } from "../formatUtils";
 import type { StreamStats } from "../store";
 import { useNowTick } from "../store";
 import { assistantWorkLabel, groupAssistantRuns } from "../assistantTimeline";
-import { resolvePendingApprovalQueue } from "../timelineUtils";
+import { resolvePendingApprovalQueue, shellDisplayLabel } from "../timelineUtils";
 
 function netElapsedMs(stats: StreamStats | undefined, now: number, fallbackCreatedAt: string | undefined): number {
   if (stats) {
@@ -72,8 +72,8 @@ export function LiveTurnStatus({ thread, items, liveDelta, stats, phase }: { thr
   if (runningTool) {
     const name = String(runningTool.data.name ?? "");
     const category = typeof runningTool.data.category === "string" ? runningTool.data.category : classifyTool(name);
-    const target = String(runningTool.data.command ?? runningTool.data.file_path ?? runningTool.data.pattern ?? runningTool.data.summary ?? name);
-    if (category === "shell") toolStatus = `正在执行 ${target}…`;
+    const target = String(runningTool.data.file_path ?? runningTool.data.pattern ?? runningTool.data.summary ?? name);
+    if (category === "shell") toolStatus = `${shellDisplayLabel(runningTool)}…`;
     else if (category === "edit") toolStatus = `正在编辑 ${target}…`;
     else if (category === "read") toolStatus = `正在查阅 ${target}…`;
     else if (category === "search") toolStatus = `正在搜索 ${target}…`;
@@ -83,21 +83,13 @@ export function LiveTurnStatus({ thread, items, liveDelta, stats, phase }: { thr
   }
   const phaseKind = phase?.phase;
   const status = liveDelta ? "生成回复…" : assistantLabel ?? toolStatus ?? (phaseKind === "starting" ? "启动引擎会话…" : phaseKind === "generating_image" ? "正在生成图片…" : phaseKind === "compacting" ? "正在压缩上下文…" : "思考中…");
-  const toolCategory = runningTool ? (typeof runningTool.data.category === "string" ? runningTool.data.category : classifyTool(String(runningTool.data.name ?? ""))) : undefined;
-  const mascot: IllustrationKey = liveDelta
-    ? "state-coding"
-    : runningTool
-      ? toolCategory === "image" ? "state-loading" : toolCategory === "read" || toolCategory === "search" ? "state-thinking" : "state-coding"
-      : phaseKind === "starting" || phaseKind === "compacting" || phaseKind === "generating_image"
-        ? "state-loading"
-        : "state-thinking";
   const rate = stats?.liveTokensPerSec ?? 0;
   return (
-    <div className="flex min-h-10 items-center gap-3 rounded-xl border border-[var(--border)] bg-[var(--panel)] px-3 py-2 text-ui surface-card">
-      <img src={illustration(mascot)} width={26} height={26} alt="" className="shrink-0 select-none" />
+    <div className="flex min-h-8 items-center gap-2 px-1 py-1 text-xs">
+      <IconSpinner size={12} className="shrink-0 animate-spin text-[var(--muted)]" />
       <span className="min-w-0 flex-1 truncate shimmer-text font-medium">{status}</span>
       {showElapsed && (
-        <span className="shrink-0 rounded-md bg-[var(--panel-alt)] px-2 py-1 font-mono text-2xs tabular-nums text-[var(--muted)]">
+        <span className="shrink-0 font-mono text-2xs tabular-nums text-[var(--muted)]">
           {rate > 0 ? `${rate.toFixed(1)} tok/s · ` : ""}{elapsed}
         </span>
       )}

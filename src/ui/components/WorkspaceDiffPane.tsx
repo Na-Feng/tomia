@@ -445,7 +445,7 @@ function TaskArtifactsPane({ variant, maximized }: { variant: "panel" | "drawer"
                 </div>
               ))
             ) : (
-              <MascotEmpty name="scene-review" size={56} title="暂无审查发现" description="审查通过后，问题会逐条显示在这里。" className="p-4" />
+              <MascotEmpty name="scene-review" size={56} title="暂无审查发现" className="p-4" />
             )}
           </div>
         )}
@@ -455,7 +455,7 @@ function TaskArtifactsPane({ variant, maximized }: { variant: "panel" | "drawer"
             {task.last_integration_output ? (
               <pre className="overflow-auto whitespace-pre-wrap break-all rounded-xl border border-[var(--border)] bg-[var(--panel)] p-3 font-mono text-xs">{task.last_integration_output}</pre>
             ) : (
-              <MascotEmpty name="scene-archive" size={56} title="暂无集成日志" description="集成执行后，日志会追加在这里。" className="p-4" />
+              <MascotEmpty name="scene-archive" size={56} title="暂无集成日志" className="p-4" />
             )}
           </div>
         )}

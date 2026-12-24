@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   IconAdd, IconArchive, IconChat, IconChevronDown, IconCopy, IconDone, IconFailed, IconFile, IconFolder, IconBranch, IconMore, IconNewThread, IconPause, IconPlay, IconEdit, IconWorkflow, IconSearch, IconSettings, IconStop, IconTrash,
 } from "../icons";
@@ -6,18 +6,49 @@ import type { CollabSummary, RunRecord, TaskRecord, ThreadRecord } from "../../t
 import { shallowEqual, store, useWorkbenchSelector } from "../store";
 import { groupAssistantRuns, isActiveAssistantStatus, assistantStatusMeta } from "../assistantTimeline";
 import { AssistantAvatar } from "./AssistantAvatar";
-import { getDesktopBridge } from "../desktop";
+import { getDesktopBridge, type DesktopConnectionSummary } from "../desktop";
 import { disambiguateWorkspaceLabels } from "../directoryPickerUtils";
 import { dispatchComposerCommand } from "../composerBridge";
 import { archiveThreadsBatch, archiveThreadWithUndo, deleteThread, exportThreadDownload, forkThread, restoreThreadsBatch } from "../threadActions";
 import { pushToast } from "../toast";
-import { summarizeThreadAttention } from "../turnInsights";
+import { selectVisibleThreadsInDir, summarizeThreadAttention } from "../turnInsights";
 import { ArchivedThreadsSection, EngineMark } from "./ArchivedThreadsSection";
 import { Collapse, CollapseCaret, Dialog, MOD_KEY, Menu, Tooltip, type AnchorPoint, type MenuItem } from "./Overlay";
 import { MascotEmpty, TomiaBrandMark } from "./TomiaMascot";
 import { SidebarUpdatePill, useResolvedUpdateView } from "./UpdateBanner";
 
 const MENU_ROW = "flex h-8 w-full items-center gap-3 rounded-lg px-3 text-ui font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer";
+const COLLAPSED_DIRS_KEY = "tomia.sidebar.collapsedDirs";
+
+function loadCollapsedDirs(): Record<string, boolean> {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = window.localStorage.getItem(COLLAPSED_DIRS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    const out: Record<string, boolean> = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      if (v === true) out[k] = true;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function saveCollapsedDirs(map: Record<string, boolean>): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(COLLAPSED_DIRS_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore storage quota or private mode errors.
+  }
+}
+
+function threadGroupKey(thread: ThreadRecord, fallbackProject?: string | null): string {
+  return thread.workspace_mode === "none" ? "__standalone__" : (thread.project_root || thread.cwd || fallbackProject || "默认目录");
+}
 
 export function Sidebar({ onCloseMobile, onOpenSettings, onPreloadSettings, onOpenPalette }: { onCloseMobile?: () => void; onOpenSettings: () => void; onPreloadSettings?: () => void; onOpenPalette?: () => void }) {
   const state = useWorkbenchSelector((s) => ({
@@ -40,10 +71,15 @@ export function Sidebar({ onCloseMobile, onOpenSettings, onPreloadSettings, onOp
   const assistantByThread = useMemo(() => Object.fromEntries(Object.entries(state.itemsByThread).map(([id, items]) => [id, groupAssistantRuns(items).filter((run) => isActiveAssistantStatus(run.status))])), [state.itemsByThread]);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameText, setRenameText] = useState("");
-  const [collapsedDirs, setCollapsedDirs] = useState<Record<string, boolean>>({});
+  const [collapsedDirs, setCollapsedDirs] = useState<Record<string, boolean>>(loadCollapsedDirs);
+  const [expandedDirs, setExpandedDirs] = useState<Record<string, boolean>>({});
+  const lastRevealedThreadRef = useRef<string | null>(null);
   const [runsOpen, setRunsOpen] = useState(true);
   const [removingWorkspace, setRemovingWorkspace] = useState<{ dirPath: string; label: string; threads: ThreadRecord[] } | null>(null);
   const [removingBusy, setRemovingBusy] = useState(false);
+  const [connMenuOpen, setConnMenuOpen] = useState(false);
+  const [connList, setConnList] = useState<DesktopConnectionSummary[]>([]);
+  const connBtnRef = useRef<HTMLButtonElement | null>(null);
   const [showAllRuns, setShowAllRuns] = useState(false);
   const [threadFilter, setThreadFilter] = useState<"all" | "active">("all");
   const desktop = getDesktopBridge();
@@ -58,7 +94,7 @@ export function Sidebar({ onCloseMobile, onOpenSettings, onPreloadSettings, onOp
       : state.threads;
     const groups = new Map<string, ThreadRecord[]>();
     for (const thread of source) {
-      const key = thread.workspace_mode === "none" ? "__standalone__" : (thread.project_root || thread.cwd || state.project || "默认目录");
+      const key = threadGroupKey(thread, state.project);
       const list = groups.get(key) ?? [];
       list.push(thread);
       groups.set(key, list);
@@ -105,8 +141,31 @@ export function Sidebar({ onCloseMobile, onOpenSettings, onPreloadSettings, onOp
     }
   }
 
+  function setDirCollapsed(dirPath: string, collapsed: boolean) {
+    setCollapsedDirs((prev) => {
+      if (Boolean(prev[dirPath]) === collapsed) return prev;
+      const next = { ...prev };
+      if (collapsed) next[dirPath] = true;
+      else delete next[dirPath];
+      saveCollapsedDirs(next);
+      return next;
+    });
+  }
+
+  useEffect(() => {
+    if (state.activeKind !== "thread" || !state.activeThreadId) {
+      lastRevealedThreadRef.current = null;
+      return;
+    }
+    if (lastRevealedThreadRef.current === state.activeThreadId) return;
+    const active = state.threads.find((t) => t.id === state.activeThreadId);
+    if (!active) return;
+    lastRevealedThreadRef.current = active.id;
+    setDirCollapsed(threadGroupKey(active, state.project), false);
+  }, [state.activeKind, state.activeThreadId, state.threads, state.project]);
+
   function startNewThreadInDir(dirPath: string, list: ThreadRecord[]) {
-    setCollapsedDirs((prev) => (prev[dirPath] ? { ...prev, [dirPath]: false } : prev));
+    setDirCollapsed(dirPath, false);
     if (dirPath === "__standalone__") {
       store.startNewThreadDraft(null);
     } else {
@@ -179,8 +238,16 @@ export function Sidebar({ onCloseMobile, onOpenSettings, onPreloadSettings, onOp
           <div className="space-y-4">
             {groupedThreads.map(([dirPath, list]) => {
               const open = !collapsedDirs[dirPath];
+              const isExpanded = Boolean(expandedDirs[dirPath]);
               const isStandalone = dirPath === "__standalone__";
               const groupLabel = isStandalone ? "自由对话" : (workspaceLabels[dirPath] ?? dirPath);
+              const preview = selectVisibleThreadsInDir(list, {
+                expanded: false,
+                activeThreadId: state.activeKind === "thread" ? state.activeThreadId : null,
+                unreadIds: unreadSet,
+              });
+              const visibleThreads = isExpanded ? list : preview.visible;
+              const canToggleExpand = preview.hiddenCount > 0;
               return (
                 <div key={dirPath} className="space-y-1">
                   <WorkspaceGroupHeader
@@ -189,14 +256,14 @@ export function Sidebar({ onCloseMobile, onOpenSettings, onPreloadSettings, onOp
                     isStandalone={isStandalone}
                     threads={list}
                     open={open}
-                    onToggle={() => setCollapsedDirs((prev) => ({ ...prev, [dirPath]: !prev[dirPath] }))}
+                    onToggle={() => setDirCollapsed(dirPath, !collapsedDirs[dirPath])}
                     onNewThread={() => startNewThreadInDir(dirPath, list)}
                     onRequestRemove={() => setRemovingWorkspace({ dirPath, label: groupLabel, threads: list })}
                   />
 
                   <Collapse open={open}>
                     <div className="space-y-1">
-                      {list.map((thread) => (
+                      {visibleThreads.map((thread) => (
                         <ThreadRow
                           key={thread.id}
                           thread={thread}
@@ -212,6 +279,15 @@ export function Sidebar({ onCloseMobile, onOpenSettings, onPreloadSettings, onOp
                           assistantRuns={assistantByThread[thread.id] ?? []}
                         />
                       ))}
+                      {canToggleExpand && (
+                        <button
+                          type="button"
+                          onClick={() => setExpandedDirs((prev) => ({ ...prev, [dirPath]: !prev[dirPath] }))}
+                          className="h-7 w-full rounded-md text-xs font-medium text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
+                        >
+                          {isExpanded ? "收起" : `展开其余 ${preview.hiddenCount} 条`}
+                        </button>
+                      )}
                     </div>
                   </Collapse>
                 </div>
@@ -372,19 +448,59 @@ export function Sidebar({ onCloseMobile, onOpenSettings, onPreloadSettings, onOp
         <SidebarUpdatePill fallbackVersion={state.appVersion ?? undefined} />
         <div className="flex h-8 items-center gap-1">
           {desktop ? (
-            <Tooltip content="切换或管理连接">
-              <button
-                type="button"
-                onClick={() => void desktop.openConnectionManager()}
-                className="flex h-8 w-full min-w-0 flex-1 items-center gap-2 rounded-lg px-2 text-ui font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
-              >
-                <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${state.connection === "live" ? "bg-[var(--ok)]" : "bg-[var(--warn)] animate-pulse"}`} />
-                <span className="truncate">{desktop.connection.name}</span>
-                {desktop.connection.kind !== "local" && <span className="shrink-0 rounded-md border border-[var(--border)] px-1 font-mono text-2xs">{desktop.connection.kind.toUpperCase()}</span>}
-                {state.connection !== "live" && <span className="shrink-0 text-xs">重连中…</span>}
-                <IconChevronDown size={12} className="ml-auto shrink-0 opacity-50" />
-              </button>
-            </Tooltip>
+            <>
+              <Tooltip content="切换或管理连接">
+                <button
+                  ref={connBtnRef}
+                  type="button"
+                  onClick={() => {
+                    if (!desktop.connections) {
+                      void desktop.openConnectionManager();
+                      return;
+                    }
+                    setConnMenuOpen((prev) => !prev);
+                    void desktop.connections.list().then(setConnList).catch(() => undefined);
+                  }}
+                  className="flex h-8 w-full min-w-0 flex-1 items-center gap-2 rounded-lg px-2 text-ui font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
+                >
+                  <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${state.connection === "live" ? "bg-[var(--ok)]" : "bg-[var(--warn)] animate-pulse"}`} />
+                  <span className="truncate">{desktop.connection.name}</span>
+                  {desktop.connection.kind !== "local" && <span className="shrink-0 rounded-md border border-[var(--border)] px-1 font-mono text-2xs">{desktop.connection.kind.toUpperCase()}</span>}
+                  {state.connection !== "live" && <span className="shrink-0 text-xs">重连中…</span>}
+                  <IconChevronDown size={12} className="ml-auto shrink-0 opacity-50" />
+                </button>
+              </Tooltip>
+              {desktop.connections && (
+                <Menu
+                  open={connMenuOpen}
+                  anchorRef={connBtnRef}
+                  side="top"
+                  align="start"
+                  className="w-56"
+                  onClose={() => setConnMenuOpen(false)}
+                  items={[
+                    ...connList.map<MenuItem>((item) => ({
+                      key: `conn-${item.id}`,
+                      label: `${item.name}${item.kind !== "local" ? ` (${item.kind.toUpperCase()})` : ""}`,
+                      checked: item.id === desktop.connection.id,
+                      onSelect: () => {
+                        void desktop.connections?.open(item.id, false).catch((err) => pushToast(err instanceof Error ? err.message : String(err), "err"));
+                      },
+                    })),
+                    {
+                      key: "conn-manage",
+                      label: "管理远程与连接…",
+                      icon: <IconSettings size={14} />,
+                      separator: connList.length > 0,
+                      onSelect: () => {
+                        store.openSettings("lan");
+                        onCloseMobile?.();
+                      },
+                    },
+                  ]}
+                />
+              )}
+            </>
           ) : (
             <span className="flex h-8 min-w-0 flex-1 items-center gap-2 px-2 text-ui text-[var(--muted)]">
               <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${state.connection === "live" ? "bg-[var(--ok)]" : "bg-[var(--warn)] animate-pulse"}`} />

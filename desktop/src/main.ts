@@ -15,17 +15,18 @@ import { DesktopUpdateController } from "./updater.js";
 import { SshTunnelManager } from "./ssh-tunnel.js";
 import { readWindowStateFile, resolveWindowState, writeWindowStateFile } from "./window-state.js";
 import { createWindowAttention, notificationSettingsUrl, resolveMacBundleId } from "./window-attention.js";
+import { DesktopPetController } from "./pet-runtime.js";
 import type { ConnectionProfile, ConnectionStatus, DaemonReadyInfo, DesktopThemeMode, DesktopUpdateState, TrayPopoverState, WindowConnectionMeta } from "./types.js";
 
 const { autoUpdater } = electronUpdaterPkg as typeof import("electron-updater");
 const TOMIA_REPO_URL = "https://github.com/Na-Feng/tomia";
 const TOMIA_RELEASES_URL = `${TOMIA_REPO_URL}/releases`;
-
 let localMeta: WindowConnectionMeta = { id: "local", name: "本机", kind: "local" };
 const connectionByWebContents = new Map<number, WindowConnectionMeta>();
 const workspaceWindows = new Set<BrowserWindow>();
 const windowsByConnection = new Map<string, Set<BrowserWindow>>();
 const connectionStates = new Map<string, { state: ConnectionStatus; error?: string }>();
+const desktopPet = new DesktopPetController({ isLocalSender: (s) => connectionByWebContents.get(s.id)?.kind === "local", focusThread: (id) => { focusOrOpenMainWindow(); const win = id ? firstLiveWindow(localMeta.id) : undefined; if (win && id) { win.webContents.send("desktop:focus-target", { threadId: id }); win.webContents.send("desktop:focus-thread", id); } }, getDaemonFlags: () => ({ restarting: restartingLocal, disconnected: connectionStates.get(localMeta.id)?.state === "error" }), onPrefChanged: () => { if (trayWindow && !trayWindow.isDestroyed()) sendTrayState(); } });
 const windowAttention = createWindowAttention({
   platform: process.platform,
   dock: {
@@ -55,6 +56,7 @@ let stopping: Promise<void> | undefined;
 let stopCompleted = false;
 let activeLocalDataDir: string | undefined;
 let pendingOpenUpdateModal = false;
+let pendingOpenRemoteSettings = false;
 let lastUpdateDownloaded = false;
 
 const diagnostics = new DesktopDiagnosticsController({
@@ -83,7 +85,7 @@ function windowChromeOptions(): BrowserWindowConstructorOptions {
   const dark = nativeTheme.shouldUseDarkColors;
   return {
     titleBarStyle: "hidden",
-    titleBarOverlay: { color: dark ? "#1F1F1E" : "#F8F8F6", symbolColor: dark ? "#E8E6E3" : "#3C3836", height: 44 },
+    titleBarOverlay: { color: dark ? "#111113" : "#FFFFFF", symbolColor: dark ? "#ECECEF" : "#111113", height: 44 },
   };
 }
 
@@ -107,7 +109,7 @@ export function openWorkspaceWindow(meta: WindowConnectionMeta, targetOrUrl: str
     minHeight: 640,
     show: false,
     ...(loadAppIcon() ? { icon: loadAppIcon() } : {}),
-    backgroundColor: nativeTheme.shouldUseDarkColors ? "#1F1F1E" : "#F8F8F6",
+    backgroundColor: nativeTheme.shouldUseDarkColors ? "#111113" : "#FFFFFF",
     ...windowChromeOptions(),
     webPreferences: {
       preload: resolve(import.meta.dirname, "preload.cjs"),
@@ -178,6 +180,10 @@ export function openWorkspaceWindow(meta: WindowConnectionMeta, targetOrUrl: str
       pendingOpenUpdateModal = false;
       window.webContents.send("desktop:open-update-modal");
     }
+    if (meta.id === localMeta.id && pendingOpenRemoteSettings) {
+      pendingOpenRemoteSettings = false;
+      window.webContents.send("desktop:open-remote-settings");
+    }
   });
   diagnostics.attachWindow(window, `workspace:${meta.id}`, true);
   void applyPreparedTargetToWindow(window, target)
@@ -222,31 +228,23 @@ function openExternalSafely(rawUrl: string): void {
 }
 
 function openConnectionManager(): void {
-  if (managerWindow && !managerWindow.isDestroyed()) {
-    managerWindow.show();
-    managerWindow.focus();
-    sendManagerStates();
+  if (daemonInfo) {
+    const localWin = firstLiveWindow(localMeta.id);
+    if (!localWin) { pendingOpenRemoteSettings = true; focusOrOpenMainWindow(); return; }
+    if (localWin.isMinimized()) localWin.restore();
+    localWin.show(); localWin.focus();
+    if (localWin.webContents.isLoading()) localWin.webContents.once("did-finish-load", () => localWin.webContents.send("desktop:open-remote-settings"));
+    else localWin.webContents.send("desktop:open-remote-settings");
     return;
   }
+  if (managerWindow && !managerWindow.isDestroyed()) { managerWindow.show(); managerWindow.focus(); sendManagerStates(); return; }
   managerWindow = new BrowserWindow({
-    width: 920,
-    height: 720,
-    minWidth: 720,
-    minHeight: 560,
-    ...(loadAppIcon() ? { icon: loadAppIcon() } : {}),
-    ...windowChromeOptions(),
-    webPreferences: {
-      preload: resolve(import.meta.dirname, "manager-preload.cjs"),
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: true,
-    },
+    width: 920, height: 720, minWidth: 720, minHeight: 560, ...(loadAppIcon() ? { icon: loadAppIcon() } : {}), ...windowChromeOptions(),
+    webPreferences: { preload: resolve(import.meta.dirname, "manager-preload.cjs"), contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
   managerWindow.setMenuBarVisibility(false);
   diagnostics.attachWindow(managerWindow, "manager");
-  void managerWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(renderConnectionManagerPage())}`).catch((error) => {
-    reportErrorBox("连接管理器打开失败", error);
-  });
+  void managerWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(renderConnectionManagerPage())}`).catch((error) => reportErrorBox("连接管理器打开失败", error));
   managerWindow.webContents.once("did-finish-load", sendManagerStates);
   managerWindow.on("closed", () => { managerWindow = undefined; });
 }
@@ -339,7 +337,7 @@ function createApplicationMenu(): void {
         { label: "关于 Tomia", click: showAbout },
         { type: "separator" as const },
         { label: updateMenuLabel(), click: onUpdateMenuItem },
-        { label: "连接管理器…", click: openConnectionManager },
+        { label: "远程与连接…", click: openConnectionManager },
         { label: "重启本机引擎", click: () => { void restartLocalDaemon(); } },
         { type: "separator" as const },
         { role: "services" as const },
@@ -370,7 +368,8 @@ function createApplicationMenu(): void {
     {
       label: "窗口",
       submenu: [
-        { label: "连接管理器…", click: openConnectionManager },
+        { label: "远程与连接…", click: openConnectionManager },
+        { label: "桌面宠物", type: "checkbox", checked: desktopPet.isEnabled(), click: () => desktopPet.setEnabled(!desktopPet.isEnabled()) },
         { type: "separator" },
         { role: "minimize" }, { role: "zoom" },
         ...(isMac ? [{ type: "separator" as const }, { role: "front" as const }] : [{ role: "close" as const }]),
@@ -399,7 +398,8 @@ function createApplicationMenu(): void {
 function buildTrayContextMenu(): Menu {
   return Menu.buildFromTemplate([
     { label: "打开工作台", click: () => { void switchConnection(localMeta.id).catch((error) => showError("打开工作台失败", error)); } },
-    { label: "管理连接…", click: openConnectionManager },
+    { label: "远程与连接…", click: openConnectionManager },
+    { label: "桌面宠物", type: "checkbox", checked: desktopPet.isEnabled(), click: () => desktopPet.setEnabled(!desktopPet.isEnabled()) },
     { type: "separator" },
     { label: "导出诊断包…", click: () => { void diagnostics.exportBundle(); } },
     { label: "打开日志目录", click: () => { void diagnostics.openLogsDir(); } },
@@ -475,11 +475,11 @@ function applyDesktopTheme(theme: DesktopThemeMode, persist = true): void {
     const dark = nativeTheme.shouldUseDarkColors;
     for (const window of workspaceWindows) {
       if (!window.isDestroyed()) {
-        window.setTitleBarOverlay?.({ color: dark ? "#151517" : "#FAFAFA", symbolColor: dark ? "#E4E4E7" : "#18181B", height: 44 });
+        window.setTitleBarOverlay?.({ color: dark ? "#111113" : "#FFFFFF", symbolColor: dark ? "#ECECEF" : "#111113", height: 44 });
       }
     }
   }
-  sendTrayState();
+  sendTrayState(); desktopPet.pushState();
 }
 
 function buildTrayState(): TrayPopoverState {
@@ -520,7 +520,7 @@ function onUpdateMenuItem(): void {
 }
 
 function sendTrayState(): void {
-  updateTrayTooltip();
+  updateTrayTooltip(); desktopPet.pushState();
   if (!trayWindow || trayWindow.isDestroyed()) return;
   trayWindow.webContents.send("tray:state-changed", buildTrayState());
 }
@@ -700,8 +700,12 @@ function setConnectionState(id: string, state: ConnectionStatus, error?: string)
 
 function sendManagerStates(): void {
   sendTrayState();
-  if (!connectionStore || !managerWindow || managerWindow.isDestroyed()) return;
-  managerWindow.webContents.send("manager:states-changed", connectionStore.list(connectionStates));
+  if (!connectionStore) return;
+  const list = connectionStore.list(connectionStates);
+  if (managerWindow && !managerWindow.isDestroyed()) managerWindow.webContents.send("manager:states-changed", list);
+  for (const win of windowsByConnection.get(localMeta.id) ?? []) {
+    if (!win.isDestroyed()) win.webContents.send("manager:states-changed", list);
+  }
 }
 
 function broadcastUpdateState(state: DesktopUpdateState): void {
@@ -827,7 +831,7 @@ async function bootstrap(): Promise<void> {
       getDiagnosticsMeta: (sender) => diagnostics.getMeta(sender),
     });
     registerManagerIpc({
-      isManagerSender: (sender) => managerWindow !== undefined && !managerWindow.isDestroyed() && sender === managerWindow.webContents,
+      isManagerSender: (sender) => (managerWindow !== undefined && !managerWindow.isDestroyed() && sender === managerWindow.webContents) || connectionByWebContents.get(sender.id)?.kind === "local",
       listConnections,
       saveConnection,
       removeConnection,
@@ -864,7 +868,7 @@ async function bootstrap(): Promise<void> {
       hide: hideTrayPopover,
       quit: () => { quitting = true; app.quit(); },
     });
-    createApplicationMenu();
+    createApplicationMenu(); desktopPet.registerIpc();
     step("daemon");
     createTray();
     step("tray");
@@ -891,7 +895,7 @@ async function bootstrap(): Promise<void> {
           }
         }
         quitting = true;
-        if (trayWindow && !trayWindow.isDestroyed()) trayWindow.destroy();
+        if (trayWindow && !trayWindow.isDestroyed()) trayWindow.destroy(); desktopPet.destroy();
       },
       logError: (message, error) => writeDesktopLog("updater.error", {
         message,
@@ -985,7 +989,7 @@ if (!hasSingleInstanceLock) {
   app.on("before-quit", (event) => {
     quitting = true;
     desktopUpdater?.dispose();
-    if (trayWindow && !trayWindow.isDestroyed()) trayWindow.destroy();
+    if (trayWindow && !trayWindow.isDestroyed()) trayWindow.destroy(); desktopPet.destroy();
     if (stopCompleted) return;
     event.preventDefault();
     if (!stopping) {

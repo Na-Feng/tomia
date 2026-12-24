@@ -56,11 +56,76 @@ export interface DesktopExportDiagnosticsResult {
   fileCount?: number;
 }
 
+export interface DesktopConnectionSummary {
+  id: string;
+  name: string;
+  kind: DesktopConnectionKind;
+  status: "idle" | "connecting" | "connected" | "reconnecting" | "error";
+  detail?: string;
+  error?: string;
+  hasToken: boolean;
+  hostId?: string;
+  certFingerprint?: string;
+  routes?: Array<{ kind: "lan" | "tailscale"; host: string; port: number; lastOkAt?: string }>;
+}
+
+export interface DesktopLanDiscoveredHost {
+  hostId: string;
+  displayName: string;
+  host: string;
+  port: number;
+  certFingerprint: string;
+  version: string;
+  pairingActive: boolean;
+  pairedConnectionId?: string;
+}
+
+export interface DesktopConnectionsBridge {
+  list: () => Promise<DesktopConnectionSummary[]>;
+  save: (input: Record<string, unknown>) => Promise<boolean>;
+  remove: (id: string) => Promise<boolean>;
+  test: (input: Record<string, unknown>) => Promise<{ ok?: boolean; latencyMs: number }>;
+  pairLan: (input: Record<string, unknown>) => Promise<{ name: string; id: string }>;
+  scanLan: () => Promise<DesktopLanDiscoveredHost[]>;
+  open: (id: string, newWindow?: boolean) => Promise<boolean>;
+  disconnect: (id: string) => Promise<boolean>;
+  restartLocal: () => Promise<boolean>;
+  onStatesChanged: (handler: (summaries: DesktopConnectionSummary[]) => void) => () => void;
+}
+
+export interface DesktopPetPref {
+  enabled: boolean;
+  quiet: boolean;
+  alwaysOnTop: boolean;
+  x?: number;
+  y?: number;
+}
+
+export interface DesktopPetStatusSnapshot {
+  runningCount: number;
+  waitingCount: number;
+  unreadCount: number;
+  errorCount: number;
+  headline?: string;
+  targetThreadId?: string;
+  targetTitle?: string;
+}
+
+export interface DesktopPetBridge {
+  getPref: () => Promise<DesktopPetPref>;
+  setEnabled: (enabled: boolean) => Promise<DesktopPetPref>;
+  setQuiet: (quiet: boolean) => Promise<DesktopPetPref>;
+  resetPosition: () => Promise<DesktopPetPref>;
+  reportStatus: (snapshot: DesktopPetStatusSnapshot) => void;
+}
+
 export interface TomiaDesktopBridge {
   platform: string;
   appVersion?: string;
   isPackaged?: boolean;
   connection: DesktopConnectionMeta;
+  connections?: DesktopConnectionsBridge;
+  pet?: DesktopPetBridge;
   pickDirectory?: (defaultPath?: string) => Promise<string | null>;
   revealInFileManager?: (targetPath: string) => Promise<boolean>;
   openExternal: (url: string) => Promise<boolean>;
@@ -71,6 +136,7 @@ export interface TomiaDesktopBridge {
   setUpdateAutoDownload?: (enabled: boolean) => Promise<DesktopUpdateState | null>;
   onUpdateState?: (handler: (state: DesktopUpdateState) => void) => () => void;
   onOpenUpdateModal?: (handler: () => void) => () => void;
+  onOpenRemoteSettings?: (handler: () => void) => () => void;
   setTheme?: (theme: "system" | "light" | "dark") => Promise<boolean>;
   openLogsDir?: () => Promise<boolean>;
   exportDiagnostics?: (input?: DesktopExportDiagnosticsInput) => Promise<DesktopExportDiagnosticsResult>;

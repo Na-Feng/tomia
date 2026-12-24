@@ -26,6 +26,29 @@ const connection = {
 const localApi = kind === "local" ? {
   pickDirectory: (defaultPath?: string) => ipcRenderer.invoke("desktop:pick-directory", defaultPath),
   revealInFileManager: (targetPath: string) => ipcRenderer.invoke("desktop:reveal-path", targetPath),
+  pet: {
+    getPref: () => ipcRenderer.invoke("desktop:pet-get-pref"),
+    setEnabled: (enabled: boolean) => ipcRenderer.invoke("desktop:pet-set-enabled", enabled),
+    setQuiet: (quiet: boolean) => ipcRenderer.invoke("desktop:pet-set-quiet", quiet),
+    resetPosition: () => ipcRenderer.invoke("desktop:pet-reset-position"),
+    reportStatus: (snapshot: unknown) => ipcRenderer.send("desktop:pet-status", snapshot),
+  },
+  connections: {
+    list: () => ipcRenderer.invoke("manager:list"),
+    save: (input: unknown) => ipcRenderer.invoke("manager:save", input),
+    remove: (id: string) => ipcRenderer.invoke("manager:remove", id),
+    test: (input: unknown) => ipcRenderer.invoke("manager:test", input),
+    pairLan: (input: unknown) => ipcRenderer.invoke("manager:pair-lan", input),
+    scanLan: () => ipcRenderer.invoke("manager:scan-lan"),
+    open: (id: string, newWindow = false) => ipcRenderer.invoke("manager:open", id, newWindow),
+    disconnect: (id: string) => ipcRenderer.invoke("manager:disconnect", id),
+    restartLocal: () => ipcRenderer.invoke("manager:restart-local"),
+    onStatesChanged: (handler: (summaries: unknown) => void) => {
+      const listener = (_event: object, summaries: unknown) => handler(summaries);
+      ipcRenderer.on("manager:states-changed", listener);
+      return () => ipcRenderer.removeListener("manager:states-changed", listener);
+    },
+  },
 } : {};
 
 contextBridge.exposeInMainWorld("tomiaDesktop", {
@@ -49,6 +72,11 @@ contextBridge.exposeInMainWorld("tomiaDesktop", {
     const listener = () => handler();
     ipcRenderer.on("desktop:open-update-modal", listener);
     return () => ipcRenderer.removeListener("desktop:open-update-modal", listener);
+  },
+  onOpenRemoteSettings: (handler: () => void) => {
+    const listener = () => handler();
+    ipcRenderer.on("desktop:open-remote-settings", listener);
+    return () => ipcRenderer.removeListener("desktop:open-remote-settings", listener);
   },
   setTheme: (theme: "system" | "light" | "dark") => ipcRenderer.invoke("desktop:set-theme", theme),
   openLogsDir: () => ipcRenderer.invoke("desktop:open-logs-dir"),

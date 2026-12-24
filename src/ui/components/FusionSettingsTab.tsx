@@ -58,6 +58,8 @@ export function FusionSettingsTab({ registerGuard }: { registerGuard?: (handle: 
     store.setSettingsDirty(dirty);
   }, [dirty]);
 
+  useEffect(() => () => store.setSettingsDirty(false), []);
+
   async function save(): Promise<boolean> {
     const current = draftRef.current;
     if (!current) return false;
@@ -114,43 +116,25 @@ export function FusionSettingsTab({ registerGuard }: { registerGuard?: (handle: 
     setActivePanel((current) => current?.slot === slot && current.panel === panel ? null : { slot, panel });
   }
 
-  const leadDisplay = resolveModelDisplay(draft.lead, state.discovery);
-  const sidekickDisplay = resolveModelDisplay(draft.sidekick, state.discovery);
-
   return (
     <div>
-      <SettingsPageHeader title="Tandem 配对" description="用两个模型完成日常开发：主控 Lead 规划审查，副手 Sidekick 持久上下文执行。" />
+      <SettingsPageHeader title="Tandem 配对" description="主控 Lead 规划审查，副手 Sidekick 执行。" />
       <div className="space-y-5">
-        <section className="rounded-xl border border-[var(--border)] bg-[var(--panel)] px-4 py-3 surface-card">
-          <div className="mb-2 text-xs font-medium text-[var(--muted)]">Tandem 协作总览</div>
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => togglePanel("lead", "model")}
-              className={`flex h-9 items-center gap-2 rounded-full border px-3 text-left transition-colors cursor-pointer ${activePanel?.slot === "lead" ? "border-[var(--border-strong)] bg-[var(--hover)]" : "border-[var(--border)] bg-[var(--panel-alt)] hover:bg-[var(--hover)]"}`}
-            >
-              <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--brand)]" />
-              <span className="text-xs font-medium text-[var(--text)]">主控 Lead</span>
-              <span className="max-w-36 truncate font-mono text-2xs text-[var(--muted)]">{leadDisplay.modelLabel}</span>
-            </button>
-            <span className="text-ui text-[var(--muted)]">⇄</span>
-            <button
-              type="button"
-              onClick={() => togglePanel("sidekick", "model")}
-              className={`flex h-9 items-center gap-2 rounded-full border px-3 text-left transition-colors cursor-pointer ${activePanel?.slot === "sidekick" ? "border-[var(--border-strong)] bg-[var(--hover)]" : "border-[var(--border)] bg-[var(--panel-alt)] hover:bg-[var(--hover)]"}`}
-            >
-              <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--ok)]" />
-              <span className="text-xs font-medium text-[var(--text)]">副手 Sidekick</span>
-              <span className="max-w-36 truncate font-mono text-2xs text-[var(--muted)]">{sidekickDisplay.modelLabel}</span>
-            </button>
+        <section className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--panel)] px-4 py-2.5 text-xs text-[var(--muted)]">
+          <div className="flex items-center gap-2">
+            <span className="h-2 w-2 rounded-full bg-[var(--brand)]" />
+            <span className="text-[var(--text)] font-medium">主控 Lead</span>
+            <span>⇄</span>
+            <span className="h-2 w-2 rounded-full bg-[var(--ok)]" />
+            <span className="text-[var(--text)] font-medium">副手 Sidekick</span>
           </div>
-          <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 border-t border-[var(--border)] pt-2 text-2xs text-[var(--muted)] font-mono tabular-nums">
-            <span>委派档位：{draft.sidekick_tier === "strong" ? "强力副手" : "标准副手"}</span>
-            <span>单次委派上限 {draft.max_delegation_minutes} 分钟</span>
+          <div className="flex items-center gap-3 font-mono text-2xs tabular-nums">
+            <span>{draft.sidekick_tier === "strong" ? "强力副手" : "标准副手"}</span>
+            <span>上限 {draft.max_delegation_minutes} 分钟</span>
           </div>
         </section>
 
-        <SettingsSection title="主控与副手模型" description="点击右侧模型可跨引擎/跨供应商自由混搭，按需展开附加约束指令。">
+        <SettingsSection title="主控与副手模型">
           <div className="grid grid-cols-1 divide-y divide-[var(--border)]">
             {SLOTS.map((slot) => (
               <SlotRow
@@ -170,7 +154,7 @@ export function FusionSettingsTab({ registerGuard }: { registerGuard?: (handle: 
         </SettingsSection>
 
         <SettingsSection title="委派策略与超时保护">
-          <SettingsRow label="副手能力档位" description="标准副手由主控先摸底并给详尽简报；强力副手可分担探索并提出方案异议">
+          <SettingsRow label="副手能力档位" description="强力副手可分担探索并提出异议">
             <SegmentedControl
               value={draft.sidekick_tier}
               options={[{ id: "standard" as const, label: "标准副手" }, { id: "strong" as const, label: "强力副手" }]}

@@ -56,10 +56,11 @@ function Eye({ x, kind, right }: { x: number; kind: EyeKind; right?: boolean }) 
   const rx = kind === "wide" ? 5.6 : 5.2;
   const ry = kind === "wide" ? 6.2 : 5.8;
   return (
-    <g>
+    <g className="tomia-eye">
       <ellipse cx={x} cy={y} rx={rx} ry={ry} fill={S.ink} />
       {right && (kind === "sparkle" || kind === "focus") ? (
         <path
+          className="tomia-sparkle"
           d={`M${x + 0.6} ${y - 3.6}q.7 2.8 3.5 3.5q-2.8.7-3.5 3.5q-.7-2.8-3.5-3.5q2.8-.7 3.5-3.5z`}
           fill={S.aqua}
         />
@@ -100,21 +101,23 @@ function Body({ mood, accessory, furFill, tailFill }: { mood: MascotMood; access
   return (
     <g>
       <ellipse cx={50} cy={89.5} rx={23} ry={4.2} fill={S.outline} opacity={0.18} />
-      <path
-        d={waving ? "M67 82c11 1 18-5 19-14 .7-5-3.2-7.8-6.4-5.2-2.2 1.8-1.4 5 1 5.2 2.4.2 2.6 5.4-2.2 7.2-3.5 1.3-7.4 1.2-11.4 0z" : "M66 82.5c10 1.2 17-3.5 19-11.5 1.2-4.8-1.6-8.8-5.2-7.6-2.8.9-2.8 4.4-.5 5.4 2.2 1 1.6 5-2.8 6.8-3.2 1.3-6.8 1.5-10.5.5z"}
-        fill={furFill}
-        stroke={S.outline}
-        strokeWidth={2.6}
-        strokeLinejoin="round"
-        strokeLinecap="round"
-      />
-      <path
-        d={waving ? "M75.5 76.2c5.2-.6 9.5-3.5 10.2-8.2.4-2.5-1.2-4.3-3-3.6" : "M74.5 76.8c5.2-.6 9.2-3.4 10.2-7.8.6-2.5-.6-4.4-2.3-4"}
-        fill="none"
-        stroke={tailFill}
-        strokeWidth={4.2}
-        strokeLinecap="round"
-      />
+      <g className="tomia-tail">
+        <path
+          d={waving ? "M67 82c11 1 18-5 19-14 .7-5-3.2-7.8-6.4-5.2-2.2 1.8-1.4 5 1 5.2 2.4.2 2.6 5.4-2.2 7.2-3.5 1.3-7.4 1.2-11.4 0z" : "M66 82.5c10 1.2 17-3.5 19-11.5 1.2-4.8-1.6-8.8-5.2-7.6-2.8.9-2.8 4.4-.5 5.4 2.2 1 1.6 5-2.8 6.8-3.2 1.3-6.8 1.5-10.5.5z"}
+          fill={furFill}
+          stroke={S.outline}
+          strokeWidth={2.6}
+          strokeLinejoin="round"
+          strokeLinecap="round"
+        />
+        <path
+          d={waving ? "M75.5 76.2c5.2-.6 9.5-3.5 10.2-8.2.4-2.5-1.2-4.3-3-3.6" : "M74.5 76.8c5.2-.6 9.2-3.4 10.2-7.8.6-2.5-.6-4.4-2.3-4"}
+          fill="none"
+          stroke={tailFill}
+          strokeWidth={4.2}
+          strokeLinecap="round"
+        />
+      </g>
       <path
         d="M31.5 85.5c-1.8-10.5 1.8-24 10.5-27.5h16c8.7 3.5 12.3 17 10.5 27.5-.7 3.2-3.2 4.5-6.5 4.5H38c-3.3 0-5.8-1.3-6.5-4.5z"
         fill={furFill}
@@ -125,8 +128,10 @@ function Body({ mood, accessory, furFill, tailFill }: { mood: MascotMood; access
       <ellipse cx={50} cy={76.5} rx={10.5} ry={9.5} fill={S.furShade} opacity={0.65} />
       {waving ? (
         <g>
-          <path d="M65.5 66.5c6-2 10.5-6.5 11.8-12.2" fill="none" stroke={S.outline} strokeWidth={8.6} strokeLinecap="round" />
-          <path d="M65.5 66.5c6-2 10.5-6.5 11.8-12.2" fill="none" stroke={furFill} strokeWidth={3.8} strokeLinecap="round" />
+          <g className="tomia-wave-paw">
+            <path d="M65.5 66.5c6-2 10.5-6.5 11.8-12.2" fill="none" stroke={S.outline} strokeWidth={8.6} strokeLinecap="round" />
+            <path d="M65.5 66.5c6-2 10.5-6.5 11.8-12.2" fill="none" stroke={furFill} strokeWidth={3.8} strokeLinecap="round" />
+          </g>
           <ellipse cx={38.5} cy={73.5} rx={5.2} ry={3.8} fill={furFill} stroke={S.outline} strokeWidth={2.4} />
         </g>
       ) : !hasFrontProp ? (
@@ -222,25 +227,29 @@ function Accessories({ mood, accessory, furFill }: { mood: MascotMood; accessory
       )}
       {mood === "alert" && (
         <g transform="translate(84 18)">
-          <circle cx={0} cy={0} r={8.5} fill={S.danger} stroke={S.outline} strokeWidth={2} />
-          <path d="M0-4v4.5" stroke={S.specular} strokeWidth={2.3} strokeLinecap="round" />
-          <circle cx={0} cy={3.5} r={1.25} fill={S.specular} />
+          <g className="tomia-alert-badge">
+            <circle cx={0} cy={0} r={8.5} fill={S.danger} stroke={S.outline} strokeWidth={2} />
+            <path d="M0-4v4.5" stroke={S.specular} strokeWidth={2.3} strokeLinecap="round" />
+            <circle cx={0} cy={3.5} r={1.25} fill={S.specular} />
+          </g>
         </g>
       )}
       {mood === "idea" && (
         <g transform="translate(83 18)">
-          <circle cx={0} cy={0} r={6.8} fill={S.gold} stroke={S.outline} strokeWidth={2} />
-          <circle cx={-2} cy={-2} r={1.6} fill={S.specular} opacity={0.85} />
-          <path d="M-2.4 9h4.8" stroke={S.outline} strokeWidth={2.1} strokeLinecap="round" />
-          <path d="M0-11.8v-2.2M10.5-6l2-1.8M-10.5-6l-2-1.8" stroke={S.gold} strokeWidth={2.2} strokeLinecap="round" />
+          <g className="tomia-bulb">
+            <circle cx={0} cy={0} r={6.8} fill={S.gold} stroke={S.outline} strokeWidth={2} />
+            <circle cx={-2} cy={-2} r={1.6} fill={S.specular} opacity={0.85} />
+            <path d="M-2.4 9h4.8" stroke={S.outline} strokeWidth={2.1} strokeLinecap="round" />
+            <path d="M0-11.8v-2.2M10.5-6l2-1.8M-10.5-6l-2-1.8" stroke={S.gold} strokeWidth={2.2} strokeLinecap="round" />
+          </g>
         </g>
       )}
       {mood === "waiting" && (
         <g transform="translate(80 18)">
           <rect x={-11} y={-6} width={22} height={12} rx={6} fill={furFill} stroke={S.outline} strokeWidth={2} />
-          <circle cx={-4.5} cy={0} r={1.5} fill={S.aqua} />
-          <circle cx={0} cy={0} r={1.5} fill={S.aqua} opacity={0.75} />
-          <circle cx={4.5} cy={0} r={1.5} fill={S.aqua} opacity={0.5} />
+          <circle className="tomia-wait-dot" cx={-4.5} cy={0} r={1.5} fill={S.aqua} />
+          <circle className="tomia-wait-dot" cx={0} cy={0} r={1.5} fill={S.aqua} opacity={0.75} />
+          <circle className="tomia-wait-dot" cx={4.5} cy={0} r={1.5} fill={S.aqua} opacity={0.5} />
         </g>
       )}
     </>
@@ -274,7 +283,7 @@ export function TomiaMascot({
       aria-label={alt || undefined}
       aria-hidden={alt ? undefined : true}
       focusable={false}
-      className={`select-none shrink-0 overflow-visible ${className}`.trim()}
+      className={`tomia-mascot tomia-mascot-${mood} select-none shrink-0 overflow-visible ${className}`.trim()}
       style={{ width: size, height: size }}
     >
       <Body mood={mood} accessory={accessory} furFill={furFill} tailFill={earFill} />
@@ -286,19 +295,24 @@ export function TomiaMascot({
 
 export function TomiaBrandMark({ size = 20, className = "" }: { size?: number; className?: string }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 100 100" aria-hidden focusable={false} className={`select-none shrink-0 ${className}`.trim()} style={{ width: size, height: size }}>
+    <svg width={size} height={size} viewBox="0 0 100 100" aria-hidden focusable={false} className={`tomia-brand-mark select-none shrink-0 ${className}`.trim()} style={{ width: size, height: size }}>
       <rect x={2} y={2} width={96} height={96} rx={24} fill={S.ink} />
       <path
         d="M34.5 29q15.5-3.4 31 0c6.6-6.6 12-12.5 16.4-12.5 3.4 0 5.6 2.6 5.2 6.6-.4 5.4-1.5 12-2.2 17.6 5.8 7.5 5.6 20-2.5 29C74.8 78.3 62.8 81.8 50 81.8s-24.8-3.5-32.4-12.1c-8.1-9-8.3-21.5-2.5-29-.7-5.6-1.8-12.2-2.2-17.6-.4-4 1.8-6.6 5.2-6.6 4.4 0 9.8 5.9 16.4 12.5z"
         fill={S.fur}
       />
-      <path d="M22.5 34.5 22 23.2l10.5 7.8zM77.5 34.5 78 23.2l-10.5 7.8z" fill={S.aqua} />
+      <path className="tomia-ear-left" d="M22.5 34.5 22 23.2l10.5 7.8z" fill={S.aqua} />
+      <path className="tomia-ear-right" d="M77.5 34.5 78 23.2l-10.5 7.8z" fill={S.aqua} />
       <ellipse cx={24} cy={62.5} rx={5.8} ry={3.2} fill={S.blush} opacity={0.62} />
       <ellipse cx={76} cy={62.5} rx={5.8} ry={3.2} fill={S.blush} opacity={0.62} />
-      <ellipse cx={35.2} cy={53.2} rx={6.8} ry={7.6} fill={S.ink} />
-      <circle cx={37.5} cy={50.4} r={2.4} fill={S.specular} />
-      <ellipse cx={64.8} cy={53.2} rx={6.8} ry={7.6} fill={S.ink} />
-      <path d="M65.4 48q1.05 4.2 5.1 5.1q-4.05.95-5.1 5.1q-1.05-4.15-5.1-5.1q4.05-.9 5.1-5.1z" fill={S.aqua} />
+      <g className="tomia-eye">
+        <ellipse cx={35.2} cy={53.2} rx={6.8} ry={7.6} fill={S.ink} />
+        <circle cx={37.5} cy={50.4} r={2.4} fill={S.specular} />
+      </g>
+      <g className="tomia-eye">
+        <ellipse cx={64.8} cy={53.2} rx={6.8} ry={7.6} fill={S.ink} />
+        <path className="tomia-sparkle" d="M65.4 48q1.05 4.2 5.1 5.1q-4.05.95-5.1 5.1q-1.05-4.15-5.1-5.1q4.05-.9 5.1-5.1z" fill={S.aqua} />
+      </g>
       <path d="M43 64.2q3.5 4.2 7 0q3.5 4.2 7 0" fill="none" stroke={S.ink} strokeWidth={3.6} strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
@@ -306,15 +320,12 @@ export function TomiaBrandMark({ size = 20, className = "" }: { size?: number; c
 
 export function TomiaHeroBanner({ className = "" }: { className?: string }) {
   return (
-    <div className={`mx-auto flex w-full max-w-[300px] flex-col items-center gap-2 ${className}`.trim()}>
-      <div className="relative h-[120px] w-[192px] animate-mascot-float" aria-hidden="true">
-        <img src={illustration("hero-idle")} width={192} height={120} alt="" className="hero-idle transition-opacity" />
-        <img src={illustration("hero-typing")} width={192} height={120} alt="" className="hero-typing absolute inset-0 opacity-0 transition-opacity" />
+    <div className={`hero-banner mx-auto flex w-full max-w-[300px] flex-col items-center gap-2 ${className}`.trim()}>
+      <div className="hero-stage relative h-[120px] w-[192px] animate-mascot-float cursor-pointer" aria-hidden="true">
+        <img src={illustration("hero-idle")} width={192} height={120} alt="" className="hero-idle transition-opacity duration-300" />
+        <img src={illustration("hero-typing")} width={192} height={120} alt="" className="hero-typing absolute inset-0 opacity-0 transition-opacity duration-300" />
       </div>
-      <div className="flex items-center gap-2 text-ui font-semibold tracking-wide">
-        <TomiaBrandMark size={20} />
-        <span>Tomia</span>
-      </div>
+      <div className="text-sm font-semibold tracking-wide text-[var(--text)]">Tomia</div>
       <div className="text-xs text-[var(--muted)]">想聊什么，直接说就好</div>
     </div>
   );
@@ -323,7 +334,7 @@ export function TomiaHeroBanner({ className = "" }: { className?: string }) {
 export function MascotLoading({ label, className = "" }: { label: string; className?: string }) {
   return (
     <div className={`flex flex-col items-center justify-center gap-3 ${className}`.trim()}>
-      <img src={illustration("state-loading")} width={64} height={64} alt="" />
+      <img src={illustration("state-loading")} width={64} height={64} alt="" className="animate-mascot-float" />
       <div className="text-ui text-[var(--muted)]">{label}</div>
     </div>
   );
@@ -343,8 +354,8 @@ export function MascotEmpty({
   className?: string;
 }) {
   return (
-    <div className={`flex flex-col items-center justify-center gap-2 text-center ${className}`.trim()}>
-      <img src={illustration(name)} width={size} height={size} alt="" />
+    <div className={`mascot-empty flex flex-col items-center justify-center gap-2 text-center ${className}`.trim()}>
+      <img src={illustration(name)} width={size} height={size} alt="" className="mascot-empty-img" />
       <div className="text-ui font-medium">{title}</div>
       {description ? <div className="text-xs text-[var(--muted)]">{description}</div> : null}
     </div>

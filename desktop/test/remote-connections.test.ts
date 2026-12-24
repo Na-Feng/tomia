@@ -95,7 +95,12 @@ function testCertIdentity() {
   const { publicKey, privateKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
   const keyPem = privateKey.export({ type: "pkcs8", format: "pem" }).toString();
   const spki = publicKey.export({ type: "spki", format: "der" }) as Buffer;
-  const len = (n: number) => n < 0x80 ? Buffer.from([n]) : Buffer.from([0x81, n]);
+  const len = (n: number) => {
+    if (n < 0x80) return Buffer.from([n]);
+    const bytes: number[] = [];
+    for (let x = n; x > 0; x >>>= 8) bytes.unshift(x & 0xff);
+    return Buffer.from([0x80 | bytes.length, ...bytes]);
+  };
   const tlv = (t: number, b: Buffer) => Buffer.concat([Buffer.from([t]), len(b.length), b]);
   const seq = (...items: Buffer[]) => tlv(0x30, Buffer.concat(items));
   const oid = (bytes: number[]) => tlv(0x06, Buffer.from(bytes));

@@ -217,13 +217,13 @@ export function DiagnosticsSettingsTab() {
     <div>
       <SettingsPageHeader
         title="日志与诊断"
-        description="导出脱敏诊断包、运行环境体检或查看守护进程实时错误日志，便于跨平台问题反馈与定位。"
+        description="导出诊断包、环境体检与实时日志。"
       />
       <div className="space-y-5">
         <SettingsSection title="问题反馈与诊断导出">
           <SettingsRow
             label="导出脱敏诊断包"
-            description="汇总桌面端与守护进程近期日志、运行环境与引擎体检；自动脱敏密钥与家目录路径，不含对话正文"
+            description="含近期日志与体检结果，自动脱敏、不含对话正文"
           >
             <button
               type="button"
@@ -237,7 +237,7 @@ export function DiagnosticsSettingsTab() {
           </SettingsRow>
           <SettingsRow
             label="反馈问题"
-            description="打开已预填版本号、构建哈希与系统平台的 GitHub Issue，拖拽诊断包即可协助定位"
+            description="打开预填环境信息的 GitHub Issue"
           >
             <button
               type="button"
@@ -268,7 +268,7 @@ export function DiagnosticsSettingsTab() {
         <SettingsSection title="运行环境体检 (Doctor)">
           <SettingsRow
             label="检查引擎与守护进程状态"
-            description="探测 Claude / Codex / Antigravity / Pi 版本、数据库 Schema 与活跃子进程"
+            description="检测引擎版本、数据库与子进程"
           >
             <div className="flex items-center gap-2">
               {doctor && (
@@ -326,7 +326,7 @@ export function DiagnosticsSettingsTab() {
         <SettingsSection title="守护进程运行日志">
           <SettingsRow
             label="日志记录级别"
-            description="即时生效无需重启；排查问题时可临时切到 Debug，完成后切回 Info"
+            description="即时生效，排查时可切到 Debug"
           >
             <div className={savingLevel ? "pointer-events-none opacity-60" : ""}>
               <SegmentedControl

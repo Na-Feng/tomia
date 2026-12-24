@@ -60,6 +60,8 @@ export function CollabSettingsTab({ registerGuard }: { registerGuard?: (handle: 
     store.setSettingsDirty(dirty);
   }, [dirty]);
 
+  useEffect(() => () => store.setSettingsDirty(false), []);
+
   async function save(): Promise<boolean> {
     const current = draftRef.current;
     if (!current) return false;
@@ -137,56 +139,35 @@ export function CollabSettingsTab({ registerGuard }: { registerGuard?: (handle: 
 
   return (
     <div>
-      <SettingsPageHeader title="Ensemble 角色" description="配置 Ensemble 四角色编队的默认模型、附加约束与返工上限。" />
+      <SettingsPageHeader title="Ensemble 角色" description="配置四角色模型、约束与返工上限。" />
       <div className="space-y-5">
-        <section className="rounded-xl border border-[var(--border)] bg-[var(--panel)] px-4 py-3 surface-card">
-          <div className="mb-2 flex items-center justify-between gap-2">
-            <div className="text-xs font-medium text-[var(--muted)]">Ensemble 流转总览</div>
+        <section className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--panel)] px-4 py-2.5 text-xs text-[var(--muted)]">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {ROLES.map((role, index) => (
+              <span key={role.id} className="inline-flex items-center gap-1.5">
+                {index > 0 && <span>{index === 2 ? "⇄" : "→"}</span>}
+                <span className="h-2 w-2 rounded-full" style={{ backgroundColor: `var(--role-${role.id})` }} />
+                <span className="text-[var(--text)] font-medium">{role.shortLabel}</span>
+              </span>
+            ))}
+          </div>
+          <div className="flex items-center gap-3 font-mono text-2xs tabular-nums">
+            <span>打回 ≤ {draft.max_task_review_rounds}</span>
+            <span>终审 ≤ {draft.max_delivery_rounds}</span>
+            <span>约束 {configuredCount}/4</span>
             {state.fusionConfig && (
               <button
                 type="button"
                 onClick={applyFusionPair}
-                className="rounded-md border border-[var(--border)] bg-[var(--panel-alt)] px-2 py-1 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
+                className="rounded-md border border-[var(--border)] bg-[var(--panel-alt)] px-2 py-0.5 font-sans text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
               >
-                从 Tandem 配对一键填充
+                同步 Tandem
               </button>
             )}
           </div>
-          <div className="flex items-center gap-1 overflow-x-auto pb-1">
-            {ROLES.map((role, index) => {
-              const profile = draft.roles[role.id];
-              const display = resolveModelDisplay(profile, state.discovery);
-              const active = activePanel?.role === role.id;
-              return (
-                <div key={role.id} className="flex shrink-0 items-center gap-1">
-                  {index > 0 && (
-                    index === 2 ? (
-                      <Tooltip content="审查打回循环">
-                        <span className="mx-1 text-ui text-[var(--muted)]">⇄</span>
-                      </Tooltip>
-                    ) : <span className="mx-1 text-ui text-[var(--muted)]">→</span>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => togglePanel(role.id, "model")}
-                    className={`flex h-9 min-w-0 items-center gap-2 rounded-full border px-3 text-left transition-colors cursor-pointer ${active ? "border-[var(--border-strong)] bg-[var(--hover)]" : "border-[var(--border)] bg-[var(--panel-alt)] hover:bg-[var(--hover)]"}`}
-                  >
-                    <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: `var(--role-${role.id})` }} />
-                    <span className="shrink-0 text-xs font-medium text-[var(--text)]">{role.shortLabel}</span>
-                    <span className="max-w-28 truncate font-mono text-2xs text-[var(--muted)]">{display.modelLabel}</span>
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-          <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 border-t border-[var(--border)] pt-2 text-2xs text-[var(--muted)] font-mono tabular-nums">
-            <span>单任务审查打回 ≤ {draft.max_task_review_rounds} 轮</span>
-            <span>终审自动返工 ≤ {draft.max_delivery_rounds} 轮</span>
-            <span>已设约束 {configuredCount}/4</span>
-          </div>
         </section>
 
-        <SettingsSection title="角色配置" description="点击模型切换引擎与推理强度，按需展开附加约束指令。">
+        <SettingsSection title="角色配置">
           <div className="grid grid-cols-1 divide-y divide-[var(--border)]">
             {ROLES.map((role) => (
               <RoleRow

@@ -83,7 +83,7 @@ export function InspectorOverviewTab() {
   if (!thread) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center p-6 text-center">
-        <MascotEmpty name="scene-coffee" size={64} title="新建会话草稿" description="发送第一条消息后，这里将展示会话信息、执行计划与对话轮次导航。" />
+        <MascotEmpty name="scene-coffee" size={64} title="新建会话草稿" description="发送消息后显示概览与导航" />
       </div>
     );
   }
