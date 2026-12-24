@@ -16,6 +16,7 @@ function connectionKind(value: string): ConnectionKind {
 
 const kind = connectionKind(argumentValue("tomia-conn-kind"));
 const appVersion = argumentValue("tomia-app-version", true) || undefined;
+const isPackaged = argumentValue("tomia-app-packaged") === "1";
 const connection = {
   id: argumentValue("tomia-conn-id", true) || "local",
   name: argumentValue("tomia-conn-name", true) || "本机",
@@ -30,6 +31,7 @@ const localApi = kind === "local" ? {
 contextBridge.exposeInMainWorld("tomiaDesktop", {
   platform: process.platform,
   ...(appVersion ? { appVersion } : {}),
+  isPackaged,
   connection,
   ...localApi,
   openExternal: (url: string) => ipcRenderer.invoke("desktop:open-external", url),

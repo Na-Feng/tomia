@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DesktopUpdateController, type DesktopUpdaterAdapter, type DesktopUpdaterEvent } from "../src/updater.js";
+import { DesktopUpdateController, formatUpdaterError, type DesktopUpdaterAdapter, type DesktopUpdaterEvent } from "../src/updater.js";
 import type { DesktopUpdateState } from "../src/types.js";
 
 function createMockUpdater() {
@@ -73,7 +73,7 @@ test("DesktopUpdateController defaults to background auto download and full life
   });
 
   assert.equal(controller.initialize(), true);
-  assert.equal(mock.adapter.autoDownload, true);
+  assert.equal(mock.adapter.autoDownload, false, "controller owns autoDownload so adapter never spawns duplicate unawaited downloads");
   assert.equal(mock.adapter.autoInstallOnAppQuit, true);
   assert.equal(controller.getState().phase, "idle");
   assert.equal(controller.getState().autoDownload, true);
@@ -149,7 +149,8 @@ test("setAutoDownload disables background download and leaves phase at available
   assert.equal(mock.counts().downloadCount, 0, "manual mode does not auto download");
 
   ctrl.setAutoDownload(true);
-  assert.equal(mock.adapter.autoDownload, true);
+  assert.equal(mock.adapter.autoDownload, false);
+  assert.equal(ctrl.getState().autoDownload, true);
 });
 
 test("installUpdate rolls back to downloaded when onBeforeInstall fails", async () => {
@@ -197,4 +198,39 @@ test("dispose clears scheduled checks", async () => {
   controller.dispose();
   await sleep(30);
   assert.equal(mock.counts().checkCount, 0);
+});
+
+test("formatUpdaterError strips misleading auth-token 404 boilerplate and raw headers", () => {
+  const github404 = new Error(
+    `HttpError: 404 Not Found\n"method: GET url: https://github.com/Na-Feng/tomia/releases/download/v0.0.10/latest.yml\n\nPlease double check that your authentication token is correct. Due to security reasons, actual status maybe not reported, but 404.\n"\nHeaders: {\n  "server": "github.com"\n}`,
+  );
+  const formattedMeta = formatUpdaterError(github404);
+  assert.match(formattedMeta, /HTTP 404/);
+  assert.match(formattedMeta, /latest\.yml/);
+  assert.doesNotMatch(formattedMeta, /authentication token/i);
+  assert.doesNotMatch(formattedMeta, /Headers:/);
+
+  const asset404 = new Error('Cannot download "https://github.com/Na-Feng/tomia/releases/download/v0.0.10/Tomia-Setup-0.0.10.exe", status 404: Not Found');
+  const formattedAsset = formatUpdaterError(asset404);
+  assert.match(formattedAsset, /HTTP 404/);
+  assert.match(formattedAsset, /Tomia-Setup-0\.0\.10\.exe/);
+
+  assert.equal(formatUpdaterError(new Error("code signature invalid")), "code signature invalid");
+});
+
+test("DesktopUpdateController deduplicates error event and rejection for the same error instance", async () => {
+  const mock = createMockUpdater();
+  let logged = 0;
+  const err = new Error('Cannot download "https://github.com/Na-Feng/tomia/releases/download/v0.0.10/Tomia-Setup-0.0.10.exe", status 404: Not Found');
+  mock.adapter.checkForUpdates = async () => {
+    mock.emit("error", err);
+    throw err;
+  };
+  const { controller, transitions } = createController(mock, { logError: () => { logged += 1; } });
+  controller.initialize();
+  const state = await controller.checkForUpdates();
+  assert.equal(state.phase, "error");
+  assert.match(state.error ?? "", /HTTP 404/);
+  assert.equal(logged, 1);
+  assert.equal(transitions.filter((item) => item.phase === "error").length, 1);
 });

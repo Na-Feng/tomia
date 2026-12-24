@@ -6,10 +6,10 @@ import { resolve } from "node:path";
 import { TOMIA_RELEASES_URL, TOMIA_REPO, TOMIA_VERSION } from "../src/version.js";
 import { compareSemver, isNewerVersion, normalizeVersion, UpdateChecker } from "../src/update-check.js";
 import {
-  deriveUpdateView, formatCheckedAgo, formatUpdateBytes, formatUpdateDate,
+  checkForUpdates, deriveUpdateView, formatCheckedAgo, formatUpdateBytes, formatUpdateDate,
   formatUpdateSpeed, shouldShowUpdateBanner, visibleUpdateInfo,
 } from "../src/ui/update.js";
-import type { DesktopUpdateState } from "../src/ui/desktop.js";
+import type { DesktopUpdateState, TomiaDesktopBridge } from "../src/ui/desktop.js";
 
 test("version module matches package.json and repository metadata", () => {
   const pkg = JSON.parse(readFileSync(resolve(process.cwd(), "package.json"), "utf8")) as { version: string };
@@ -166,6 +166,72 @@ test("deriveUpdateView and shouldShowUpdateBanner unify RPC and desktop updater 
   assert.equal(devDesktopView.phase, "available");
   assert.equal(devDesktopView.isDesktopDev, true);
   assert.equal(devDesktopView.canAutoUpdate, false);
+
+  const preHydratePackagedView = deriveUpdateView({
+    checking: false,
+    info: null,
+    desktop: null,
+    dismissedVersion: null,
+  }, { hasDesktopBridge: true, isPackaged: true, fallbackVersion: "0.0.10" });
+  assert.equal(preHydratePackagedView.canAutoUpdate, true);
+  assert.equal(preHydratePackagedView.isDesktopDev, false);
+});
+
+test("packaged desktop checkForUpdates uses desktop bridge without hitting RPC before state hydration", async () => {
+  const g = globalThis as { tomiaDesktop?: TomiaDesktopBridge; fetch: typeof fetch };
+  const originalBridge = g.tomiaDesktop;
+  const originalFetch = g.fetch;
+  let fetchCalls = 0;
+  let desktopChecks = 0;
+  g.fetch = (async () => {
+    fetchCalls += 1;
+    return new Response(JSON.stringify({ error: "Unauthorized" }), { status: 401 });
+  }) as typeof fetch;
+  g.tomiaDesktop = {
+    platform: "win32",
+    appVersion: "0.0.10",
+    isPackaged: true,
+    connection: { id: "local", name: "本机", kind: "local" },
+    openExternal: async () => true,
+    notify: async () => true,
+    openConnectionManager: async () => true,
+    switchConnection: async () => true,
+    onFocusThread: () => () => undefined,
+    onConnectionStatus: () => () => undefined,
+    checkForUpdates: async () => {
+      desktopChecks += 1;
+      return {
+        phase: "up-to-date",
+        isPackaged: true,
+        currentVersion: "0.0.10",
+        latestVersion: "0.0.10",
+        releasesUrl: TOMIA_RELEASES_URL,
+        autoDownload: true,
+      };
+    },
+  };
+  try {
+    await checkForUpdates(true);
+    assert.equal(desktopChecks, 1);
+    assert.equal(fetchCalls, 0);
+  } finally {
+    if (originalBridge === undefined) delete g.tomiaDesktop;
+    else g.tomiaDesktop = originalBridge;
+    g.fetch = originalFetch;
+  }
+});
+
+test("desktop release config uses GitHub-safe Windows NSIS artifactName without spaces and verifies latest manifests", () => {
+  const builderYml = readFileSync(resolve(process.cwd(), "desktop/electron-builder.yml"), "utf8");
+  const nsisBlock = builderYml.split(/\r?\nnsis:\r?\n/)[1]?.split(/\r?\n[a-z]+:\r?\n/)[0] ?? "";
+  const artifactMatch = /^\s+artifactName:\s*(.+)$/m.exec(nsisBlock);
+  assert.ok(artifactMatch, "nsis.artifactName must be configured so Windows exe matches latest.yml on GitHub Releases");
+  assert.doesNotMatch(artifactMatch[1]!.trim(), /\s/, "nsis.artifactName must not contain spaces");
+
+  const workflow = readFileSync(resolve(process.cwd(), ".github/workflows/desktop-release.yml"), "utf8");
+  assert.match(workflow, /desktop\/release\/latest\*\.yml/);
+  assert.doesNotMatch(workflow, /desktop\/release\/\*\.yml/);
+  assert.match(workflow, /Verify update metadata and asset filenames/);
 });
 
 test("update formatting helpers produce human-readable bytes, speeds and timestamps", () => {

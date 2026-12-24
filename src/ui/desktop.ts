@@ -59,6 +59,7 @@ export interface DesktopExportDiagnosticsResult {
 export interface TomiaDesktopBridge {
   platform: string;
   appVersion?: string;
+  isPackaged?: boolean;
   connection: DesktopConnectionMeta;
   pickDirectory?: (defaultPath?: string) => Promise<string | null>;
   revealInFileManager?: (targetPath: string) => Promise<boolean>;

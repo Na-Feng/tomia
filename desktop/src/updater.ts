@@ -47,6 +47,7 @@ export class DesktopUpdateController {
   private state: DesktopUpdateState;
   private initialTimer: NodeJS.Timeout | undefined;
   private pollTimer: NodeJS.Timeout | undefined;
+  private lastHandledError: unknown;
 
   constructor(private readonly options: DesktopUpdaterOptions) {
     this.state = {
@@ -73,7 +74,7 @@ export class DesktopUpdateController {
     }
     this.initialized = true;
     const { updater } = this.options;
-    updater.autoDownload = this.state.autoDownload;
+    updater.autoDownload = false;
     updater.autoInstallOnAppQuit = true;
     updater.on("update-available", (payload) => { void this.onUpdateAvailable(asUpdateInfo(payload)); });
     updater.on("update-not-available", (payload) => { void this.onUpdateNotAvailable(asUpdateInfo(payload)); });
@@ -109,12 +110,12 @@ export class DesktopUpdateController {
     }
     if (!this.initialized) this.initialize();
     if (this.isBusyPhase()) return this.getState();
+    this.lastHandledError = undefined;
     this.setState({ phase: "checking", error: undefined });
     try {
       await this.options.updater.checkForUpdates();
     } catch (error) {
-      this.log("Desktop update check failed", error);
-      this.setState({ phase: "error", error: errorMessage(error), checkedAt: new Date().toISOString() });
+      this.recordError("Desktop update check failed", error);
     }
     return this.getState();
   }
@@ -132,6 +133,7 @@ export class DesktopUpdateController {
       return this.getState();
     }
     if (!this.initialized) this.initialize();
+    this.lastHandledError = undefined;
     this.setState({
       phase: "downloading",
       error: undefined,
@@ -140,8 +142,7 @@ export class DesktopUpdateController {
     try {
       await this.options.updater.downloadUpdate();
     } catch (error) {
-      this.log("Desktop update download failed", error);
-      this.setState({ phase: "error", error: errorMessage(error), progress: undefined });
+      this.recordError("Desktop update download failed", error);
     }
     return this.getState();
   }
@@ -162,7 +163,7 @@ export class DesktopUpdateController {
 
   setAutoDownload(enabled: boolean): DesktopUpdateState {
     this.state = { ...this.state, autoDownload: enabled };
-    this.options.updater.autoDownload = enabled;
+    this.options.updater.autoDownload = false;
     this.options.onAutoDownloadChange?.(enabled);
     this.options.onStateChange?.(this.getState());
     return this.getState();
@@ -229,8 +230,14 @@ export class DesktopUpdateController {
   }
 
   private handleError(error: unknown): void {
-    this.log("Desktop update error", error);
-    this.setState({ phase: "error", error: errorMessage(error), progress: undefined, checkedAt: new Date().toISOString() });
+    this.recordError("Desktop update error", error);
+  }
+
+  private recordError(context: string, error: unknown): void {
+    if (error !== undefined && error === this.lastHandledError && this.state.phase === "error") return;
+    this.lastHandledError = error;
+    this.log(context, error);
+    this.setState({ phase: "error", error: formatUpdaterError(error), progress: undefined, checkedAt: new Date().toISOString() });
   }
 
   private log(message: string, error: unknown): void {
@@ -265,6 +272,18 @@ function extractReleaseNotes(raw: DesktopUpdateInfo["releaseNotes"], maxLen = 40
   return stripped.length > maxLen ? `${stripped.slice(0, maxLen - 3).trimEnd()}...` : stripped;
 }
 
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+export function formatUpdaterError(error: unknown): string {
+  const raw = error instanceof Error ? error.message : String(error);
+  const withoutHeaders = raw.replace(/\r?\nHeaders:\s*[\s\S]*$/i, "").trim();
+  const url = /https?:\/\/[^\s"'<>)]+/i.exec(withoutHeaders)?.[0];
+  const isNotFound = /\b404\b|ERR_UPDATER_CHANNEL_FILE_NOT_FOUND|Cannot download[\s\S]*status\s+404/i.test(withoutHeaders);
+  if (isNotFound) {
+    return url
+      ? `更新文件不存在（HTTP 404）：${url}，请前往 GitHub Releases 手动下载。`
+      : "未找到当前平台对应的更新文件（HTTP 404），请前往 GitHub Releases 手动下载。";
+  }
+  const cleaned = withoutHeaders
+    .replace(/\r?\n*Please double check that your authentication token is correct\.[^\n]*/gi, "")
+    .trim();
+  return cleaned || raw;
 }

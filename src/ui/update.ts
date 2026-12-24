@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { rpc } from "./api.js";
+import { rpc, UnauthorizedError } from "./api.js";
 import { getDesktopBridge, type DesktopUpdateProgress, type DesktopUpdateState } from "./desktop.js";
 
 export interface UpdateCheckInfo {
@@ -130,12 +130,12 @@ export function visibleUpdateInfo(current: Pick<UpdateState, "checking" | "info"
 
 export function deriveUpdateView(
   current: Pick<UpdateState, "checking" | "info" | "desktop" | "dismissedVersion">,
-  options: { fallbackVersion?: string; hasDesktopBridge?: boolean } = {},
+  options: { fallbackVersion?: string; hasDesktopBridge?: boolean; isPackaged?: boolean } = {},
 ): UpdateView {
   const desktop = current.desktop;
   const info = current.info;
   const isDesktop = Boolean(options.hasDesktopBridge) || desktop !== null;
-  const canAutoUpdate = desktop?.isPackaged === true;
+  const canAutoUpdate = desktop ? desktop.isPackaged === true : options.isPackaged === true;
   const isDesktopDev = isDesktop && !canAutoUpdate;
   const currentVersion = desktop?.currentVersion || info?.current_version || options.fallbackVersion || "0.0.3";
   const latestVersion = desktop?.latestVersion || info?.latest_version;
@@ -231,12 +231,15 @@ export async function checkForUpdates(force = false, options: { skipDesktop?: bo
     return info;
   } catch (error) {
     await desktopTask;
+    const errorText = error instanceof UnauthorizedError
+      ? "工作台会话授权已过期，请刷新页面或重新登录后再检查更新"
+      : error instanceof Error ? error.message : String(error);
     const fallback: UpdateCheckInfo = {
       current_version: state.desktop?.currentVersion ?? state.info?.current_version ?? "0.0.3",
       update_available: false,
       release_url: TOMIA_RELEASES_URL,
       checked_at: new Date().toISOString(),
-      error: error instanceof Error ? error.message : String(error),
+      error: errorText,
     };
     setState({ checking: false, info: fallback });
     return fallback;
@@ -278,7 +281,7 @@ export async function setDesktopAutoDownload(enabled: boolean): Promise<void> {
 }
 
 function isPackagedDesktop(current: Pick<UpdateState, "desktop">): boolean {
-  return current.desktop?.isPackaged === true;
+  return current.desktop?.isPackaged === true || getDesktopBridge()?.isPackaged === true;
 }
 
 export function formatUpdateBytes(bytes: number): string {

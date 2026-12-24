@@ -97,7 +97,7 @@ jobs:
             desktop/release/*.AppImage
             desktop/release/*.deb
             desktop/release/*.blockmap
-            desktop/release/*.yml
+            desktop/release/latest*.yml
           if-no-files-found: warn
 
   release:
@@ -112,6 +112,26 @@ jobs:
           pattern: tomia-desktop-*
           path: release-assets
           merge-multiple: true
+      - name: Verify update metadata and asset filenames
+        working-directory: release-assets
+        run: |
+          node -e '
+          const fs = require("node:fs");
+          const files = new Set(fs.readdirSync("."));
+          for (const name of files) {
+            if (/\s/.test(name)) throw new Error(`Release asset filename contains whitespace: ${name}`);
+          }
+          const manifests = [...files].filter((f) => /^latest(?:-[^.]+)?\.yml$/.test(f));
+          if (manifests.length === 0) throw new Error("No latest*.yml update manifests found");
+          for (const manifest of manifests) {
+            const text = fs.readFileSync(manifest, "utf8");
+            for (const match of text.matchAll(/^\s*(?:-\s*)?(?:url|path):\s*["'\'']?([^\s"'\'']+)["'\'']?\s*$/gm)) {
+              const target = match[1];
+              if (!files.has(target)) throw new Error(`${manifest} references missing asset: ${target}`);
+            }
+          }
+          console.log(`Verified ${manifests.length} manifests against ${files.size} release assets`);
+          '
       - name: Generate SHA256SUMS
         working-directory: release-assets
         run: |

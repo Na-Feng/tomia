@@ -116,6 +116,7 @@ export function openWorkspaceWindow(meta: WindowConnectionMeta, targetUrl: strin
         `--tomia-conn-name=${encodeURIComponent(meta.name)}`,
         `--tomia-conn-kind=${encodeURIComponent(meta.kind)}`,
         `--tomia-app-version=${encodeURIComponent(app.getVersion())}`,
+        `--tomia-app-packaged=${app.isPackaged ? "1" : "0"}`,
       ],
     },
   });
@@ -168,9 +169,8 @@ export function openWorkspaceWindow(meta: WindowConnectionMeta, targetUrl: strin
     }
   });
   window.webContents.on("did-finish-load", () => {
-    if (meta.id !== localMeta.id) return;
     if (desktopUpdater) window.webContents.send("desktop:update-state", desktopUpdater.getState());
-    if (pendingOpenUpdateModal) {
+    if (meta.id === localMeta.id && pendingOpenUpdateModal) {
       pendingOpenUpdateModal = false;
       window.webContents.send("desktop:open-update-modal");
     }
@@ -874,8 +874,6 @@ async function bootstrap(): Promise<void> {
     step("tray");
     ensureTrayWindow();
     step("traywin");
-    openWorkspaceWindow(localMeta, daemonInfo.url);
-    step("window");
     desktopUpdater = new DesktopUpdateController({
       isPackaged: app.isPackaged,
       currentVersion: app.getVersion(),
@@ -905,6 +903,8 @@ async function bootstrap(): Promise<void> {
         ...(error instanceof Error && error.stack ? { stack: error.stack } : {}),
       }),
     });
+    openWorkspaceWindow(localMeta, daemonInfo.url);
+    step("window");
     desktopUpdater.initialize();
     step("updater");
   } catch (error) {

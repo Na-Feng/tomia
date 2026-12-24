@@ -100,8 +100,8 @@ export function App() {
   const notificationSettings = useNotificationSettings();
 
   useEffect(() => {
-    void store.init();
     const unbindUpdate = initDesktopUpdateBridge();
+    void store.init();
     const unbindAudio = bindAudioUnlock();
     function onWindowFocused() {
       if (typeof document !== "undefined" && document.hidden) return;
