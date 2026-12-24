@@ -241,12 +241,17 @@ export function ConversationPane({
     });
     containerObserver.observe(node);
 
+    let followFrame: number | undefined;
     const contentObserver = new ResizeObserver(() => {
-      if (autoFollowRef.current) node.scrollTop = node.scrollHeight;
-      const seq = latestRef.current.activeTurnSeq;
-      const section = seq === undefined ? null : contentRef.current?.querySelector(`[data-turn-seq="${seq}"]`);
-      const tall = section instanceof HTMLElement ? section.offsetHeight > node.clientHeight * 1.25 : false;
-      setActiveTurnTall((prev) => prev === tall ? prev : tall);
+      if (followFrame !== undefined) return;
+      followFrame = window.requestAnimationFrame(() => {
+        followFrame = undefined;
+        if (autoFollowRef.current) node.scrollTop = node.scrollHeight;
+        const seq = latestRef.current.activeTurnSeq;
+        const section = seq === undefined ? null : contentRef.current?.querySelector(`[data-turn-seq="${seq}"]`);
+        const tall = section instanceof HTMLElement ? section.offsetHeight > node.clientHeight * 1.25 : false;
+        setActiveTurnTall((prev) => prev === tall ? prev : tall);
+      });
     });
     if (contentRef.current) contentObserver.observe(contentRef.current);
 
@@ -359,6 +364,7 @@ export function ConversationPane({
     return () => {
       containerObserver.disconnect();
       contentObserver.disconnect();
+      if (followFrame !== undefined) window.cancelAnimationFrame(followFrame);
       sentinelObserver.disconnect();
       spyObserver.disconnect();
       mutationObserver.disconnect();
@@ -411,7 +417,7 @@ export function ConversationPane({
       return <ExecutionTraceBox key={key} items={block.items} cwd={thread?.cwd} threadId={thread!.id} onOpenFile={openFileInInspectorStable} />;
     }
     const item = block.item;
-    const fresh = item.seq > baseline ? "animate-item-in" : "";
+    const fresh = item.seq > baseline && item.kind !== "assistant" ? "animate-item-in" : "";
     return (
       <div key={`${item.seq}-${item.item_key ?? ""}`} className={`min-w-0 max-w-full ${fresh}`}>
         {renderTranscriptItem(item, turn)}
