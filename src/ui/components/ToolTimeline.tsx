@@ -3,10 +3,11 @@ import type { ThreadItemRecord } from "../../types";
 import type { TodoItem } from "../../tool-meta";
 import { groupTimelineEntries, isTodoTool, shellDisplayLabel, summarizeExploreGroup, summarizeTraceHeader, toolCategory, toolItemPath, truncateParamPreview } from "../timelineUtils";
 import { formatLiveElapsed, formatSmartDuration } from "../formatUtils";
-import { useNowTick } from "../store";
+import { useNowTick, type StreamStats } from "../store";
 export { groupExecutionTraces, type TurnTimelineBlock } from "../timelineUtils";
 import { IconCheck, IconChevronRight, IconCopy, IconDone, IconFailed, IconImage, IconSpinner, IconThinking, IconTools, IconEdit, IconFile, IconSearch, IconTerminal, IconGlobe, type Icon, type IconSize } from "../icons";
 import { Collapse, CollapseCaret, Tooltip } from "./Overlay";
+import { netElapsedMs } from "./LiveTurnStatus";
 
 
 function toolIcon(name: string): Icon {
@@ -330,7 +331,7 @@ export function ExecutionTraceBox({
   threadId,
   liveToolOutputByKey,
   liveThinking,
-  live,
+  stats,
   onOpenFile,
 }: {
   items: ThreadItemRecord[];
@@ -339,11 +340,14 @@ export function ExecutionTraceBox({
   liveToolOutputByKey?: Record<string, string>;
   liveThinking?: { text: string; startedAt: number };
   live?: boolean;
+  stats?: StreamStats;
   onOpenFile?: (file: string) => void;
 }) {
   const summary = summarizeTraceHeader(items, cwd, liveThinking?.text);
-  const isLive = Boolean(live || summary.running);
+  const isLive = summary.running;
   const [open, setOpen] = useState(false);
+  const now = useNowTick(isLive && Boolean(stats), 1000);
+  const elapsed = isLive && stats ? formatLiveElapsed(netElapsedMs(stats, now, undefined)) : "";
   const stickBottomRef = useRef(true);
   const isLiveRef = useRef(isLive);
   isLiveRef.current = isLive;
@@ -356,6 +360,7 @@ export function ExecutionTraceBox({
     observer.observe(node, { childList: true, subtree: true, characterData: true });
     return () => observer.disconnect();
   }, []);
+  const thinkingOnly = items.length > 0 && items.every((item) => item.kind === "thinking");
   const traceBody = (
     <div
       ref={scrollBodyRef}
@@ -364,19 +369,19 @@ export function ExecutionTraceBox({
         stickBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
       }}
       style={{ overflowAnchor: "auto" }}
-      className={`max-h-56 overflow-y-auto overscroll-contain bg-[var(--bg)]/50 px-3 py-3 min-w-0 max-w-full ${isLive ? "border-t border-[var(--border)]" : ""}`}
+      className="mt-1.5 ml-1.5 max-h-64 overflow-y-auto overscroll-contain border-l border-[var(--border)] pl-3.5 py-0.5 min-w-0 max-w-full"
     >
-      <div className="relative pl-3 border-l border-[var(--border)] space-y-2">
-      {groupTimelineEntries(items).map((entry, index) => {
-        if (entry.type === "explore") return <ExploreSummaryRow key={`explore-${index}`} items={entry.items} cwd={cwd} />;
-        const item = entry.item;
-        const key = `${item.seq}-${item.item_key ?? index}`;
-        if (item.kind === "thinking") return <ThinkingRow key={key} text={String(item.data.text ?? "")} durationMs={Number(item.data.duration_ms ?? 0) || undefined} />;
-        if (item.kind === "approval") return <ResolvedApprovalRow key={key} item={item} />;
-        const liveOutput = threadId && liveToolOutputByKey ? liveToolOutputByKey[`${threadId}:${item.item_key ?? ""}`] : undefined;
-        return <ToolTimelineRow key={key} item={item} cwd={cwd} liveOutput={liveOutput} onOpenFile={onOpenFile} />;
-      })}
-      {liveThinking?.text ? <ThinkingRow live text={liveThinking.text} startedAt={liveThinking.startedAt} /> : null}
+      <div className="space-y-1.5">
+        {groupTimelineEntries(items).map((entry, index) => {
+          if (entry.type === "explore") return <ExploreSummaryRow key={`explore-${index}`} items={entry.items} cwd={cwd} />;
+          const item = entry.item;
+          const key = `${item.seq}-${item.item_key ?? index}`;
+          if (item.kind === "thinking") return <ThinkingRow key={key} text={String(item.data.text ?? "")} durationMs={Number(item.data.duration_ms ?? 0) || undefined} />;
+          if (item.kind === "approval") return <ResolvedApprovalRow key={key} item={item} />;
+          const liveOutput = threadId && liveToolOutputByKey ? liveToolOutputByKey[`${threadId}:${item.item_key ?? ""}`] : undefined;
+          return <ToolTimelineRow key={key} item={item} cwd={cwd} liveOutput={liveOutput} onOpenFile={onOpenFile} />;
+        })}
+        {liveThinking?.text ? <ThinkingRow live text={liveThinking.text} startedAt={liveThinking.startedAt} /> : null}
       </div>
     </div>
   );
@@ -387,33 +392,41 @@ export function ExecutionTraceBox({
           type="button"
           aria-expanded={open}
           onClick={() => setOpen((value) => !value)}
-          className="inline-flex max-w-full items-center gap-1.5 rounded-lg py-1 pr-2 text-left text-xs text-[var(--muted)] transition-colors hover:text-[var(--text)] cursor-pointer"
+          className="group/trace -mx-2 inline-flex max-w-full items-center gap-1.5 rounded-lg px-2 py-1 text-left text-xs text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text-secondary)] cursor-pointer"
         >
           <IconChevronRight size={12} className={`shrink-0 transition-transform duration-150 ${open ? "rotate-90" : ""}`} />
           <span className="truncate">
-            已执行 {summary.stepCount} 个操作{summary.totalDurationMs > 0 ? ` · ${formatDurationValue(summary.totalDurationMs)}` : ""}
+            {thinkingOnly ? "思考过程" : `已执行 ${summary.stepCount} 个操作`}
+            {summary.totalDurationMs > 0 ? ` · ${formatDurationValue(summary.totalDurationMs)}` : ""}
           </span>
         </button>
         <Collapse open={open}>
-          <div className="mt-1.5 min-w-0 max-w-full overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--panel)] surface-card">
-            {traceBody}
-          </div>
+          {traceBody}
         </Collapse>
       </div>
     );
   }
+  const isLiveThinkingOnly = Boolean(liveThinking?.text) && !items.some((item) => item.kind === "tool" && item.data.status === "running");
+  const liveTitle = isLiveThinkingOnly ? "思考中" : (summary.latestSummary || "执行操作");
+  const liveDetail = isLiveThinkingOnly && summary.latestSummary && summary.latestSummary !== "思考中…" ? summary.latestSummary : "";
   return (
-    <div className="min-w-0 max-w-full overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--panel)] surface-card">
+    <div className="min-w-0 max-w-full">
       <button
         type="button"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
-        className="flex h-9 w-full min-w-0 items-center gap-2 px-3 text-left text-xs text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
+        className="group/trace -mx-2 flex min-h-7 w-[calc(100%+1rem)] min-w-0 items-center gap-2 rounded-lg px-2 py-1 text-left text-xs text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text-secondary)] cursor-pointer"
       >
         <IconSpinner size={12} className="shrink-0 animate-spin text-[var(--muted)]" />
-        <span className="shrink-0 font-medium text-[var(--text)]">执行操作 · {summary.stepCount} 个</span>
-        {summary.latestSummary && <span className="min-w-0 flex-1 truncate text-[var(--muted)]">{summary.latestSummary}</span>}
-        <IconChevronRight size={12} className={`ml-auto shrink-0 transition-transform duration-150 ${open ? "rotate-90" : ""}`} />
+        <span className={`min-w-0 truncate shimmer-text font-medium ${liveDetail ? "shrink-0" : ""}`}>{liveTitle}</span>
+        {liveDetail && <span className="min-w-0 truncate text-[var(--muted)]">{liveDetail}</span>}
+        {!isLiveThinkingOnly && summary.stepCount > 1 && (
+          <span className="shrink-0 font-mono text-2xs tabular-nums text-[var(--muted)]/80">· {summary.stepCount} 步</span>
+        )}
+        <IconChevronRight size={12} className={`shrink-0 text-[var(--muted)]/70 transition-transform duration-150 group-hover/trace:text-[var(--text-secondary)] ${open ? "rotate-90" : ""}`} />
+        {elapsed && (
+          <span className="ml-auto shrink-0 font-mono text-2xs tabular-nums text-[var(--muted)]">{elapsed}</span>
+        )}
       </button>
       <Collapse open={open}>
         {traceBody}

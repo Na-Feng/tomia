@@ -9,7 +9,7 @@ import { useNowTick } from "../store";
 import { assistantWorkLabel, groupAssistantRuns } from "../assistantTimeline";
 import { resolvePendingApprovalQueue, shellDisplayLabel } from "../timelineUtils";
 
-function netElapsedMs(stats: StreamStats | undefined, now: number, fallbackCreatedAt: string | undefined): number {
+export function netElapsedMs(stats: StreamStats | undefined, now: number, fallbackCreatedAt: string | undefined): number {
   if (stats) {
     const paused = stats.pausedMs + (stats.pauseStartedAt === undefined ? 0 : now - stats.pauseStartedAt);
     return Math.max(0, now - stats.startedAt - paused);
@@ -18,7 +18,7 @@ function netElapsedMs(stats: StreamStats | undefined, now: number, fallbackCreat
   return Number.isFinite(fallback) ? Math.max(0, now - fallback) : 0;
 }
 
-export function LiveTurnStatus({ thread, items, liveDelta, stats, phase }: { thread: ThreadRecord; items: ThreadItemRecord[]; liveDelta: string; stats: StreamStats | undefined; phase?: LivePhaseState }) {
+export function LiveTurnStatus({ thread, items, liveDelta, stats, phase, hasLiveThinking }: { thread: ThreadRecord; items: ThreadItemRecord[]; liveDelta: string; stats: StreamStats | undefined; phase?: LivePhaseState; hasLiveThinking?: boolean }) {
   const waiting = thread.status === "WAITING_APPROVAL" || thread.status === "WAITING_INPUT";
   const retrying = phase?.phase === "retrying" || phase?.phase === "rate_limited";
   const showElapsed = Boolean(stats) || thread.status === "RUNNING" || waiting;
@@ -68,6 +68,9 @@ export function LiveTurnStatus({ thread, items, liveDelta, stats, phase }: { thr
 
   const assistantLabel = assistantWorkLabel(groupAssistantRuns(items));
   const runningTool = assistantLabel ? undefined : [...items].reverse().find((row) => row.kind === "tool" && row.data.status === "running" && !row.data.actor);
+  if (!liveDelta && !assistantLabel && (runningTool || hasLiveThinking)) {
+    return null;
+  }
   let toolStatus: string | undefined;
   if (runningTool) {
     const name = String(runningTool.data.name ?? "");
@@ -85,7 +88,7 @@ export function LiveTurnStatus({ thread, items, liveDelta, stats, phase }: { thr
   const status = liveDelta ? "生成回复…" : assistantLabel ?? toolStatus ?? (phaseKind === "starting" ? "启动引擎会话…" : phaseKind === "generating_image" ? "正在生成图片…" : phaseKind === "compacting" ? "正在压缩上下文…" : "思考中…");
   const rate = stats?.liveTokensPerSec ?? 0;
   return (
-    <div className="flex min-h-8 items-center gap-2 px-1 py-1 text-xs">
+    <div className="flex min-h-7 items-center gap-2 py-1 text-xs">
       <IconSpinner size={12} className="shrink-0 animate-spin text-[var(--muted)]" />
       <span className="min-w-0 flex-1 truncate shimmer-text font-medium">{status}</span>
       {showElapsed && (

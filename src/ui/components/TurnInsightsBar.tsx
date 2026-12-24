@@ -29,6 +29,7 @@ export function LiveExecutionTraceBox({
   const hasRunning = items.some((item) => item.kind === "tool" && item.data.status === "running");
   const liveThinking = useWorkbenchSelector((s) => includeLiveThinking ? s.liveThinkingByThread[threadId] : undefined);
   const liveToolOutputByKey = useWorkbenchSelector((s) => hasRunning ? s.liveToolOutputByKey : undefined);
+  const stats = useWorkbenchSelector((s) => live ? s.streamStatsByThread[threadId] : undefined);
   if (items.length === 0 && !liveThinking?.text) return null;
   return (
     <ExecutionTraceBox
@@ -37,7 +38,7 @@ export function LiveExecutionTraceBox({
       threadId={threadId}
       liveToolOutputByKey={liveToolOutputByKey}
       liveThinking={liveThinking}
-      live={live}
+      stats={stats}
       onOpenFile={onOpenFile}
     />
   );
@@ -68,8 +69,9 @@ export function LiveTurnFooter({ thread, items }: { thread: ThreadRecord; items:
     liveDelta: s.liveDeltaByThread[thread.id] ?? "",
     stats: s.streamStatsByThread[thread.id],
     phase: s.livePhaseByThread[thread.id],
+    hasLiveThinking: Boolean(s.liveThinkingByThread[thread.id]?.text),
   }), shallowEqual);
-  return <LiveTurnStatus thread={thread} items={items} liveDelta={live.liveDelta} stats={live.stats} phase={live.phase} />;
+  return <LiveTurnStatus thread={thread} items={items} liveDelta={live.liveDelta} stats={live.stats} phase={live.phase} hasLiveThinking={live.hasLiveThinking} />;
 }
 
 export function AssistantImageGallery({ images, onPreviewImage }: { images: ImageAttachment[]; onPreviewImage: PreviewImageHandler }) {
