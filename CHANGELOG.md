@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.14] - 2026-12-24
+
+### Changed
+- Refined the live execution trace (`ToolTimeline`, `LiveTurnStatus`, `TurnInsightsBar`): thinking-only phases now show “思考过程 / 思考中” instead of a misleading “已执行 0 个操作”, the expanded trace uses a compact left-border layout, and a live elapsed timer appears in the trace header; the redundant turn-status row is hidden while a running tool or live thinking is already displayed.
+- Smoother streaming auto-scroll in the conversation pane, with no completion flash when a turn finishes.
+- Polished conversation rendering and Mermaid preview styling (`ConversationPane`, `MarkdownView`, `MermaidBlock`, `store`, `storeEvents`, `styles`).
+
+### Fixed
+- Fixed Mermaid rendering: syntax errors now fall back to the source snippet with a concise message instead of drawing a giant error diagram (`suppressErrorRendering`), and the fullscreen preview fits to width.
+
 ## [0.0.13] - 2026-12-24
 
 ### Added
