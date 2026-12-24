@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.11] - 2026-12-24
+
+### Fixed
+- Fixed Windows auto-update 404 by configuring a whitespace-free NSIS `artifactName` (`Tomia-Setup-${version}.exe`) so uploaded GitHub Release assets match `latest.yml` instead of being dot-renamed (`Tomia.Setup.<version>.exe`).
+- Fixed release workflow to upload only `latest*.yml` manifests (excluding `builder-debug.yml`) and verify all manifest-referenced assets exist with whitespace-free filenames before publishing.
+- Fixed misleading `electron-updater` 404 authentication-token boilerplate and raw HTTP header dumps in update errors, deduplicated error event/rejection reporting, and kept `updater.autoDownload = false` under controller ownership to prevent duplicate unawaited downloads.
+- Fixed packaged desktop startup race by constructing `DesktopUpdateController` before opening the workspace window, pushing update state to all workspace windows, and exposing `isPackaged` synchronously via preload so packaged clients never fall back to `update.check` RPC.
+
 ## [0.0.10] - 2026-12-23
 
 ### Added
