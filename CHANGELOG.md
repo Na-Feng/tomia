@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.12] - 2026-12-24
+
+### Added
+- LAN remote control: opt-in hot-swappable LAN HTTPS listener with pure Node ECDSA P-256 self-signed TLS certificates, SHA-256 fingerprint pinning (TOFU), private/Tailscale (`100.64.0.0/10`) IP filtering, and strict per-channel permission isolation (`source=lan` blocks `daemon.shutdown` and `lan.*` RPCs while MCP and local sockets stay loopback-only).
+- One-time 6-digit pairing codes (5-minute TTL, single-use, 5-attempt lockout), compact `tomia-lan://` pairing URIs carrying optional Tailscale fallback routes, hashed per-device tokens with instant SSE disconnect on revocation, and non-sensitive UDP LAN auto-discovery (`19481`).
+- Desktop Connection Manager **LAN Pairing** tab (`desktop/src/manager-page.ts`) with LAN scan, pairing URI paste, and manual pairing, plus **Settings → LAN Control** (`src/ui/components/LanAccessSettingsTab.tsx`) on the host side.
+- Multi-route remote host model (`hostId` + `routes[]`) allowing automatic fallback from LAN to Tailscale and automatic route refresh on DHCP IP changes.
+
+### Fixed
+- Pre-injected `HttpOnly` session cookies into isolated remote `BrowserWindow` partitions (`desktop/src/remote-session.ts`), eliminating secondary token login prompts and URL `?token=` exposure for LAN and HTTPS direct connections.
+
 ## [0.0.11] - 2026-12-24
 
 ### Fixed
