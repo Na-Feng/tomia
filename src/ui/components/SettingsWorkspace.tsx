@@ -6,7 +6,7 @@ import {
 import { engineBrandSlug } from "../../brands";
 import type { EngineSettingsRecord } from "../../types";
 import { store, useWorkbench, type SettingsTab } from "../store";
-import { getDesktopBridge } from "../desktop";
+import { getDesktopBridge, isRemoteDesktop } from "../desktop";
 import { UpdateSettingsCard } from "./UpdateBanner";
 import { hasOpenLayer, MOD_KEY, Tooltip } from "./Overlay";
 import { ProvidersSettingsTab } from "./ProvidersSettingsTab";
@@ -14,6 +14,7 @@ import { CollabSettingsTab } from "./CollabSettingsTab";
 import { FusionSettingsTab } from "./FusionSettingsTab";
 import { AssistantsSettingsTab } from "./AssistantsSettingsTab";
 import { NotificationSettingsTab } from "./NotificationSettingsTab";
+import { LanAccessSettingsTab } from "./LanAccessSettingsTab";
 import { MascotEmpty } from "./TomiaMascot";
 
 const PipelineSettingsTab = lazy(() => import("./PipelineSettingsTab").then((m) => ({ default: m.PipelineSettingsTab })));
@@ -31,6 +32,7 @@ const NAV_GROUPS: Array<{ label: string; items: Array<{ id: SettingsTab; label: 
     label: "工作台偏好",
     items: [
       { id: "general", label: "通用", icon: IconSettings, keywords: "通用 主题 亮色 暗色 系统 发送 快捷键 默认 模式 权限 工作区 worktree 连接 守护进程 版本 更新 升级 关于 github" },
+      { id: "lan", label: "局域网控制", icon: IconPlug, keywords: "局域网 远程 配对 lan tailscale tls 证书 设备 吊销 remote" },
       { id: "notifications", label: "通知与提醒", icon: IconBell, keywords: "通知 提醒 声音 提示音 音量 dock 角标 闪烁 桌面通知 静默 隐私 测试 notification sound badge" },
       { id: "diagnostics", label: "日志与诊断", icon: IconTrace, keywords: "日志 错误 诊断 反馈 导出 崩溃 体检 log error debug bug issue doctor bundle" },
       { id: "shortcuts", label: "快捷键", icon: IconShortcut, keywords: "快捷键 keyboard esc tab shift 全宽 侧栏 变更 导航 保存" },
@@ -115,10 +117,11 @@ export function SettingsWorkspace() {
     setPendingNav(null);
   }
 
+  const remoteDesktop = isRemoteDesktop();
   const query = search.trim().toLowerCase();
   const groups = NAV_GROUPS.map((group) => ({
     ...group,
-    items: group.items.filter((item) => !query || `${item.label} ${item.keywords}`.toLowerCase().includes(query)),
+    items: group.items.filter((item) => (!remoteDesktop || item.id !== "lan") && (!query || `${item.label} ${item.keywords}`.toLowerCase().includes(query))),
   }));
   const matchCount = groups.reduce((sum, group) => sum + group.items.length, 0);
 
@@ -172,11 +175,11 @@ export function SettingsWorkspace() {
         </div>
 
         <div className="flex h-12 shrink-0 items-center justify-between border-t border-[var(--border)] px-3 text-xs text-[var(--muted)]">
-          <span className="flex items-center gap-2">
-            <span className={`h-1.5 w-1.5 rounded-full ${state.connection === "live" ? "bg-[var(--ok)]" : "bg-[var(--warn)] animate-pulse"}`} />
-            本机守护进程
+          <span className="flex items-center gap-2 truncate">
+            <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${state.connection === "live" ? "bg-[var(--ok)]" : "bg-[var(--warn)] animate-pulse"}`} />
+            <span className="truncate">{remoteDesktop ? `${getDesktopBridge()?.connection.name ?? "远端主机"} (${getDesktopBridge()?.connection.kind.toUpperCase()})` : "本机守护进程"}</span>
           </span>
-          <span>Esc 返回</span>
+          <span className="shrink-0">Esc 返回</span>
         </div>
       </aside>
 
@@ -189,7 +192,7 @@ export function SettingsWorkspace() {
           <BackgroundBadge />
         </div>
         <div className="flex gap-1 overflow-x-auto px-3 pb-2">
-          {NAV_GROUPS.flatMap((group) => group.items).map((item) => {
+          {NAV_GROUPS.flatMap((group) => group.items).filter((item) => !remoteDesktop || item.id !== "lan").map((item) => {
             const active = tab === item.id;
             return (
               <button key={item.id} type="button" role="tab" aria-selected={active} onClick={() => attemptNavigate({ type: "tab", tab: item.id })} className={`flex h-8 shrink-0 items-center rounded-lg px-3 text-ui transition-colors cursor-pointer ${active ? "surface-selected font-medium" : "text-[var(--text-secondary)] hover:bg-[var(--hover)]"}`}>
@@ -209,6 +212,7 @@ export function SettingsWorkspace() {
         <main className="min-w-0 flex-1 overflow-y-auto bg-[var(--bg)] px-8 py-10">
           <div className={`mx-auto w-full ${wideSettingsTab(tab)}`}>
             {tab === "general" && <GeneralTab />}
+            {tab === "lan" && !remoteDesktop && <LanAccessSettingsTab />}
             {tab === "notifications" && <NotificationSettingsTab />}
             {tab === "diagnostics" && <Suspense fallback={<div className="text-ui text-[var(--muted)]">正在加载日志与诊断...</div>}><DiagnosticsSettingsTab /></Suspense>}
             {tab === "fusion" && <FusionSettingsTab registerGuard={registerGuard} />}

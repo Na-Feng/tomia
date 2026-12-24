@@ -1,7 +1,7 @@
 import type { EventRecord } from "../types.js";
 import { classifyNotificationEvent, dispatchNotificationEvent, type NotificationEventContext } from "./notifications.js";
 
-export type DesktopConnectionKind = "local" | "ssh" | "https";
+export type DesktopConnectionKind = "local" | "ssh" | "https" | "lan";
 export type DesktopConnectionMeta = { id: string; name: string; kind: DesktopConnectionKind };
 export type DesktopNotifyPayload = { title: string; body: string; threadId?: string; runId?: string; taskId?: string };
 export type DesktopFocusTarget = { threadId?: string; runId?: string; taskId?: string };
@@ -102,7 +102,7 @@ export function getDesktopBridge(): TomiaDesktopBridge | undefined {
 
 export function isRemoteDesktop(): boolean {
   const kind = getDesktopBridge()?.connection.kind;
-  return kind === "ssh" || kind === "https";
+  return kind === "ssh" || kind === "https" || kind === "lan";
 }
 
 export async function pickDesktopDirectory(defaultPath?: string): Promise<string | null | undefined> {

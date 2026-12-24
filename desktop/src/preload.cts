@@ -11,7 +11,7 @@ function argumentValue(name: string, encoded = false): string {
 }
 
 function connectionKind(value: string): ConnectionKind {
-  return value === "ssh" || value === "https" ? value : "local";
+  return value === "ssh" || value === "https" || value === "lan" ? value : "local";
 }
 
 const kind = connectionKind(argumentValue("tomia-conn-kind"));

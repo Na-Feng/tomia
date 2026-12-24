@@ -3,13 +3,13 @@ import { createHash } from "node:crypto";
 const style = `
 :root{color-scheme:light dark;--bg:#f7f0e5;--panel:#fffaf1;--text:#28231d;--muted:#71685c;--line:#ddd0bf;--accent:#805c34;--accent-text:#fffaf1;--danger:#9d3f32;--ok:#3f7251;--input:#fffefa}
 @media (prefers-color-scheme:dark){:root{--bg:#1d1a16;--panel:#29241f;--text:#eee5d8;--muted:#afa294;--line:#4a4036;--accent:#d0a56f;--accent-text:#211b15;--danger:#e08a7c;--ok:#8fc7a5;--input:#211d19}}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:13px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}main{max-width:920px;margin:0 auto;padding:18px}h1{font-size:20px;margin:0}h2{font-size:15px;margin:0 0 10px}.row{display:flex;gap:8px;align-items:center}.top{justify-content:space-between;margin-bottom:14px;-webkit-app-region:drag;min-height:32px}.top button,.top input{-webkit-app-region:no-drag}.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:12px}.conn{display:grid;grid-template-columns:1fr auto;gap:8px;padding:9px 0;border-top:1px solid var(--line)}.conn:first-child{border-top:0;padding-top:0}.name{font-weight:650}.meta,.status{color:var(--muted);font-size:12px}.status.connected{color:var(--ok)}.status.error{color:var(--danger)}button{border:1px solid var(--line);border-radius:7px;background:transparent;color:var(--text);padding:5px 9px;font:inherit;cursor:pointer}button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-text)}button.danger{color:var(--danger)}button:disabled{opacity:.5;cursor:default}.actions{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.wide{grid-column:1/-1}label{display:grid;gap:4px;color:var(--muted);font-size:12px}input{background:var(--input);border:1px solid var(--line);border-radius:7px;color:var(--text);font:inherit;padding:7px 8px;width:100%}input[type=checkbox]{width:auto}.check{display:flex;align-items:center;gap:7px;margin-top:19px}.form-actions{margin-top:12px;justify-content:flex-end}.message{min-height:18px;margin-top:8px;font-size:12px}.message.error{color:var(--danger)}.message.ok{color:var(--ok)}.tabs{display:flex;gap:6px;margin-bottom:10px}.tabs button.active{background:var(--accent);border-color:var(--accent);color:var(--accent-text)}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:13px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}main{max-width:920px;margin:0 auto;padding:18px}h1{font-size:20px;margin:0}h2{font-size:15px;margin:0 0 10px}.row{display:flex;gap:8px;align-items:center}.top{justify-content:space-between;margin-bottom:14px;-webkit-app-region:drag;min-height:32px}.top button,.top input{-webkit-app-region:no-drag}.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:12px}.conn,.host-item{display:grid;grid-template-columns:1fr auto;gap:8px;padding:9px 0;border-top:1px solid var(--line)}.conn:first-child,.host-item:first-child{border-top:0;padding-top:0}.name{font-weight:650}.meta,.status{color:var(--muted);font-size:12px}.status.connected,.badge-ok{color:var(--ok)}.status.error{color:var(--danger)}button{border:1px solid var(--line);border-radius:7px;background:transparent;color:var(--text);padding:5px 9px;font:inherit;cursor:pointer}button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-text)}button.danger{color:var(--danger)}button:disabled{opacity:.5;cursor:default}.actions{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.wide{grid-column:1/-1}label{display:grid;gap:4px;color:var(--muted);font-size:12px}input,textarea{background:var(--input);border:1px solid var(--line);border-radius:7px;color:var(--text);font:inherit;padding:7px 8px;width:100%}input[type=checkbox]{width:auto}.check{display:flex;align-items:center;gap:7px;margin-top:19px}.form-actions{margin-top:12px;justify-content:flex-end}.message{min-height:18px;margin-top:8px;font-size:12px}.message.error{color:var(--danger)}.message.ok{color:var(--ok)}.tabs{display:flex;gap:6px;margin-bottom:10px}.tabs button.active{background:var(--accent);border-color:var(--accent);color:var(--accent-text)}.discover-box{border:1px dashed var(--line);border-radius:8px;padding:10px;margin-bottom:10px}.discover-head{justify-content:space-between;margin-bottom:6px}.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px}
 `;
 
 const script = String.raw`
 const api = window.tomiaManager;
 let connections = [];
-let activeKind = 'ssh';
+let activeKind = 'lan';
 const byId = (id) => document.getElementById(id);
 const statusText = { idle: '未连接', connecting: '连接中', connected: '已连接', reconnecting: '重连中', error: '错误' };
 function setMessage(text, ok) {
@@ -45,9 +45,32 @@ function collectInput(kind) {
     allowInsecureHttp: byId('h-insecure').checked
   };
 }
+function collectLanInput() {
+  return {
+    pairUri: byId('l-uri').value.trim() || undefined,
+    name: byId('l-name').value.trim() || undefined,
+    host: byId('l-host').value.trim() || undefined,
+    port: byId('l-port').value.trim() ? Number(byId('l-port').value.trim()) : 19480,
+    certFingerprint: byId('l-fp').value.trim() || undefined,
+    code: byId('l-code').value.trim() || undefined,
+  };
+}
 function fillForm(item) {
-  setKind(item.kind === 'https' ? 'https' : 'ssh');
   if (item.kind === 'local') return;
+  if (item.kind === 'lan') {
+    setKind('lan');
+    const detail = item.detail || '';
+    const idx = detail.lastIndexOf(':');
+    byId('l-uri').value = '';
+    byId('l-name').value = item.name || '';
+    byId('l-host').value = idx > 0 ? detail.slice(0, idx) : detail;
+    byId('l-port').value = idx > 0 ? detail.slice(idx + 1) : '19480';
+    byId('l-fp').value = item.certFingerprint || '';
+    byId('l-code').value = '';
+    setMessage('如需重新配对，请在对方电脑生成 6 位配对码后填入下方', true);
+    return;
+  }
+  setKind(item.kind === 'https' ? 'https' : 'ssh');
   if (item.kind === 'https') {
     byId('h-id').value = item.id;
     byId('h-name').value = item.name;
@@ -72,6 +95,46 @@ function button(text, className, action) {
   node.addEventListener('click', action);
   return node;
 }
+function renderDiscovered(hosts) {
+  const box = byId('lan-discovered');
+  box.textContent = '';
+  if (!hosts || hosts.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'meta';
+    empty.textContent = '未发现开启局域网共享的 Tomia 主机。请确认对方已在「设置 → 局域网控制」开启共享，或直接粘贴配对串。';
+    box.append(empty);
+    return;
+  }
+  for (const h of hosts) {
+    const row = document.createElement('div');
+    row.className = 'host-item';
+    const info = document.createElement('div');
+    const title = document.createElement('div');
+    title.className = 'name';
+    title.textContent = h.displayName + (h.pairingActive ? ' · 等待配对' : '');
+    const meta = document.createElement('div');
+    meta.className = 'meta mono';
+    meta.textContent = h.host + ':' + h.port + ' · 指纹 ' + h.certFingerprint.slice(0, 12) + '…';
+    info.append(title, meta);
+    const actions = document.createElement('div');
+    actions.className = 'actions';
+    if (h.pairedConnectionId) {
+      actions.append(button('打开已配对', 'primary', () => run(() => api.open(h.pairedConnectionId, false))));
+    } else {
+      actions.append(button('选择配对', '', () => {
+        byId('l-uri').value = '';
+        byId('l-name').value = h.displayName;
+        byId('l-host').value = h.host;
+        byId('l-port').value = String(h.port);
+        byId('l-fp').value = h.certFingerprint;
+        byId('l-code').focus();
+        setMessage('已填入主机信息，请输入对方屏幕上的 6 位配对码后点击「配对并保存」', true);
+      }));
+    }
+    row.append(info, actions);
+    box.append(row);
+  }
+}
 function renderList() {
   const list = byId('connections');
   list.textContent = '';
@@ -81,10 +144,11 @@ function renderList() {
     const info = document.createElement('div');
     const name = document.createElement('div');
     name.className = 'name';
-    name.textContent = item.name + ' · ' + item.kind;
+    name.textContent = item.name + ' · ' + item.kind.toUpperCase();
     const meta = document.createElement('div');
     meta.className = 'meta';
-    meta.textContent = item.detail || item.id;
+    const routeHint = item.kind === 'lan' && Array.isArray(item.routes) && item.routes.length > 1 ? ' · ' + item.routes.length + ' 条路由' : '';
+    meta.textContent = (item.detail || item.id) + routeHint;
     const state = document.createElement('div');
     state.className = 'status ' + item.status;
     state.textContent = statusText[item.status] + (item.error ? ' · ' + item.error : '');
@@ -123,16 +187,35 @@ async function run(action) {
 }
 function setKind(kind) {
   activeKind = kind;
+  byId('lan-form').hidden = kind !== 'lan';
   byId('ssh-form').hidden = kind !== 'ssh';
   byId('https-form').hidden = kind !== 'https';
+  byId('tab-lan').className = kind === 'lan' ? 'active' : '';
   byId('tab-ssh').className = kind === 'ssh' ? 'active' : '';
   byId('tab-https').className = kind === 'https' ? 'active' : '';
+  byId('test').hidden = kind === 'lan';
+  byId('save').textContent = kind === 'lan' ? '配对并保存' : '保存';
 }
 function bind() {
+  byId('tab-lan').addEventListener('click', () => setKind('lan'));
   byId('tab-ssh').addEventListener('click', () => setKind('ssh'));
   byId('tab-https').addEventListener('click', () => setKind('https'));
   byId('refresh').addEventListener('click', () => run(async () => {}));
-  byId('save').addEventListener('click', () => run(() => api.save(collectInput(activeKind))));
+  byId('lan-scan').addEventListener('click', () => run(async () => {
+    const hosts = await api.scanLan();
+    renderDiscovered(hosts);
+    return '扫描完成，发现 ' + hosts.length + ' 台主机';
+  }));
+  byId('save').addEventListener('click', () => run(async () => {
+    if (activeKind === 'lan') {
+      const saved = await api.pairLan(collectLanInput());
+      byId('l-code').value = '';
+      byId('l-uri').value = '';
+      return '配对成功：' + saved.name;
+    }
+    await api.save(collectInput(activeKind));
+    return '已保存';
+  }));
   byId('test').addEventListener('click', () => run(async () => {
     const result = await api.test(collectInput(activeKind));
     return '连接测试成功，延迟 ' + result.latencyMs + 'ms';
@@ -143,7 +226,7 @@ function bind() {
   });
 }
 bind();
-setKind('ssh');
+setKind('lan');
 refresh().catch((error) => setMessage(error && error.message ? error.message : String(error), false));
 `;
 
@@ -174,10 +257,28 @@ export function renderConnectionManagerPage(): string {
   </section>
   <section class="panel">
     <div class="tabs">
+      <button id="tab-lan" type="button">局域网配对</button>
       <button id="tab-ssh" type="button">SSH 隧道</button>
       <button id="tab-https" type="button">HTTPS 直连</button>
     </div>
-    <div id="ssh-form">
+    <div id="lan-form">
+      <div class="discover-box">
+        <div class="row discover-head">
+          <span class="meta">自动发现同局域网主机</span>
+          <button id="lan-scan" type="button">扫描局域网</button>
+        </div>
+        <div id="lan-discovered" class="meta">点击「扫描局域网」查找在线 Tomia 主机，或直接粘贴配对串。</div>
+      </div>
+      <div class="grid">
+        <label class="wide">紧凑配对串（可选，粘贴后可忽略下方主机/指纹/配对码）<input id="l-uri" autocomplete="off" placeholder="tomia-lan://192.168.1.50:19480?code=123456&fp=..."></label>
+        <label>名称（可选）<input id="l-name" autocomplete="off" placeholder="办公室 Mac Studio"></label>
+        <label>6 位配对码<input id="l-code" inputmode="numeric" autocomplete="off" placeholder="123-456"></label>
+        <label>主机 IP / 域名<input id="l-host" autocomplete="off" placeholder="192.168.1.50"></label>
+        <label>端口<input id="l-port" inputmode="numeric" value="19480"></label>
+        <label class="wide">TLS 证书指纹（SHA-256，扫码/扫描自动填入）<input id="l-fp" class="mono" autocomplete="off" placeholder="64 位十六进制指纹"></label>
+      </div>
+    </div>
+    <div id="ssh-form" hidden>
       <input id="s-id" type="hidden">
       <div class="grid">
         <label>名称<input id="s-name" autocomplete="off" placeholder="公司服务器"></label>

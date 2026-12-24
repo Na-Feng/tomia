@@ -183,6 +183,8 @@ export interface ManagerIpcContext {
   saveConnection(input: unknown): unknown;
   removeConnection(id: string): void;
   testConnection(input: unknown): Promise<unknown>;
+  pairLan(input: unknown): Promise<unknown>;
+  scanLan(): Promise<unknown>;
   openConnection(id: string, newWindow?: boolean): Promise<void>;
   disconnectConnection(id: string): Promise<void>;
   restartLocal(): Promise<void>;
@@ -209,6 +211,16 @@ export function registerManagerIpc(context: ManagerIpcContext): void {
   ipcMain.handle("manager:test", async (event, input) => {
     requireManagerSender(event, context);
     return context.testConnection(input);
+  });
+
+  ipcMain.handle("manager:pair-lan", async (event, input) => {
+    requireManagerSender(event, context);
+    return context.pairLan(input);
+  });
+
+  ipcMain.handle("manager:scan-lan", async (event) => {
+    requireManagerSender(event, context);
+    return context.scanLan();
   });
 
   ipcMain.handle("manager:open", async (event, id, newWindow) => {

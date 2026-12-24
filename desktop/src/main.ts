@@ -7,6 +7,7 @@ import { resolveServerEntry, LocalDaemonHost } from "./daemon-host.js";
 import { DesktopDiagnosticsController } from "./diagnostics-runtime.js";
 import { resolveDesktopEnv } from "./env-path.js";
 import { verifyHttpsConnection } from "./https-client.js";
+import { applyPreparedTargetToWindow, pairAndSaveLanConnection, prepareRemoteTarget, scanAndRefreshLanHosts, type PreparedWindowTarget } from "./remote-session.js";
 import { registerDesktopIpc, registerManagerIpc, registerTrayIpc } from "./ipc.js";
 import { renderConnectionManagerPage } from "./manager-page.js";
 import { computeTrayPopoverBounds, renderTrayPopoverPage, TRAY_POPOVER_MAX_HEIGHT, TRAY_POPOVER_MIN_HEIGHT, TRAY_POPOVER_WIDTH } from "./tray-page.js";
@@ -90,8 +91,11 @@ function stateFilePath(): string {
   return resolve(app.getPath("userData"), "workspace-window-state.json");
 }
 
-export function openWorkspaceWindow(meta: WindowConnectionMeta, targetUrl: string): BrowserWindow {
-  const origin = new URL(targetUrl).origin;
+export function openWorkspaceWindow(meta: WindowConnectionMeta, targetOrUrl: string | PreparedWindowTarget): BrowserWindow {
+  const target: PreparedWindowTarget = typeof targetOrUrl === "string"
+    ? { url: targetOrUrl, origin: new URL(targetOrUrl).origin }
+    : targetOrUrl;
+  const origin = target.origin;
   const areas = screen.getAllDisplays().map((display) => display.workArea);
   const primary = screen.getPrimaryDisplay().workArea;
   const ws = resolveWindowState(readWindowStateFile(stateFilePath()), areas, primary);
@@ -176,9 +180,11 @@ export function openWorkspaceWindow(meta: WindowConnectionMeta, targetUrl: strin
     }
   });
   diagnostics.attachWindow(window, `workspace:${meta.id}`, true);
-  void window.loadURL(targetUrl).catch((error) => {
-    reportErrorBox("Tomia 工作台加载失败", error);
-  });
+  void applyPreparedTargetToWindow(window, target)
+    .then(() => window.loadURL(target.url))
+    .catch((error) => {
+      reportErrorBox("Tomia 工作台加载失败", error);
+    });
   if (meta.id === localMeta.id && !mainWindow) mainWindow = window;
   return window;
 }
@@ -258,30 +264,10 @@ async function switchConnection(id: string, newWindow = false): Promise<void> {
       return;
     }
   }
-  const targetUrl = await resolveConnectionUrl(profile);
-  openWorkspaceWindow(metaFor(profile), targetUrl);
-}
-
-async function resolveConnectionUrl(profile: ConnectionProfile): Promise<string> {
-  if (profile.kind === "local") {
-    if (!daemonInfo) throw new Error("本机 Tomia Daemon 尚未就绪");
-    return daemonInfo.url;
-  }
-  if (profile.kind === "ssh") {
-    if (!sshTunnels) throw new Error("SSH tunnel manager is not initialized");
-    return (await sshTunnels.connect(profile, requireStore().decryptToken(profile.id))).url;
-  }
-  setConnectionState(profile.id, "connecting");
-  try {
-    const token = requireStore().decryptToken(profile.id);
-    if (!token) throw new Error(`HTTPS connection ${profile.id} has no access token`);
-    const verified = await verifyHttpsConnection(profile.baseUrl, token, profile.allowInsecureHttp === true);
-    setConnectionState(profile.id, "connected");
-    return verified.url;
-  } catch (error) {
-    setConnectionState(profile.id, "error", error instanceof Error ? error.message : String(error));
-    throw error;
-  }
+  const target = profile.kind === "local"
+    ? (() => { if (!daemonInfo) throw new Error("本机 Tomia Daemon 尚未就绪"); return daemonInfo.url; })()
+    : await prepareRemoteTarget(profile, store, sshTunnels, setConnectionState);
+  openWorkspaceWindow(metaFor(profile), target);
 }
 
 function testConnection(input: unknown): Promise<unknown> {
@@ -846,6 +832,16 @@ async function bootstrap(): Promise<void> {
       saveConnection,
       removeConnection,
       testConnection,
+      pairLan: async (input) => {
+        const saved = await pairAndSaveLanConnection(requireStore(), input);
+        sendManagerStates();
+        return saved;
+      },
+      scanLan: async () => {
+        const hosts = await scanAndRefreshLanHosts(requireStore());
+        sendManagerStates();
+        return hosts;
+      },
       openConnection: switchConnection,
       disconnectConnection,
       restartLocal: restartLocalDaemon,

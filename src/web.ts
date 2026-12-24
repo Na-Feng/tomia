@@ -1,12 +1,15 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { createServer as createHttpsServer, type Server as HttpsServer } from "node:https";
 import { dirname, extname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { MAX_IMAGE_BYTES } from "./artifacts.js";
 import { MAX_PDF_ATTACHMENT_BYTES, storeUploadedAttachment } from "./attachments.js";
 import { readWorkspaceImage } from "./workspace.js";
 import { isWithinDirectory } from "./platform.js";
+import { buildLanAllowedHostSet, isPrivateLanAddress, normalizeLanAddress, type LanAccessManager } from "./lan-access.js";
+import { TOMIA_VERSION } from "./version.js";
 import type { Database } from "./db.js";
 import type { CommittedEventBus } from "./event-bus.js";
 import { toRpcError } from "./rpc-schema.js";
@@ -17,12 +20,20 @@ import type { EventRecord } from "./types.js";
 import type { TurnPhasePayload } from "./turn-status.js";
 import type { LiveStreamSnapshot } from "./thread-session-ops.js";
 
+export type RequestSource = "local" | "lan";
+
+export interface RpcRequestContext {
+  source: RequestSource;
+  deviceId?: string;
+}
+
 export interface WebConsoleOptions {
   orchestrator: Orchestrator;
   db: Database;
   events: CommittedEventBus;
   log: Logger;
-  handleRpc: (method: string, params: Record<string, unknown>) => Promise<unknown>;
+  handleRpc: (method: string, params: Record<string, unknown>, context?: RpcRequestContext) => Promise<unknown>;
+  lanAccess?: LanAccessManager;
   resolveThreadCwd?: (threadId?: string) => string;
   getDiagnosticBundle?: () => Promise<{ filename: string; files: Array<{ name: string; content: string; truncated: boolean }> }>;
   readLogTail?: (fileName: string) => { name: string; content: string; truncated: boolean };
@@ -49,11 +60,12 @@ const FALLBACK_CSP = "default-src 'self'; style-src 'unsafe-inline'; script-src 
 
 export class WebConsole {
   private server?: Server;
+  private lanServer?: HttpsServer;
   private url?: string;
   private readonly token: string;
   private readonly host: string;
   private readonly allowedHosts: Set<string>;
-  private readonly sseClients = new Set<ServerResponse>();
+  private readonly sseClients = new Map<ServerResponse, RpcRequestContext>();
   private readonly rpcCache = new Map<string, Promise<unknown>>();
   private readonly previews = new Map<string, { code: string; kind: "html" | "svg"; createdAt: number }>();
   private readonly uiRoot?: string;
@@ -101,59 +113,135 @@ export class WebConsole {
     this.url = `http://${printableHost}:${address.port}/?token=${this.token}`;
     this.unsubEvents = this.options.events.subscribe((event) => this.broadcastEvent(event));
     this.pingTimer = setInterval(() => {
-      for (const client of this.sseClients) if (client.writable) client.write(`: ping ${Date.now()}\n\n`);
+      for (const client of this.sseClients.keys()) if (client.writable) client.write(`: ping ${Date.now()}\n\n`);
     }, 15_000);
     this.pingTimer.unref();
     this.options.log.info("web.started", { url: this.url.replace(this.token, "[REDACTED]") });
     return this.url;
   }
 
+  async startLan(): Promise<{ port: number; host: string; fingerprint: string }> {
+    const lan = this.options.lanAccess;
+    if (!lan) throw new Error("LAN access manager is not configured");
+    if (this.lanServer) await this.stopLan();
+    const cfg = lan.getConfig();
+    const identity = lan.ensureTlsIdentity();
+    const server = createHttpsServer({ key: identity.keyPem, cert: identity.certPem }, (req, res) => {
+      void this.handle(req, res, "lan").catch((error) => {
+        this.options.log.error("web.lan.request.failed", { error: error instanceof Error ? error.message : String(error) });
+        if (!res.headersSent) res.writeHead(500, { "content-type": "application/json" }).end(JSON.stringify({ error: "Internal server error" }));
+      });
+    });
+    try {
+      await new Promise<void>((resolveListen, reject) => {
+        server.once("error", reject);
+        server.listen(cfg.port, cfg.bind_address, () => {
+          server.removeListener("error", reject);
+          resolveListen();
+        });
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      lan.setRunningState(false, message);
+      this.options.log.error("web.lan.start_failed", { host: cfg.bind_address, port: cfg.port, error: message });
+      throw error;
+    }
+    const address = server.address();
+    if (!address || typeof address === "string") {
+      server.close();
+      throw new Error("LAN HTTPS listener has no TCP address");
+    }
+    this.lanServer = server;
+    lan.setRunningState(true);
+    this.options.log.info("web.lan.started", { host: cfg.bind_address, port: address.port, fingerprint: identity.fingerprint.slice(0, 16) });
+    return { port: address.port, host: cfg.bind_address, fingerprint: identity.fingerprint };
+  }
+
+  async stopLan(): Promise<void> {
+    for (const [client, meta] of this.sseClients) {
+      if (meta.source === "lan") {
+        client.end();
+        this.sseClients.delete(client);
+      }
+    }
+    const server = this.lanServer;
+    this.lanServer = undefined;
+    if (server) {
+      await new Promise<void>((resolveClose) => server.close(() => resolveClose()));
+      this.options.log.info("web.lan.stopped");
+    }
+    this.options.lanAccess?.setRunningState(false);
+  }
+
+  disconnectLanDevice(deviceId: string): number {
+    let closed = 0;
+    for (const [client, meta] of this.sseClients) {
+      if (meta.source === "lan" && meta.deviceId === deviceId) {
+        client.end();
+        this.sseClients.delete(client);
+        closed += 1;
+      }
+    }
+    return closed;
+  }
+
+  activeLanConnectionCounts(): Map<string, number> {
+    const counts = new Map<string, number>();
+    for (const meta of this.sseClients.values()) {
+      if (meta.source === "lan" && meta.deviceId) {
+        counts.set(meta.deviceId, (counts.get(meta.deviceId) ?? 0) + 1);
+      }
+    }
+    return counts;
+  }
+
   async close(): Promise<void> {
+    await this.stopLan();
     this.unsubEvents?.();
     if (this.pingTimer) clearInterval(this.pingTimer);
-    for (const client of this.sseClients) client.end();
+    for (const client of this.sseClients.keys()) client.end();
     this.sseClients.clear();
     await new Promise<void>((resolveClose, reject) => this.server?.close((error) => error ? reject(error) : resolveClose()));
   }
 
   emitDelta(payload: { thread_id: string; delta: string }): void {
     const frame = `event: delta\ndata: ${JSON.stringify(payload)}\n\n`;
-    for (const client of this.sseClients) {
+    for (const client of this.sseClients.keys()) {
       if (client.writable && client.writableLength < 512_000) client.write(frame);
     }
   }
 
   emitPhase(payload: TurnPhasePayload): void {
     const frame = `event: phase\ndata: ${JSON.stringify(payload)}\n\n`;
-    for (const client of this.sseClients) {
+    for (const client of this.sseClients.keys()) {
       if (client.writable) client.write(frame);
     }
   }
 
   emitSuggestion(payload: { thread_id: string; suggestion: string | null }): void {
     const frame = `event: suggestion\ndata: ${JSON.stringify(payload)}\n\n`;
-    for (const client of this.sseClients) {
+    for (const client of this.sseClients.keys()) {
       if (client.writable) client.write(frame);
     }
   }
 
   emitThinking(payload: { thread_id: string; delta: string; started_at: number }): void {
     const frame = `event: thinking\ndata: ${JSON.stringify(payload)}\n\n`;
-    for (const client of this.sseClients) {
+    for (const client of this.sseClients.keys()) {
       if (client.writable && client.writableLength < 512_000) client.write(frame);
     }
   }
 
   emitToolOutput(payload: { thread_id: string; item_key: string; delta: string }): void {
     const frame = `event: tool_output\ndata: ${JSON.stringify(payload)}\n\n`;
-    for (const client of this.sseClients) {
+    for (const client of this.sseClients.keys()) {
       if (client.writable && client.writableLength < 512_000) client.write(frame);
     }
   }
 
   emitWorkspaceChanged(threadId: string): void {
     const frame = `event: workspace\ndata: ${JSON.stringify({ thread_id: threadId })}\n\n`;
-    for (const client of this.sseClients) {
+    for (const client of this.sseClients.keys()) {
       if (client.writable) client.write(frame);
     }
   }
@@ -164,28 +252,64 @@ export class WebConsole {
 
   private broadcastEvent(event: EventRecord): void {
     const frame = `id: ${event.seq}\nevent: state\ndata: ${JSON.stringify(event)}\n\n`;
-    for (const client of this.sseClients) {
+    for (const client of this.sseClients.keys()) {
       if (client.writable) client.write(frame);
     }
   }
 
-  private async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    if (!validHost(req.headers.host, this.allowedHosts)) {
+  private async handle(req: IncomingMessage, res: ServerResponse, source: RequestSource = "local"): Promise<void> {
+    if (source === "lan") {
+      if (!isPrivateLanAddress(req.socket.remoteAddress)) {
+        this.options.log.info("web.lan.blocked_ip", { ip: normalizeLanAddress(req.socket.remoteAddress) });
+        res.writeHead(403, { "content-type": "application/json" }).end(JSON.stringify({ error: "Forbidden source address" }));
+        return;
+      }
+      const cfg = this.options.lanAccess?.getConfig();
+      const lanHosts = buildLanAllowedHostSet(cfg?.bind_address ? [cfg.bind_address] : []);
+      if (!validHost(req.headers.host, lanHosts)) {
+        res.writeHead(403, { "content-type": "text/plain" }).end("Forbidden host");
+        return;
+      }
+    } else if (!validHost(req.headers.host, this.allowedHosts)) {
       res.writeHead(403, { "content-type": "text/plain" }).end("Forbidden host");
       return;
     }
-    const url = new URL(req.url ?? "/", "http://127.0.0.1");
+    const url = new URL(req.url ?? "/", source === "lan" ? "https://127.0.0.1" : "http://127.0.0.1");
+    if (source === "lan" && url.pathname === "/api/lan/info" && req.method === "GET") {
+      const lan = this.options.lanAccess;
+      if (!lan) { res.writeHead(404).end(); return; }
+      const cfg = lan.getConfig();
+      res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }).end(JSON.stringify({
+        host_id: cfg.host_id,
+        display_name: cfg.display_name,
+        version: TOMIA_VERSION,
+        pairing_active: lan.isPairingActive(),
+      }));
+      return;
+    }
+    if (source === "lan" && url.pathname === "/api/lan/pair" && req.method === "POST") {
+      await this.handleLanPair(req, res);
+      return;
+    }
     if (url.pathname === "/api/auth" && req.method === "POST") {
       const body = await readJsonBody(req);
-      if (typeof body.token !== "string" || !this.tokenMatches(body.token)) {
+      const token = typeof body.token === "string" ? body.token : "";
+      if (!token) {
         res.writeHead(401, { "content-type": "application/json" }).end(JSON.stringify({ error: "Invalid token" }));
         return;
       }
-      res.writeHead(200, { "content-type": "application/json", "set-cookie": this.sessionCookie(req) }).end(JSON.stringify({ ok: true }));
+      const ok = source === "lan"
+        ? Boolean(this.options.lanAccess?.authenticateDeviceToken(token, req.socket.remoteAddress))
+        : this.tokenMatches(token);
+      if (!ok) {
+        res.writeHead(401, { "content-type": "application/json" }).end(JSON.stringify({ error: "Invalid token" }));
+        return;
+      }
+      res.writeHead(200, { "content-type": "application/json", "set-cookie": this.sessionCookie(req, token, source) }).end(JSON.stringify({ ok: true }));
       return;
     }
     if (!url.pathname.startsWith("/api/") && req.method === "GET") {
-      this.serveStatic(url, res, req);
+      this.serveStatic(url, res, req, source);
       return;
     }
     const previewMatch = url.pathname.match(/^\/api\/preview\/([a-f0-9]{48})$/);
@@ -193,7 +317,7 @@ export class WebConsole {
       this.servePreview(previewMatch[1]!, res);
       return;
     }
-    const auth = this.authorize(req);
+    const auth = this.authorize(req, source);
     if (!auth.ok) {
       res.writeHead(401, { "content-type": "application/json" }).end(JSON.stringify({ error: "Unauthorized" }));
       return;
@@ -218,7 +342,7 @@ export class WebConsole {
       return;
     }
     if (url.pathname === "/api/rpc" && req.method === "POST") {
-      await this.handleRpc(req, res);
+      await this.handleRpc(req, res, { source, ...(auth.deviceId ? { deviceId: auth.deviceId } : {}) });
       return;
     }
     if (url.pathname === "/api/upload" && req.method === "POST") {
@@ -242,10 +366,32 @@ export class WebConsole {
       return;
     }
     if (url.pathname === "/api/events" && req.method === "GET") {
-      this.handleSse(req, url, res);
+      this.handleSse(req, url, res, { source, ...(auth.deviceId ? { deviceId: auth.deviceId } : {}) });
       return;
     }
     res.writeHead(404).end();
+  }
+
+  private async handleLanPair(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const lan = this.options.lanAccess;
+    if (!lan) {
+      res.writeHead(404, { "content-type": "application/json" }).end(JSON.stringify({ error: "LAN pairing unavailable" }));
+      return;
+    }
+    let body: Record<string, unknown>;
+    try { body = await readJsonBody(req); } catch (error) {
+      res.writeHead(400, { "content-type": "application/json" }).end(JSON.stringify({ error: error instanceof Error ? error.message : String(error) }));
+      return;
+    }
+    const code = typeof body.code === "string" ? body.code : "";
+    const deviceName = typeof body.device_name === "string" ? body.device_name : "";
+    try {
+      const result = lan.pairWithCode(code, deviceName, req.socket.remoteAddress);
+      res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }).end(JSON.stringify(result));
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      res.writeHead(403, { "content-type": "application/json", "cache-control": "no-store" }).end(JSON.stringify({ error: message }));
+    }
   }
 
   private servePreview(id: string, res: ServerResponse): void {
@@ -359,7 +505,7 @@ export class WebConsole {
     }
   }
 
-  private async handleRpc(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  private async handleRpc(req: IncomingMessage, res: ServerResponse, context: RpcRequestContext): Promise<void> {
     let body: Record<string, unknown>;
     try { body = await readJsonBody(req); } catch (error) {
       res.writeHead(400, { "content-type": "application/json" }).end(JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32700, message: String(error) } }));
@@ -372,11 +518,11 @@ export class WebConsole {
       res.writeHead(400, { "content-type": "application/json" }).end(JSON.stringify({ jsonrpc: "2.0", id, error: { code: -32600, message: "Missing RPC method" } }));
       return;
     }
-    const cacheKey = typeof id === "string" && id.startsWith("idem:") ? `${method}:${id}` : undefined;
+    const cacheKey = typeof id === "string" && id.startsWith("idem:") ? `${context.source}:${context.deviceId ?? "local"}:${method}:${id}` : undefined;
     try {
       let pending = cacheKey ? this.rpcCache.get(cacheKey) : undefined;
       if (!pending) {
-        pending = this.options.handleRpc(method, params);
+        pending = this.options.handleRpc(method, params, context);
         if (cacheKey) {
           this.rpcCache.set(cacheKey, pending);
           if (this.rpcCache.size > 1000) {
@@ -390,7 +536,7 @@ export class WebConsole {
     } catch (error) {
       if (cacheKey) this.rpcCache.delete(cacheKey);
       const payload = toRpcError(error);
-      this.options.log.error("web.rpc.error", { method, code: payload.code, error: payload.message });
+      this.options.log.error("web.rpc.error", { method, source: context.source, code: payload.code, error: payload.message });
       res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ jsonrpc: "2.0", id, error: payload }));
     }
   }
@@ -445,7 +591,7 @@ export class WebConsole {
     }
   }
 
-  private handleSse(req: IncomingMessage, url: URL, res: ServerResponse): void {
+  private handleSse(req: IncomingMessage, url: URL, res: ServerResponse, context: RpcRequestContext): void {
     const rawSince = url.searchParams.get("since_seq") ?? String(req.headers["last-event-id"] ?? "");
     const since = rawSince ? Number(rawSince) : this.options.db.latestSeq();
     res.writeHead(200, {
@@ -467,13 +613,15 @@ export class WebConsole {
     if (snapshots && Object.keys(snapshots).length > 0) {
       res.write(`event: live_snapshot\ndata: ${JSON.stringify(snapshots)}\n\n`);
     }
-    this.sseClients.add(res);
+    this.sseClients.set(res, context);
     req.on("close", () => { this.sseClients.delete(res); });
   }
 
-  private serveStatic(url: URL, res: ServerResponse, req: IncomingMessage): void {
+  private serveStatic(url: URL, res: ServerResponse, req: IncomingMessage, source: RequestSource): void {
     const queryToken = url.searchParams.get("token");
-    const extraHeaders: Record<string, string> = queryToken && this.tokenMatches(queryToken) && this.queryTokenAllowed(req) ? { "set-cookie": this.sessionCookie(req) } : {};
+    const extraHeaders: Record<string, string> = source === "local" && queryToken && this.tokenMatches(queryToken) && this.queryTokenAllowed(req)
+      ? { "set-cookie": this.sessionCookie(req, this.token, "local") }
+      : {};
     if (!this.uiRoot) {
       res.writeHead(200, { "content-type": "text/html; charset=utf-8", "content-security-policy": FALLBACK_CSP, ...extraHeaders }).end(fallbackPage());
       return;
@@ -489,10 +637,23 @@ export class WebConsole {
     res.writeHead(200, headers).end(readFileSync(target));
   }
 
-  private authorize(req: IncomingMessage): { ok: boolean; via?: "header" | "cookie" } {
+  private authorize(req: IncomingMessage, source: RequestSource): { ok: boolean; via?: "header" | "cookie"; deviceId?: string } {
     const header = req.headers["x-tomia-token"];
-    if (typeof header === "string" && this.tokenMatches(header)) return { ok: true, via: "header" };
     const cookie = parseCookie(req.headers.cookie, "tomia_token");
+    if (source === "lan") {
+      const lan = this.options.lanAccess;
+      if (!lan) return { ok: false };
+      if (typeof header === "string") {
+        const device = lan.authenticateDeviceToken(header, req.socket.remoteAddress);
+        if (device) return { ok: true, via: "header", deviceId: device.id };
+      }
+      if (cookie) {
+        const device = lan.authenticateDeviceToken(cookie, req.socket.remoteAddress);
+        if (device) return { ok: true, via: "cookie", deviceId: device.id };
+      }
+      return { ok: false };
+    }
+    if (typeof header === "string" && this.tokenMatches(header)) return { ok: true, via: "header" };
     if (cookie && this.tokenMatches(cookie)) return { ok: true, via: "cookie" };
     return { ok: false };
   }
@@ -517,11 +678,11 @@ export class WebConsole {
     return { url: this.url, port: this.port, host: this.host, token: this.token };
   }
 
-  private sessionCookie(req: IncomingMessage): string {
-    const secure = req.headers["x-forwarded-proto"] === "https" || Boolean((req.socket as { encrypted?: boolean }).encrypted);
+  private sessionCookie(req: IncomingMessage, token: string, source: RequestSource): string {
+    const secure = source === "lan" || req.headers["x-forwarded-proto"] === "https" || Boolean((req.socket as { encrypted?: boolean }).encrypted);
     const ttl = Number(process.env.TOMIA_WEB_SESSION_TTL_SECONDS ?? "43200");
     const maxAge = Number.isFinite(ttl) && ttl > 0 ? `; Max-Age=${Math.floor(ttl)}` : "";
-    return `tomia_token=${this.token}; HttpOnly; SameSite=Strict; Path=/${maxAge}${secure ? "; Secure" : ""}`;
+    return `tomia_token=${token}; HttpOnly; SameSite=Strict; Path=/${maxAge}${secure ? "; Secure" : ""}`;
   }
 }
 

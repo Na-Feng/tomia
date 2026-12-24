@@ -1,4 +1,4 @@
-export type SettingsTab = "general" | "notifications" | "diagnostics" | "providers" | "fusion" | "collab" | "assistants" | "pipeline" | "policy" | "engines" | "shortcuts";
+export type SettingsTab = "general" | "lan" | "notifications" | "diagnostics" | "providers" | "fusion" | "collab" | "assistants" | "pipeline" | "policy" | "engines" | "shortcuts";
 
 export type AppRoute =
   | { view: "workbench"; kind: "draft" }
@@ -16,7 +16,7 @@ export type InspectorDoc =
   | { kind: "file"; path: string; line?: number }
   | { kind: "preview"; title: string; lang: "html" | "svg"; code: string };
 
-const SETTINGS_TABS = new Set<SettingsTab>(["general", "notifications", "diagnostics", "providers", "fusion", "collab", "assistants", "pipeline", "policy", "engines", "shortcuts"]);
+const SETTINGS_TABS = new Set<SettingsTab>(["general", "lan", "notifications", "diagnostics", "providers", "fusion", "collab", "assistants", "pipeline", "policy", "engines", "shortcuts"]);
 
 function decodeSegment(raw: string): string {
   try {

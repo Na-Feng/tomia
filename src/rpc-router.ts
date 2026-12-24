@@ -11,7 +11,9 @@ import type { Orchestrator } from "./orchestrator.js";
 import type { ThreadManager } from "./threads.js";
 import type { ThreadLifecycleService } from "./thread-lifecycle.js";
 import type { McpGateway } from "./mcp.js";
-import type { WebConsole } from "./web.js";
+import type { WebConsole, RpcRequestContext } from "./web.js";
+import type { LanAccessManager } from "./lan-access.js";
+import type { LanDiscoveryResponder } from "./lan-discovery.js";
 import type { PipelineService } from "./pipeline-service.js";
 import type { ProviderStore } from "./providers.js";
 import type { CollabConfigStore } from "./collab-config.js";
@@ -48,6 +50,18 @@ const IDEMPOTENT_METHODS = new Set([
   "workspace.recent.remove", "providers.save", "settings.engines.save", "collab.start",
   "thread.archive", "thread.archive_batch", "thread.restore", "thread.restore_batch",
   "thread.delete", "thread.delete_batch", "thread.purge_archived", "diagnostics.log_level.set",
+  "lan.enable", "lan.disable", "lan.pair_code.cancel", "lan.devices.revoke",
+]);
+
+const LOCAL_ONLY_METHODS = new Set([
+  "daemon.shutdown",
+  "lan.status",
+  "lan.enable",
+  "lan.disable",
+  "lan.pair_code.create",
+  "lan.pair_code.cancel",
+  "lan.devices.list",
+  "lan.devices.revoke",
 ]);
 
 export interface RpcRouterContext {
@@ -70,6 +84,8 @@ export interface RpcRouterContext {
   updater: UpdateChecker;
   commandLog: CommandLog;
   web: WebConsole;
+  lanAccess?: LanAccessManager;
+  lanDiscovery?: LanDiscoveryResponder;
   gitWatch?: GitWorkspaceWatcher;
   gateway: McpGateway;
   buildId: string;
@@ -83,7 +99,13 @@ export class RpcRouter {
   private readonly clientErrorLimiter = new ClientErrorRateLimiter();
   constructor(private readonly ctx: RpcRouterContext) {}
 
-  async handle(method: string, params: Record<string, unknown>): Promise<unknown> {
+  async handle(method: string, params: Record<string, unknown>, context: RpcRequestContext = { source: "local" }): Promise<unknown> {
+    if (context.source === "lan" && LOCAL_ONLY_METHODS.has(method)) {
+      const error = new Error(`Method ${method} is forbidden from remote LAN connections`) as Error & { code: number };
+      error.code = -32003;
+      this.ctx.log.info("rpc.lan.forbidden", { method, device_id: context.deviceId });
+      throw error;
+    }
     validateRpcParams(method, params);
     const rawKey = typeof params.idempotency_key === "string" && params.idempotency_key ? params.idempotency_key : undefined;
     if (!rawKey || !IDEMPOTENT_METHODS.has(method)) return this.dispatch(method, params);
@@ -107,6 +129,7 @@ export class RpcRouter {
     const defaultProject = hasDefaultProject ? ctx.paths.project : "";
     if (method === "ping") return { ok: true, project: defaultProject, pid: process.pid, web: ctx.web.address, mcp: ctx.gateway.url() };
     if (method === "daemon.shutdown") { setImmediate(() => ctx.requestShutdown()); return { ok: true }; }
+    if (method.startsWith("lan.")) return this.handleLanRpc(method, params);
     if (method === "project.list") return hasDefaultProject ? [{ root: ctx.paths.project, socket: ctx.paths.socket }] : [];
     if (method === "project.open") return { root: defaultProject, socket: ctx.paths.socket };
     if (method === "events.subscribe") {
@@ -604,6 +627,52 @@ export class RpcRouter {
         logLevel: ctx.log.getLevel(),
         doctor,
       });
+    }
+    throw new Error(`Unknown RPC method: ${method}`);
+  }
+
+  private async handleLanRpc(method: string, params: Record<string, unknown>): Promise<unknown> {
+    const ctx = this.ctx;
+    const lan = ctx.lanAccess;
+    if (!lan) throw new Error("LAN access manager is not configured");
+    if (method === "lan.status") return lan.status();
+    if (method === "lan.enable") {
+      const cfg = lan.updateConfig({
+        enabled: true,
+        ...(typeof params.port === "number" ? { port: params.port } : {}),
+        ...(typeof params.bind_address === "string" ? { bind_address: params.bind_address } : {}),
+        ...(typeof params.display_name === "string" ? { display_name: params.display_name } : {}),
+        discovery_enabled: typeof params.discovery_enabled === "boolean" ? params.discovery_enabled : true,
+      });
+      await ctx.web.startLan();
+      if (cfg.discovery_enabled) await ctx.lanDiscovery?.start().catch((error) => ctx.log.info("lan.discovery.start_failed", { error: error instanceof Error ? error.message : String(error) }));
+      else await ctx.lanDiscovery?.stop().catch(() => undefined);
+      ctx.log.info("lan.enabled", { host: cfg.bind_address, port: cfg.port, discovery: cfg.discovery_enabled });
+      return lan.status();
+    }
+    if (method === "lan.disable") {
+      lan.cancelPairCode();
+      lan.updateConfig({ enabled: false, discovery_enabled: false });
+      await ctx.lanDiscovery?.stop().catch(() => undefined);
+      await ctx.web.stopLan();
+      ctx.log.info("lan.disabled");
+      return lan.status();
+    }
+    if (method === "lan.pair_code.create") {
+      return lan.createPairCode(typeof params.ttl_seconds === "number" ? params.ttl_seconds : undefined);
+    }
+    if (method === "lan.pair_code.cancel") {
+      lan.cancelPairCode();
+      return { ok: true };
+    }
+    if (method === "lan.devices.list") {
+      return { devices: lan.listSafeDevices(ctx.web.activeLanConnectionCounts()) };
+    }
+    if (method === "lan.devices.revoke") {
+      const deviceId = required(params.device_id);
+      const ok = lan.revokeDevice(deviceId);
+      if (ok) ctx.web.disconnectLanDevice(deviceId);
+      return { ok };
     }
     throw new Error(`Unknown RPC method: ${method}`);
   }

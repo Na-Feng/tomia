@@ -1,5 +1,22 @@
-export type ConnectionKind = "local" | "ssh" | "https";
+export type ConnectionKind = "local" | "ssh" | "https" | "lan";
 export type ConnectionStatus = "idle" | "connecting" | "connected" | "reconnecting" | "error";
+
+export interface LanRouteEndpoint {
+  kind: "lan" | "tailscale";
+  host: string;
+  port: number;
+  lastOkAt?: string;
+}
+
+export interface LanDiscoveredHost {
+  hostId: string;
+  displayName: string;
+  host: string;
+  port: number;
+  certFingerprint: string;
+  version: string;
+  pairingActive: boolean;
+}
 
 interface ConnectionProfileBase {
   id: string;
@@ -30,7 +47,18 @@ export interface HttpsConnectionProfile extends ConnectionProfileBase {
   allowInsecureHttp?: boolean;
 }
 
-export type ConnectionProfile = LocalConnectionProfile | SshConnectionProfile | HttpsConnectionProfile;
+export interface LanConnectionProfile extends ConnectionProfileBase {
+  kind: "lan";
+  hostId: string;
+  host: string;
+  port: number;
+  deviceId: string;
+  certFingerprint: string;
+  routes: LanRouteEndpoint[];
+  token?: string;
+}
+
+export type ConnectionProfile = LocalConnectionProfile | SshConnectionProfile | HttpsConnectionProfile | LanConnectionProfile;
 
 export interface SafeConnectionSummary {
   id: string;
@@ -40,6 +68,9 @@ export interface SafeConnectionSummary {
   detail?: string;
   error?: string;
   hasToken: boolean;
+  hostId?: string;
+  certFingerprint?: string;
+  routes?: LanRouteEndpoint[];
 }
 
 export interface DaemonReadyInfo {

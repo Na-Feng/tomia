@@ -39,6 +39,8 @@ export interface RuntimeLifecycleHooks {
   recovery: RecoveryCoordinator;
   unsubscribeRpcEvents: () => void;
   closeGitWatch?: () => void;
+  startLan?: () => Promise<void>;
+  stopLan?: () => Promise<void>;
   reapPools?: (now: number) => Promise<void>;
   shutdownPools?: () => Promise<void>;
   warmup?: () => Promise<void>;
@@ -72,6 +74,7 @@ export class RuntimeLifecycle {
       const url = await h.gateway.start();
       h.orchestrator.setMcpUrl(url, (token) => h.gateway.revoke(token));
       const web = await h.web.start();
+      if (h.startLan) await h.startLan().catch((error) => h.log.error("daemon.lan_start.failed", { error: error instanceof Error ? error.message : String(error) }));
       await h.recovery.run();
       await h.rpc.listen(h.socketPath);
       this.state = "ready";
@@ -98,6 +101,7 @@ export class RuntimeLifecycle {
     h.unsubscribeRpcEvents();
     h.events.close();
     await h.gateway.close();
+    if (h.stopLan) await h.stopLan().catch(() => undefined);
     await h.web.close();
     await h.rpc.close(h.socketPath);
     await h.collab.shutdown();

@@ -115,6 +115,13 @@ const schemas: Record<string, z.ZodType> = {
   "workspace.recent.remove": z.object({ path: id }),
   "ping": z.object({}),
   "daemon.shutdown": z.object({}),
+  "lan.status": z.object({}),
+  "lan.enable": z.object({ port: z.number().int().min(1024).max(65535).optional(), bind_address: z.string().max(100).optional(), display_name: z.string().trim().min(1).max(64).optional(), discovery_enabled: z.boolean().optional(), idempotency_key: z.string().optional() }),
+  "lan.disable": z.object({ idempotency_key: z.string().optional() }),
+  "lan.pair_code.create": z.object({ ttl_seconds: z.number().int().min(60).max(600).optional() }),
+  "lan.pair_code.cancel": z.object({ idempotency_key: z.string().optional() }),
+  "lan.devices.list": z.object({}),
+  "lan.devices.revoke": z.object({ device_id: id, idempotency_key: z.string().optional() }),
 
   "pipeline.tasks.save": z.object({ tasks: z.array(z.unknown()), replace_all: z.boolean().optional() }),
   "pipeline.tasks.delete": z.object({ id }),

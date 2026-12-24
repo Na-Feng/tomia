@@ -13,6 +13,8 @@ import { ThreadLifecycleService } from "./thread-lifecycle.js";
 import { McpGateway } from "./mcp.js";
 import { RpcServer } from "./rpc-server.js";
 import { WebConsole } from "./web.js";
+import { LanAccessManager } from "./lan-access.js";
+import { LanDiscoveryResponder } from "./lan-discovery.js";
 import { createAdapters } from "./adapters/registry.js";
 import { CodexAdapter } from "./adapters/codex.js";
 import { ProviderStore } from "./providers.js";
@@ -58,6 +60,8 @@ export class TomiaDaemon {
   private readonly gateway: McpGateway;
   private readonly imageService: ImageToolService;
   private readonly web: WebConsole;
+  readonly lanAccess: LanAccessManager;
+  private readonly lanDiscovery: LanDiscoveryResponder;
   private readonly gitWatch: GitWorkspaceWatcher;
   private readonly rpc: RpcServer;
   private readonly events: CommittedEventBus;
@@ -214,11 +218,14 @@ export class TomiaDaemon {
       },
     });
     this.gitWatch = new GitWorkspaceWatcher((threadId) => this.web.emitWorkspaceChanged(threadId), this.log);
+    this.lanAccess = new LanAccessManager(this.db, this.paths.runtime, this.log);
+    this.lanDiscovery = new LanDiscoveryResponder(this.lanAccess, this.log);
     this.web = new WebConsole({
       orchestrator: this.orchestrator, db: this.db, events: this.events, log: this.log,
-      handleRpc: async (method, params) => {
+      lanAccess: this.lanAccess,
+      handleRpc: async (method, params, context) => {
         if (method !== "ping" && method !== "daemon.shutdown") this.runtimeLifecycle.assertReady();
-        return this.router.handle(method, params);
+        return this.router.handle(method, params, context);
       },
       resolveThreadCwd: (threadId) => threadId ? this.threads.get(threadId).thread.cwd : (hasDefaultProject ? this.paths.project : ""),
       getDiagnosticBundle: async () => this.router.handle("diagnostics.bundle", { include_doctor: true }) as Promise<{ filename: string; files: Array<{ name: string; content: string; truncated: boolean }> }>,
@@ -232,7 +239,7 @@ export class TomiaDaemon {
     this.router = new RpcRouter({ paths: this.paths, hasDefaultProject, db: this.db, log: this.log, orchestrator: this.orchestrator, pipeline: this.pipeline,
       threads: this.threads, lifecycle: this.lifecycle, providers: this.providers, collab: this.collab,
       collabConfig: this.collabConfig, fusion: this.fusion, fusionConfig: this.fusionConfig, assistants: this.assistants, assistantRuns: this.assistantRuns, adapters: this.adapters,
-      updater: this.updater, web: this.web, gitWatch: this.gitWatch, gateway: this.gateway, buildId: this.buildId, defaultEngine: this.defaultEngine,
+      updater: this.updater, web: this.web, lanAccess: this.lanAccess, lanDiscovery: this.lanDiscovery, gitWatch: this.gitWatch, gateway: this.gateway, buildId: this.buildId, defaultEngine: this.defaultEngine,
       commandLog: new CommandLog(this.db),
       getDiscoveryCache: () => this.discoveryCache,
       setDiscoveryCache: (value) => { this.discoveryCache = value; },
@@ -259,6 +266,16 @@ export class TomiaDaemon {
       ]),
       unsubscribeRpcEvents: () => this.unsubRpcEvents?.(),
       closeGitWatch: () => this.gitWatch.close(),
+      startLan: async () => {
+        const cfg = this.lanAccess.getConfig();
+        if (!cfg.enabled) return;
+        await this.web.startLan();
+        if (cfg.discovery_enabled) await this.lanDiscovery.start().catch((error) => this.log.info("lan.discovery.start_failed", { error: error instanceof Error ? error.message : String(error) }));
+      },
+      stopLan: async () => {
+        await this.lanDiscovery.stop().catch(() => undefined);
+        await this.web.stopLan();
+      },
       reapPools: async (now) => {
         await this.threads.reapStalledTurns(now).catch(() => 0);
         const codex = this.adapters.get("codex");

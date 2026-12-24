@@ -1,12 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, generateKeyPairSync, randomUUID, sign as cryptoSign, X509Certificate } from "node:crypto";
 import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { createServer as createHttpsServer } from "node:https";
 import { resolve } from "node:path";
-import { ConnectionStore } from "../src/connections.js";
+import { ConnectionStore, type SecretCipher } from "../src/connections.js";
+import { pairLanHost, parseLanPairUri, resolveBestLanRoute } from "../src/lan-client.js";
 import { renderConnectionManagerPage } from "../src/manager-page.js";
 import { buildSshProbeArgs, buildSshTunnelArgs, parseRemoteDaemonStatus } from "../src/ssh-tunnel.js";
-import type { SshConnectionProfile } from "../src/types.js";
+import type { LanConnectionProfile, SshConnectionProfile } from "../src/types.js";
 
 function testTempDir(name: string): string {
   return resolve(process.cwd(), "..", ".tmp", `${name}-${process.pid}-${randomUUID().slice(0, 8)}`);
@@ -80,4 +82,133 @@ test("connection manager page is self-contained with a strict CSP", () => {
   assert.ok(style);
   assert.equal(html.includes(`sha256-${createHash("sha256").update(script!, "utf8").digest("base64")}`), true);
   assert.equal(html.includes(`sha256-${createHash("sha256").update(style!, "utf8").digest("base64")}`), true);
+  assert.equal(html.includes("id=\"tab-lan\""), true);
+});
+
+const fakeCipher: SecretCipher = {
+  isAvailable: () => true,
+  encrypt: (plain) => Buffer.from(`enc:${plain}`, "utf8").toString("base64"),
+  decrypt: (cipher) => Buffer.from(cipher, "base64").toString("utf8").replace(/^enc:/, ""),
+};
+
+function testCertIdentity() {
+  const { publicKey, privateKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+  const keyPem = privateKey.export({ type: "pkcs8", format: "pem" }).toString();
+  const spki = publicKey.export({ type: "spki", format: "der" }) as Buffer;
+  const len = (n: number) => n < 0x80 ? Buffer.from([n]) : Buffer.from([0x81, n]);
+  const tlv = (t: number, b: Buffer) => Buffer.concat([Buffer.from([t]), len(b.length), b]);
+  const seq = (...items: Buffer[]) => tlv(0x30, Buffer.concat(items));
+  const oid = (bytes: number[]) => tlv(0x06, Buffer.from(bytes));
+  const sigAlg = seq(oid([0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x03, 0x02]));
+  const name = seq(tlv(0x31, seq(oid([0x55, 0x04, 0x03]), tlv(0x0c, Buffer.from("t")))));
+  const validity = seq(tlv(0x17, Buffer.from("240101000000Z")), tlv(0x17, Buffer.from("350101000000Z")));
+  const tbs = seq(tlv(0x02, Buffer.from([1])), sigAlg, name, validity, name, spki);
+  const sig = cryptoSign("sha256", tbs, privateKey);
+  const der = seq(tbs, sigAlg, tlv(0x03, Buffer.concat([Buffer.from([0]), sig])));
+  const certPem = `-----BEGIN CERTIFICATE-----\n${(der.toString("base64").match(/.{1,64}/g) ?? []).join("\n")}\n-----END CERTIFICATE-----\n`;
+  const fingerprint = new X509Certificate(certPem).fingerprint256.replace(/:/g, "").toLowerCase();
+  return { keyPem, certPem, fingerprint };
+}
+
+test("LAN ConnectionStore validates fingerprint, encrypts tokens, and updates routes by hostId", () => {
+  const { dir, filePath } = storeFixture();
+  try {
+    const fp = "a".repeat(64);
+    const noCipher = new ConnectionStore(filePath);
+    assert.throws(() => noCipher.upsert({
+      kind: "lan",
+      name: "Studio",
+      hostId: "host-1",
+      host: "192.168.1.50",
+      port: 19480,
+      deviceId: "dev-1",
+      certFingerprint: fp,
+      routes: [{ kind: "lan", host: "192.168.1.50", port: 19480 }],
+      token: "tok-secret-123",
+    }), /refusing to save a plaintext token/);
+
+    const store = new ConnectionStore(filePath, fakeCipher);
+    const saved = store.upsert({
+      kind: "lan",
+      name: "Studio",
+      hostId: "host-1",
+      host: "192.168.1.50",
+      port: 19480,
+      deviceId: "dev-1",
+      certFingerprint: fp,
+      routes: [{ kind: "lan", host: "192.168.1.50", port: 19480 }],
+      token: "tok-secret-123",
+    }) as LanConnectionProfile;
+    assert.equal(store.decryptToken(saved.id), "tok-secret-123");
+    assert.equal(store.findLanByHostId("host-1")?.id, saved.id);
+    const updated = store.updateLanRoutes(saved.id, [{ kind: "lan", host: "192.168.1.88", port: 19480 }], "192.168.1.88", 19480);
+    assert.equal(updated?.host, "192.168.1.88");
+    assert.equal(store.decryptToken(saved.id), "tok-secret-123");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("parseLanPairUri validates scheme, code, and SHA-256 fingerprint", () => {
+  const fp = "b".repeat(64);
+  const parsed = parseLanPairUri(`tomia-lan://192.168.1.50:19480?code=123-456&fp=${fp}&name=MacStudio&ts=100.64.0.12`);
+  assert.deepEqual(parsed, { host: "192.168.1.50", port: 19480, code: "123456", certFingerprint: fp, name: "MacStudio", tailscaleHost: "100.64.0.12" });
+  assert.throws(() => parseLanPairUri("https://192.168.1.50:19480"), /tomia-lan:\/\//);
+  assert.throws(() => parseLanPairUri(`tomia-lan://192.168.1.50:19480?code=12&fp=${fp}`), /6 位配对码/);
+  assert.throws(() => parseLanPairUri("tomia-lan://192.168.1.50:19480?code=123456&fp=bad"), /证书指纹/);
+});
+
+test("pairLanHost and resolveBestLanRoute pin certificate fingerprint and fall back across routes", async () => {
+  const identity = testCertIdentity();
+  const server = createHttpsServer({ key: identity.keyPem, cert: identity.certPem }, (req, res) => {
+    req.resume();
+    if (req.url === "/api/lan/pair") {
+      res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({
+        host_id: "host-x",
+        display_name: "Host X",
+        device_id: "dev-x",
+        device_token: "device-token-abcdef1234567890",
+        cert_fingerprint: identity.fingerprint,
+        routes: [{ kind: "lan", host: "127.0.0.1", port: 0 }],
+      }));
+      return;
+    }
+    if (req.url === "/api/auth") {
+      res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ ok: true }));
+      return;
+    }
+    res.writeHead(404).end();
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
+  const addr = server.address();
+  assert.ok(addr && typeof addr !== "string");
+  try {
+    const paired = await pairLanHost({ host: "127.0.0.1", port: addr.port, code: "123456", certFingerprint: identity.fingerprint, deviceName: "A" });
+    assert.equal(paired.host_id, "host-x");
+
+    await assert.rejects(
+      pairLanHost({ host: "127.0.0.1", port: addr.port, code: "123456", certFingerprint: "f".repeat(64) }),
+      /指纹不匹配/,
+    );
+
+    const resolved = await resolveBestLanRoute({
+      id: "conn-1",
+      kind: "lan",
+      name: "Host X",
+      hostId: "host-x",
+      host: "127.0.0.1",
+      port: 1,
+      deviceId: "dev-x",
+      certFingerprint: identity.fingerprint,
+      routes: [
+        { kind: "lan", host: "127.0.0.1", port: 1 },
+        { kind: "tailscale", host: "127.0.0.1", port: addr.port },
+      ],
+    }, paired.device_token);
+    assert.equal(resolved.route.kind, "tailscale");
+    assert.equal(resolved.route.port, addr.port);
+    assert.equal(resolved.origin, `https://127.0.0.1:${addr.port}`);
+  } finally {
+    await new Promise<void>((r) => server.close(() => r()));
+  }
 });
