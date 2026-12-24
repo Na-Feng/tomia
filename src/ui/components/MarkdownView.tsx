@@ -24,11 +24,19 @@ function getCachedBlocks(chunk: string): MarkdownBlock[] {
   return blocks;
 }
 
+const loadedImageUrls = new Set<string>();
+
+function markImageLoaded(url: string): void {
+  if (loadedImageUrls.size >= 200) loadedImageUrls.delete(loadedImageUrls.values().next().value!);
+  loadedImageUrls.add(url);
+}
+
 interface RenderOptions {
   onOpenFile?: OpenWorkspaceFile;
   onPreviewImage?: PreviewImageHandler;
   onOpenSandbox?: OpenSandboxHandler;
   threadId?: string;
+  autoCollapseCode?: boolean;
 }
 
 const alignClass: Record<TableAlign, string> = { left: "text-left", center: "text-center", right: "text-right" };
@@ -61,7 +69,7 @@ function renderMarkdownBlocks(blocks: MarkdownBlock[], streaming: boolean, ancho
       if (block.lang.toLowerCase() === "mermaid") {
         return <Suspense key={idx} fallback={<div className="rounded-xl border border-[var(--border)] bg-[var(--sidebar)] p-4 text-xs text-[var(--muted)]">正在加载 Mermaid…</div>}><LazyMermaidBlock code={block.code} streaming={Boolean(streaming || block.streaming)} /></Suspense>;
       }
-      return <CodeBlock key={idx} lang={block.lang} code={block.code} filename={block.filename} isStreaming={streaming || Boolean(block.streaming)} onOpenSandbox={options.onOpenSandbox} onOpenFile={options.onOpenFile} />;
+      return <CodeBlock key={idx} lang={block.lang} code={block.code} filename={block.filename} isStreaming={streaming || Boolean(block.streaming)} autoCollapse={options.autoCollapseCode !== false} onOpenSandbox={options.onOpenSandbox} onOpenFile={options.onOpenFile} />;
     }
     if (block.kind === "hr") return <hr key={idx} className="my-6 border-0 border-t border-[var(--border)]" />;
     if (block.kind === "heading") {
@@ -94,7 +102,7 @@ function renderMarkdownBlocks(blocks: MarkdownBlock[], streaming: boolean, ancho
     }
     if (block.kind === "callout") return <CalloutBlock key={idx} variant={block.variant} lines={block.lines} blocks={block.blocks} options={options} />;
     if (block.kind === "table") {
-      const fixedTable = Boolean(streaming || block.headers.length >= 4);
+      const fixedTable = block.headers.length >= 4;
       return (
         <div key={idx} className="w-full overflow-x-auto contain-content rounded-xl border border-[var(--border)] bg-[var(--panel)] surface-card">
           <table
@@ -144,20 +152,22 @@ const MemoizedMarkdownChunk = memo(function MarkdownChunk({
   return <>{renderMarkdownBlocks(blocks, Boolean(streaming), anchorPrefix, headingOffset, options)}</>;
 });
 
-export const MarkdownView = memo(function MarkdownView({ text, streaming, anchorPrefix, onOpenFile, onPreviewImage, onOpenSandbox, threadId }: {
+export const MarkdownView = memo(function MarkdownView({ text, streaming, anchorPrefix, autoCollapseCode = true, onOpenFile, onPreviewImage, onOpenSandbox, threadId }: {
   text: string;
   streaming?: boolean;
   anchorPrefix?: string;
+  autoCollapseCode?: boolean;
   onOpenFile?: OpenWorkspaceFile;
   onPreviewImage?: PreviewImageHandler;
   onOpenSandbox?: OpenSandboxHandler;
   threadId?: string;
 }) {
-  const options = useMemo<RenderOptions>(() => ({ onOpenFile, onPreviewImage, onOpenSandbox, threadId }), [onOpenFile, onPreviewImage, onOpenSandbox, threadId]);
+  const options = useMemo<RenderOptions>(() => ({ onOpenFile, onPreviewImage, onOpenSandbox, threadId, autoCollapseCode }), [onOpenFile, onPreviewImage, onOpenSandbox, threadId, autoCollapseCode]);
+  const staticBlocks = useMemo(() => (streaming ? null : parseMarkdownBlocks(text)), [streaming, text]);
   if (!streaming) {
     return (
       <div className="prose-tomia min-w-0 max-w-full space-y-3 break-words text-sm leading-7 text-[var(--text)]">
-        {renderMarkdownBlocks(parseMarkdownBlocks(text), false, anchorPrefix, 0, options)}
+        {renderMarkdownBlocks(staticBlocks!, false, anchorPrefix, 0, options)}
       </div>
     );
   }
@@ -236,9 +246,9 @@ function ImageLoading({ alt }: { alt: string }) {
 }
 
 export function MarkdownImage({ src, alt, threadId, onPreviewImage }: { src: string; alt?: string; threadId?: string; onPreviewImage?: PreviewImageHandler }) {
-  const [loaded, setLoaded] = useState(false);
-  const [failed, setFailed] = useState(false);
   const clean = sanitizeMarkdownImageSrc(src, threadId);
+  const [loaded, setLoaded] = useState(() => Boolean(clean && loadedImageUrls.has(clean.url)));
+  const [failed, setFailed] = useState(false);
   if (!clean) return null;
   if (clean.kind === "external") {
     return (
@@ -260,7 +270,7 @@ export function MarkdownImage({ src, alt, threadId, onPreviewImage }: { src: str
     <figure className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--panel-alt)]">
       {!loaded ? <div className="flex h-32 animate-pulse items-center justify-center text-xs text-[var(--muted)]"><IconImage size={16} /></div> : null}
       <button type="button" onClick={() => onPreviewImage?.(clean.url, alt)} className="block w-full cursor-pointer text-left">
-        <img src={clean.url} alt={alt ?? ""} onLoad={() => setLoaded(true)} onError={() => setFailed(true)} className={`max-h-96 w-full object-contain ${loaded ? "" : "hidden"}`} />
+        <img src={clean.url} alt={alt ?? ""} onLoad={() => { markImageLoaded(clean.url); setLoaded(true); }} onError={() => setFailed(true)} className={`max-h-96 w-full object-contain ${loaded ? "" : "hidden"}`} />
       </button>
       <figcaption className="flex h-8 items-center justify-between border-t border-[var(--border)] px-3 text-xs text-[var(--muted)]">
         <span className="min-w-0 truncate">{alt || "图片"}</span>
@@ -270,11 +280,11 @@ export function MarkdownImage({ src, alt, threadId, onPreviewImage }: { src: str
   );
 }
 
-const CodeBlock = memo(function CodeBlock({ lang, code, filename, isStreaming, onOpenSandbox, onOpenFile }: { lang: string; code: string; filename?: string; isStreaming?: boolean; onOpenSandbox?: OpenSandboxHandler; onOpenFile?: OpenWorkspaceFile }) {
+const CodeBlock = memo(function CodeBlock({ lang, code, filename, isStreaming, autoCollapse = true, onOpenSandbox, onOpenFile }: { lang: string; code: string; filename?: string; isStreaming?: boolean; autoCollapse?: boolean; onOpenSandbox?: OpenSandboxHandler; onOpenFile?: OpenWorkspaceFile }) {
   const [copied, setCopied] = useState(false);
   const [lineNumbers, setLineNumbers] = useState(false);
   const [wrap, setWrap] = useState(false);
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(!autoCollapse);
   const normalized = lang.toLowerCase();
   const category = classifyCodeCategory(lang);
   const diff = category === "diff";
@@ -282,7 +292,7 @@ const CodeBlock = memo(function CodeBlock({ lang, code, filename, isStreaming, o
   const collapsible = !isStreaming && lines.length > 28;
   const shown = collapsible && !expanded ? lines.slice(0, 24).join("\n") : code;
   const ascii = category === "text" && isAsciiDiagram(code);
-  const shikiLines = useShikiLines(shown, lang, diff || category === "text" || (Boolean(isStreaming) && shown.length > 4000));
+  const shikiLines = useShikiLines(shown, lang, diff || category === "text" || Boolean(isStreaming));
   const fileRef = filename ? parseWorkspaceFileRef(filename) : null;
   const action = "flex h-6 items-center gap-1 rounded-md px-2 text-xs transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer";
   const copy = () => {

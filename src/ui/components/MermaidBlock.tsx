@@ -36,6 +36,7 @@ function initMermaid(): void {
   mermaid.initialize({
     startOnLoad: false,
     securityLevel: "strict",
+    suppressErrorRendering: true,
     theme: "base",
     themeVariables: {
       background: cssVar("--bg"),
@@ -97,11 +98,19 @@ export function MermaidBlock({ code, streaming }: { code: string; streaming?: bo
     const id = `tomia-mermaid-${++renderSeq}`;
     void mermaid.render(id, code).then((out) => {
       if (ticket !== seq.current) return;
+      if (out.svg.includes("error-text") || out.svg.includes("Syntax error in text")) {
+        document.getElementById(id)?.remove();
+        setSvg("");
+        setFailed(true);
+        setError("图表语法有误，请检查 Mermaid 源码");
+        return;
+      }
       setSvg(out.svg);
       setFailed(false);
       setError("");
     }).catch((err: unknown) => {
       if (ticket !== seq.current) return;
+      document.getElementById(id)?.remove();
       setSvg("");
       setFailed(true);
       setError(err instanceof Error ? err.message : String(err));
@@ -202,7 +211,11 @@ export function MermaidBlock({ code, streaming }: { code: string; streaming?: bo
           </span>
         </div>
         <div className="min-h-0 flex-1 overflow-auto p-8">
-          <div className="mx-auto w-fit rounded-xl border border-[var(--border)] bg-[var(--panel)] p-6" style={{ transform: `scale(${lightboxZoom})`, transformOrigin: "top center" }} dangerouslySetInnerHTML={{ __html: svg }} />
+          <div
+            className="mermaid-fullscreen mx-auto w-full rounded-xl border border-[var(--border)] bg-[var(--panel)] p-6"
+            style={{ width: `${Math.round(lightboxZoom * 100)}%` }}
+            dangerouslySetInnerHTML={{ __html: svg }}
+          />
         </div>
       </Dialog>
     </div>

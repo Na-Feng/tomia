@@ -160,14 +160,20 @@ export function applyDurableEvent(host: StoreEventsHost, event: EventRecord): vo
   if (event.type === "thread.session_opened") return;
   if (event.type === "thread.item" && threadId && event.payload.item) {
     const item = event.payload.item as ThreadItemRecord;
-    mergeThreadItem(host, threadId, item);
+    const patch: Partial<WorkbenchState> = {
+      itemsByThread: buildMergedItemsByThread(host.state.itemsByThread, threadId, item),
+    };
     if (item.kind === "assistant") {
       host.deltaQueue.delete(threadId);
-      host.set({ liveDeltaByThread: { ...host.state.liveDeltaByThread, [threadId]: "" } });
+      if (host.state.liveDeltaByThread[threadId]) {
+        patch.liveDeltaByThread = { ...host.state.liveDeltaByThread, [threadId]: "" };
+      }
     }
     if (item.kind === "thinking") {
       host.thinkingQueue.delete(threadId);
-      host.set({ liveThinkingByThread: { ...host.state.liveThinkingByThread, [threadId]: undefined } });
+      if (host.state.liveThinkingByThread[threadId] !== undefined) {
+        patch.liveThinkingByThread = { ...host.state.liveThinkingByThread, [threadId]: undefined };
+      }
     }
     if (item.kind === "tool" && item.item_key && item.data.status !== "running") {
       const key = `${threadId}:${item.item_key}`;
@@ -175,19 +181,22 @@ export function applyDurableEvent(host: StoreEventsHost, event: EventRecord): vo
       if (host.state.liveToolOutputByKey[key]) {
         const outputs = { ...host.state.liveToolOutputByKey };
         delete outputs[key];
-        host.set({ liveToolOutputByKey: outputs });
+        patch.liveToolOutputByKey = outputs;
       }
     }
     if (item.kind === "notice" && item.data.kind === "error") {
       host.clearStreamStats(threadId);
-      applyThreadPatch(host, threadId, {
+      host.threadsVersion += 1;
+      const threads = patchThreadInList(host.state.threads, threadId, {
         status: "ERROR",
         ...(typeof item.data.message === "string" ? { error: item.data.message } : {}),
       });
+      if (threads !== host.state.threads) patch.threads = threads;
       if (host.state.livePhaseByThread[threadId]) {
-        host.set({ livePhaseByThread: { ...host.state.livePhaseByThread, [threadId]: undefined } });
+        patch.livePhaseByThread = { ...host.state.livePhaseByThread, [threadId]: undefined };
       }
     }
+    host.set(patch);
     const threadKnown = host.state.threads.some((row) => row.id === threadId);
     if (!threadId.startsWith("ptask:") && (!threadKnown || item.kind === "user" || item.kind === "notice")) {
       host.scheduleThreadsRefresh();
@@ -265,9 +274,17 @@ export async function refreshThreadsListOp(
   } catch { /* ignore transient error */ }
 }
 
-export function mergeThreadItem(host: StoreEventsHost, threadId: string, item: ThreadItemRecord): void {
-  const existing = host.state.itemsByThread[threadId] ?? [];
+function buildMergedItemsByThread(
+  itemsByThread: WorkbenchState["itemsByThread"],
+  threadId: string,
+  item: ThreadItemRecord,
+): WorkbenchState["itemsByThread"] {
+  const existing = itemsByThread[threadId] ?? [];
   const index = existing.findIndex((row) => row.seq === item.seq || (item.item_key && row.item_key === item.item_key));
   const next = index >= 0 ? existing.map((row, idx) => idx === index ? item : row) : [...existing, item].sort((a, b) => a.seq - b.seq);
-  host.set({ itemsByThread: { ...host.state.itemsByThread, [threadId]: next } });
+  return { ...itemsByThread, [threadId]: next };
+}
+
+export function mergeThreadItem(host: StoreEventsHost, threadId: string, item: ThreadItemRecord): void {
+  host.set({ itemsByThread: buildMergedItemsByThread(host.state.itemsByThread, threadId, item) });
 }

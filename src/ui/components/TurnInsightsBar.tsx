@@ -57,8 +57,8 @@ export function LiveAssistantTail({
   const liveDelta = useWorkbenchSelector((s) => s.liveDeltaByThread[threadId] ?? "");
   if (!liveDelta) return null;
   return (
-    <div className="min-w-0 max-w-full py-1">
-      <MarkdownView text={liveDelta} streaming onOpenFile={onOpenFile} threadId={threadId} onPreviewImage={onPreviewImage} onOpenSandbox={onOpenSandbox} />
+    <div className="min-w-0 max-w-full">
+      <MarkdownView text={liveDelta} streaming autoCollapseCode={false} onOpenFile={onOpenFile} threadId={threadId} onPreviewImage={onPreviewImage} onOpenSandbox={onOpenSandbox} />
     </div>
   );
 }

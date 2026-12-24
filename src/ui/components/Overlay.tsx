@@ -314,7 +314,7 @@ export function Dialog({
       ? (closing ? "animate-drawer-left-out" : "animate-drawer-left-in")
       : (closing ? "animate-drawer-right-out" : "animate-drawer-right-in");
   return createPortal(
-    <div onClick={(e) => e.stopPropagation()} className={`fixed inset-0 z-50 flex ${layout} ${closing ? "pointer-events-none" : ""}`}>
+    <div onClick={(e) => e.stopPropagation()} className={`dialog-layer fixed inset-0 z-50 flex ${layout} ${closing ? "pointer-events-none" : ""}`}>
       <div className={`absolute inset-0 ${overlayClassName} ${closing ? "animate-fade-out" : "animate-fade-in"}`} onClick={onClose} />
       <div ref={panelRef} role="dialog" aria-modal="true" aria-label={label} tabIndex={-1} onKeyDown={trapTab} style={size && size !== "auto" ? { width: DIALOG_WIDTH[size] } : undefined} className={`relative outline-none ${motion} ${className}`}>
         {children}

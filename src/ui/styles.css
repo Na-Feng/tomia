@@ -1,8 +1,8 @@
 @import "tailwindcss";
 
 @theme {
-  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", sans-serif;
-  --font-mono: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Monaco, Consolas, monospace;
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+  --font-mono: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, Monaco, Consolas, monospace;
   --text-2xs: 11px;
   --text-2xs--line-height: 16px;
   --text-xs: 12px;
@@ -160,8 +160,8 @@
   --border-strong: #D4D4DA;
   --hover: rgba(17, 17, 19, 0.04);
   --text: #111113;
-  --text-secondary: #3F3F46;
-  --muted: #71717A;
+  --text-secondary: #323238;
+  --muted: #62626B;
   --accent: #111113;
   --brand: #111113;
   --brand-step-1: #A1A1AA;
@@ -225,9 +225,9 @@
     --border: #242429;
     --border-strong: #34343B;
     --hover: rgba(255, 255, 255, 0.05);
-    --text: #ECECEF;
-    --text-secondary: #A1A1AA;
-    --muted: #7C7C86;
+    --text: #F2F2F5;
+    --text-secondary: #B8B8C2;
+    --muted: #8E8E99;
     --accent: #F4F4F5;
     --brand: #F4F4F5;
     --brand-step-1: #52525B;
@@ -291,9 +291,9 @@
   --border: #242429;
   --border-strong: #34343B;
   --hover: rgba(255, 255, 255, 0.05);
-  --text: #ECECEF;
-  --text-secondary: #A1A1AA;
-  --muted: #7C7C86;
+  --text: #F2F2F5;
+  --text-secondary: #B8B8C2;
+  --muted: #8E8E99;
   --accent: #F4F4F5;
   --brand: #F4F4F5;
   --brand-step-1: #52525B;
@@ -359,15 +359,12 @@ body,
   background: var(--bg);
   color: var(--text);
   font-family: var(--font-sans);
-  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
 }
 
 body {
   font-size: var(--text-sm);
   line-height: var(--text-sm--line-height);
-  letter-spacing: -0.006em;
 }
 
 button,
@@ -434,6 +431,12 @@ kbd {
 .cv-auto {
   content-visibility: auto;
   contain-intrinsic-size: auto 160px;
+}
+
+.mermaid-fullscreen svg {
+  max-width: none !important;
+  width: 100% !important;
+  height: auto !important;
 }
 
 .surface-card {
@@ -988,6 +991,11 @@ kbd {
 .desktop-drag-region select,
 .desktop-drag-region a,
 .desktop-drag-region [role="button"] {
+  -webkit-app-region: no-drag;
+}
+
+.dialog-layer,
+.dialog-layer * {
   -webkit-app-region: no-drag;
 }
 

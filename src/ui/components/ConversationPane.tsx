@@ -341,8 +341,15 @@ export function ConversationPane({
       }
     };
     observeSpyTargets();
+    let spyFrame: number | undefined;
     const mutationObserver = new MutationObserver((mutations) => {
-      if (mutations.some((m) => m.addedNodes.length > 0 || m.removedNodes.length > 0)) observeSpyTargets();
+      if (spyFrame !== undefined) return;
+      if (mutations.some((m) => m.addedNodes.length > 0 || m.removedNodes.length > 0)) {
+        spyFrame = window.requestAnimationFrame(() => {
+          spyFrame = undefined;
+          observeSpyTargets();
+        });
+      }
     });
     if (contentRef.current) mutationObserver.observe(contentRef.current, { childList: true, subtree: true });
 
@@ -365,6 +372,7 @@ export function ConversationPane({
       containerObserver.disconnect();
       contentObserver.disconnect();
       if (followFrame !== undefined) window.cancelAnimationFrame(followFrame);
+      if (spyFrame !== undefined) window.cancelAnimationFrame(spyFrame);
       sentinelObserver.disconnect();
       spyObserver.disconnect();
       mutationObserver.disconnect();
@@ -391,13 +399,15 @@ export function ConversationPane({
   const pendingApprovalCount = pendingQueue.pendingItems.length;
   const turnActive = isTurnActive(thread);
 
-  function renderTranscriptItem(item: ThreadItemRecord, turn?: TurnSection) {
+  function renderTranscriptItem(item: ThreadItemRecord, turn?: TurnSection, isLastTurn = false) {
     return (
       <TranscriptRow
         item={item}
         threadId={thread?.id}
         thread={thread}
         pendingQueue={pendingQueue}
+        isLastTurn={isLastTurn}
+        isFresh={item.seq > baseline}
         onPreviewImage={setLightbox}
         onOpenSandbox={openSandboxStable}
         fullText={turn ? turn.bodyItems.filter((row) => row.kind === "assistant").map((row) => String(row.data.text ?? "").trim()).filter(Boolean).join("\n\n") : undefined}
@@ -420,7 +430,7 @@ export function ConversationPane({
     const fresh = item.seq > baseline && item.kind !== "assistant" ? "animate-item-in" : "";
     return (
       <div key={`${item.seq}-${item.item_key ?? ""}`} className={`min-w-0 max-w-full ${fresh}`}>
-        {renderTranscriptItem(item, turn)}
+        {renderTranscriptItem(item, turn, isLastTurn)}
       </div>
     );
   }
@@ -668,6 +678,8 @@ function TranscriptRow({
   threadId,
   thread,
   pendingQueue,
+  isLastTurn = false,
+  isFresh = false,
   onPreviewImage,
   onOpenSandbox,
   fullText,
@@ -679,6 +691,8 @@ function TranscriptRow({
   threadId?: string;
   thread?: ThreadRecord;
   pendingQueue?: PendingApprovalQueue;
+  isLastTurn?: boolean;
+  isFresh?: boolean;
   onPreviewImage: (url: string) => void;
   onOpenSandbox?: OpenSandboxHandler;
   fullText?: string;
@@ -846,13 +860,13 @@ function TranscriptRow({
       const cardKind = String(item.data.card_kind ?? "");
       const hasCard = cardKind === "plan" || cardKind === "review" || cardKind === "delivery";
       return (
-        <div id={`collab-item-${item.seq}`} className="min-w-0 max-w-full cv-auto scroll-mt-12 space-y-2">
+        <div id={`collab-item-${item.seq}`} className={`min-w-0 max-w-full scroll-mt-12 space-y-2${isLastTurn ? "" : " cv-auto"}`}>
           <Suspense fallback={null}>
             <CollabRoleBadge item={item} />
             {hasCard ? <CollabCard item={item} thread={thread} anchorPrefix={`turn-${item.seq}`} /> : null}
           </Suspense>
           {gallery}
-          {!hasCard ? <MarkdownView text={String(item.data.text ?? "")} anchorPrefix={`turn-${item.seq}`} onOpenFile={openFilePreviewStable} threadId={threadId} onPreviewImage={onPreviewImage} onOpenSandbox={onOpenSandbox} /> : null}
+          {!hasCard ? <MarkdownView text={String(item.data.text ?? "")} anchorPrefix={`turn-${item.seq}`} autoCollapseCode={!isFresh} onOpenFile={openFilePreviewStable} threadId={threadId} onPreviewImage={onPreviewImage} onOpenSandbox={onOpenSandbox} /> : null}
           {metrics}
         </div>
       );
@@ -861,9 +875,9 @@ function TranscriptRow({
       ? item.data.turn_snapshot as TurnSnapshotSummary
       : null;
     return (
-      <div className="group/assistant min-w-0 max-w-full cv-auto">
+      <div className={`group/assistant min-w-0 max-w-full${isLastTurn ? "" : " cv-auto"}`}>
         {gallery}
-        <MarkdownView text={String(item.data.text ?? "")} anchorPrefix={`turn-${item.seq}`} onOpenFile={openFilePreviewStable} threadId={threadId} onPreviewImage={onPreviewImage} onOpenSandbox={onOpenSandbox} />
+        <MarkdownView text={String(item.data.text ?? "")} anchorPrefix={`turn-${item.seq}`} autoCollapseCode={!isFresh} onOpenFile={openFilePreviewStable} threadId={threadId} onPreviewImage={onPreviewImage} onOpenSandbox={onOpenSandbox} />
         {snapshot && snapshot.files?.length > 0 ? <TurnSnapshotBar snapshot={snapshot} threadId={threadId} /> : null}
         {metrics}
       </div>

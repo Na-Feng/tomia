@@ -857,7 +857,14 @@ class WorkbenchStore {
   private scheduleStreamFlush(): void {
     if (this.rafScheduled) return;
     this.rafScheduled = true;
-    window.setTimeout(() => this.flushStreamQueues(), 120);
+    const useRaf = typeof window !== "undefined"
+      && typeof window.requestAnimationFrame === "function"
+      && (typeof document === "undefined" || !document.hidden);
+    if (useRaf) {
+      window.requestAnimationFrame(() => this.flushStreamQueues());
+    } else {
+      globalThis.setTimeout(() => this.flushStreamQueues(), 16);
+    }
   }
 
   private onDelta(payload: { thread_id: string; delta: string }): void {
@@ -868,6 +875,7 @@ class WorkbenchStore {
 
   private flushStreamQueues(): void {
       this.rafScheduled = false;
+      if (this.deltaQueue.size === 0 && this.thinkingQueue.size === 0 && this.toolOutputQueue.size === 0) return;
       const now = Date.now();
       this.lastStreamActivityAt = now;
       const next = { ...this.state.liveDeltaByThread };
