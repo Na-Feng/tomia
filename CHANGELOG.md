@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.15] - 2026-12-25
+
+### Added
+- `/clear` slash command: clears the current context and starts a fresh conversation while keeping the workspace; the slash menu now groups built-in commands and skills with counts and auto-scrolls the active row.
+- Clickable context-usage indicator in the composer to compact the current context on demand, with a spinner and disabled state while a turn is running.
+
+### Changed
+- Desktop cat pet: added drag / pet / hover sprite states, double-buffered cross-fade between frames, drag-tilt physics, and smoother cursor gaze tracking (33ms polling with movement dedupe and angular hysteresis); updated the spritesheet to 13 rows.
+- Enlarged the welcome hero banner (288×180) with refreshed idle/typing art and simplified copy (“想聊什么，直接说就好”).
+- Sidebar: replaced the three-dot running indicator with a spinner and removed redundant count badges on workspace and archived group headers.
+- Settings: new animated Magpie icon for the “Magpie 与模型” nav entry.
+
+### Fixed
+- Slash and mention popovers now honor an explicit max height, so they no longer overflow the viewport.
+
 ## [0.0.14] - 2026-12-24
 
 ### Changed
