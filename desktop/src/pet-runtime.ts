@@ -2,15 +2,19 @@ import { app, BrowserWindow, ipcMain, Menu, nativeTheme, screen, type WebContent
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { renderPetPage, type PetSpriteManifest } from "./pet-page.js";
+import type { ConnectionActivityStore } from "./connection-activity.js";
+import type { WindowConnectionMeta } from "./types.js";
 import {
   DEFAULT_PET_PREF, defaultPetPosition, derivePetViewState, parsePetPref,
   PET_WINDOW_HEIGHT, PET_WINDOW_WIDTH, resolvePetPosition, sanitizePetStatus,
-  snapPetPosition, type PetPref, type PetStatusSnapshot, type PetViewState,
+  snapPetPosition, type PetPref, type PetViewState,
 } from "./pet-state.js";
 
 export interface PetRuntimeHost {
-  isLocalSender(sender: WebContents): boolean;
-  focusThread(threadId?: string): void;
+  activity: ConnectionActivityStore;
+  connectionForSender(sender: WebContents): WindowConnectionMeta | undefined;
+  focusSource(sourceId?: number, threadId?: string): void;
+  onStatusChanged(): void;
   getDaemonFlags(): { restarting: boolean; disconnected: boolean };
   onPrefChanged?: () => void;
 }
@@ -55,9 +59,7 @@ function loadPetSpriteSheet(): { url: string; manifest: PetSpriteManifest } | un
 export class DesktopPetController {
   private pref: PetPref = { ...DEFAULT_PET_PREF };
   private window: BrowserWindow | undefined;
-  private status: PetStatusSnapshot = { runningCount: 0, waitingCount: 0, unreadCount: 0, errorCount: 0 };
   private seq = 0;
-  private justDone = false;
   private doneTimer: NodeJS.Timeout | undefined;
   private lookTimer: NodeJS.Timeout | undefined;
   private lastLookAngle: number | null = null;
@@ -102,47 +104,39 @@ export class DesktopPetController {
 
     ipcMain.handle("desktop:pet-get-pref", () => this.getPref());
     ipcMain.handle("desktop:pet-set-enabled", (event, enabled) => {
-      if (!this.host.isLocalSender(event.sender)) return this.getPref();
+      if (this.host.connectionForSender(event.sender)?.kind !== "local") return this.getPref();
       this.setEnabled(enabled === true);
       return this.getPref();
     });
     ipcMain.handle("desktop:pet-set-quiet", (event, quiet) => {
-      if (!this.host.isLocalSender(event.sender)) return this.getPref();
+      if (this.host.connectionForSender(event.sender)?.kind !== "local") return this.getPref();
       this.pref.quiet = quiet === true;
       this.savePref();
       this.pushState();
       return this.getPref();
     });
     ipcMain.handle("desktop:pet-reset-position", (event) => {
-      if (!this.host.isLocalSender(event.sender)) return this.getPref();
+      if (this.host.connectionForSender(event.sender)?.kind !== "local") return this.getPref();
       this.resetPosition();
       return this.getPref();
     });
     ipcMain.on("desktop:pet-status", (event, raw) => {
-      if (!this.host.isLocalSender(event.sender)) return;
+      const meta = this.host.connectionForSender(event.sender);
+      if (!meta || event.senderFrame !== event.sender.mainFrame) return;
       const next = sanitizePetStatus(raw);
       if (!next) return;
-      const prevRunning = this.status.runningCount;
-      const prevUnread = this.status.unreadCount;
-      this.status = next;
-      if (prevRunning > 0 && next.runningCount === 0 && next.waitingCount === 0 && next.errorCount === 0 && next.unreadCount >= prevUnread) {
-        this.justDone = true;
-        if (this.doneTimer) clearTimeout(this.doneTimer);
-        this.doneTimer = setTimeout(() => {
-          this.justDone = false;
-          this.pushState();
-        }, 6_000);
-      }
+      this.host.activity.report(event.sender.id, meta, next);
       this.pushState();
+      this.host.onStatusChanged();
     });
 
     ipcMain.handle("pet:state", (event) => {
       if (!this.isPetSender(event.sender)) return null;
       return this.buildState();
     });
-    ipcMain.handle("pet:focus-target", (event, threadId) => {
+    ipcMain.handle("pet:focus-target", (event, threadId, sourceId) => {
       if (!this.isPetSender(event.sender)) return false;
-      this.host.focusThread(typeof threadId === "string" && threadId ? threadId : undefined);
+      this.host.focusSource(typeof sourceId === "number" ? sourceId : this.host.activity.aggregate().selected?.sourceId, typeof threadId === "string" && threadId ? threadId : undefined);
       return true;
     });
     ipcMain.on("pet:move-by", (event, dx, dy) => {
@@ -164,7 +158,7 @@ export class DesktopPetController {
     ipcMain.on("pet:context-menu", (event) => {
       if (!this.isPetSender(event.sender) || !this.window || this.window.isDestroyed()) return;
       Menu.buildFromTemplate([
-        { label: "打开工作台", click: () => this.host.focusThread(undefined) },
+        { label: "打开工作台", click: () => this.host.focusSource(this.host.activity.aggregate().selected?.sourceId) },
         { label: this.pref.quiet ? "恢复气泡提醒" : "静音气泡提醒", click: () => { this.pref.quiet = !this.pref.quiet; this.savePref(); this.pushState(); } },
         { label: "始终置顶", type: "checkbox", checked: this.pref.alwaysOnTop, click: () => { this.pref.alwaysOnTop = !this.pref.alwaysOnTop; this.window?.setAlwaysOnTop(this.pref.alwaysOnTop); this.savePref(); } },
         { label: "重置到右下角", click: () => this.resetPosition() },
@@ -181,14 +175,24 @@ export class DesktopPetController {
   }
 
   private buildState(): PetViewState {
+    const { status, selected } = this.host.activity.aggregate();
     const flags = this.host.getDaemonFlags();
-    return derivePetViewState(
-      { ...this.status, restarting: flags.restarting, disconnected: flags.disconnected },
-      { resolvedTheme: nativeTheme.shouldUseDarkColors ? "dark" : "light", quiet: this.pref.quiet, seq: ++this.seq, justDone: this.justDone },
+    const useLocalFlags = !selected || selected.meta.kind === "local";
+    const state = derivePetViewState(
+      { ...status, ...(useLocalFlags ? { restarting: flags.restarting, disconnected: flags.disconnected || status.disconnected } : {}) },
+      { resolvedTheme: nativeTheme.shouldUseDarkColors ? "dark" : "light", quiet: this.pref.quiet, seq: ++this.seq, justDone: selected?.justDone },
     );
+    if (selected) {
+      state.targetSourceId = selected.sourceId;
+      if (selected.meta.kind !== "local" && state.bubbleTitle) state.bubbleTitle = `${selected.meta.name} · ${state.bubbleTitle}`;
+    }
+    return state;
   }
 
   public pushState(): void {
+    if (this.doneTimer) { clearTimeout(this.doneTimer); this.doneTimer = undefined; }
+    const expiry = this.host.activity.nextExpiry();
+    if (expiry) this.doneTimer = setTimeout(() => { this.pushState(); this.host.onStatusChanged(); }, Math.max(1, expiry - Date.now()));
     if (!this.window || this.window.isDestroyed()) return;
     this.window.webContents.send("pet:state-changed", this.buildState());
   }

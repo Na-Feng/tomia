@@ -116,34 +116,36 @@ export class DesktopDiagnosticsController {
   }
 
   attachWindow(window: BrowserWindow, label: string, recoverable = false): void {
-    window.webContents.on("preload-error", (_event, preloadPath, error) => {
+    this.attachContents(window.webContents, label);
+    if (!recoverable) return;
+    window.webContents.on("render-process-gone", (_event, details) => {
+      if (this.host.isQuitting() || details.reason === "clean-exit" || window.isDestroyed()) return;
+      void dialog.showMessageBox(window, {
+        type: "error", title: "Tomia 界面进程异常退出", message: `工作台渲染进程已终止（${details.reason}）`,
+        detail: "你可以重新加载窗口，或导出脱敏诊断包用于定位问题。", buttons: ["重新加载", "导出诊断包…", "关闭"], defaultId: 0, cancelId: 2,
+      }).then((choice) => {
+        if (choice.response === 0 && !window.isDestroyed()) window.webContents.reload();
+        else if (choice.response === 1) void this.exportBundle(window.webContents);
+      });
+    });
+  }
+
+  attachContents(contents: WebContents, label: string): void {
+    contents.on("preload-error", (_event, preloadPath, error) => {
       this.writeLog("renderer.preload_error", { window: label, preload_path: preloadPath, error: error.message, stack: error.stack });
     });
-    window.webContents.on("did-fail-load", (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
+    contents.on("did-fail-load", (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
       if (errorCode === -3) return;
       this.writeLog("renderer.did_fail_load", { window: label, code: errorCode, description: errorDescription, url: validatedURL, main_frame: isMainFrame });
     });
-    window.webContents.on("console-message", (details) => {
+    contents.on("console-message", (details) => {
       if (details.level !== "error") return;
       const msg = details.message.slice(0, 2000);
       if (!this.limiter.allow(`console:${details.sourceId}:${msg}`)) return;
       this.writeLog("renderer.console_error", { window: label, source: details.sourceId, line: details.lineNumber, message: msg });
     });
-    window.webContents.on("render-process-gone", (_event, details) => {
+    contents.on("render-process-gone", (_event, details) => {
       this.writeLog("renderer.process_gone", { window: label, reason: details.reason, exit_code: details.exitCode });
-      if (!recoverable || this.host.isQuitting() || details.reason === "clean-exit" || window.isDestroyed()) return;
-      void dialog.showMessageBox(window, {
-        type: "error",
-        title: "Tomia 界面进程异常退出",
-        message: `工作台渲染进程已终止（${details.reason}）`,
-        detail: "你可以重新加载窗口，或导出脱敏诊断包用于定位问题。",
-        buttons: ["重新加载", "导出诊断包…", "关闭"],
-        defaultId: 0,
-        cancelId: 2,
-      }).then((choice) => {
-        if (choice.response === 0 && !window.isDestroyed()) window.webContents.reload();
-        else if (choice.response === 1) void this.exportBundle(window.webContents);
-      });
     });
   }
 

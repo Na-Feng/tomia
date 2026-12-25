@@ -191,7 +191,7 @@ export function InspectorOverviewTab() {
                       <IconStepPending size={12} className="text-[var(--muted)]" />
                     )}
                   </span>
-                  <span className={todo.status === "completed" ? "line-through text-[var(--muted)]" : todo.status === "in_progress" ? "font-medium text-[var(--text)]" : "text-[var(--text-secondary)]"}>
+                  <span className={todo.status === "completed" ? "text-[var(--text-secondary)]" : todo.status === "in_progress" ? "font-medium text-[var(--text)]" : "text-[var(--muted)]"}>
                     {todo.content}
                   </span>
                 </li>

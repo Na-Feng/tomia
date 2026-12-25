@@ -73,6 +73,8 @@ test("buildCodexResumeParams preserves MCP servers, model, approvalPolicy, and s
   assert.equal(params.model, "gpt-5");
   assert.equal(params.approvalPolicy, "on-request");
   assert.equal(params.sandbox, "workspace-write");
+  assert.equal(params.baseInstructions, null);
+  assert.equal(params.developerInstructions, "sys");
   const config = params.config as { mcp_servers?: Record<string, unknown> };
   assert.ok(config.mcp_servers?.docs);
   assert.ok(config.mcp_servers?.tomia);

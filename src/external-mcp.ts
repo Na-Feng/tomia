@@ -1,10 +1,10 @@
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { isAbsolute, resolve } from "node:path";
+import { basename, isAbsolute, resolve } from "node:path";
 import type { McpServerConfig as ClaudeMcpServerConfig } from "@anthropic-ai/claude-agent-sdk";
 import type { McpExtensionOptions } from "@earendil-works/pi-coding-agent";
 import { resolveMagpieConfigDir } from "./discovery.js";
-import type { ExternalMcpServer } from "./types.js";
+import type { DiscoveredMcpServer, EngineName, ExternalMcpOrigin, ExternalMcpServer } from "./types.js";
 
 type PiLoadedMcpConfig = ReturnType<NonNullable<McpExtensionOptions["loadConfig"]>>;
 type PiMcpServerEntry = PiLoadedMcpConfig["servers"][number];
@@ -12,7 +12,7 @@ type PiMcpServerEntry = PiLoadedMcpConfig["servers"][number];
 const RESERVED_NAMES = new Set(["tomia"]);
 const PI_VALID_NAME = /^[A-Za-z0-9_-]+$/;
 
-export function parseJsonMcpServers(raw: string, source: string): ExternalMcpServer[] {
+export function parseJsonMcpServers(raw: string, source: string, origin?: ExternalMcpOrigin): ExternalMcpServer[] {
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
@@ -22,13 +22,41 @@ export function parseJsonMcpServers(raw: string, source: string): ExternalMcpSer
   if (!isRecord(parsed) || !isRecord(parsed.mcpServers)) return [];
   const servers: ExternalMcpServer[] = [];
   for (const [name, value] of Object.entries(parsed.mcpServers)) {
-    const server = normalizeServer(name, value, source);
+    const server = normalizeServer(name, value, source, origin);
     if (server) servers.push(server);
   }
   return servers;
 }
 
-export function parseCodexTomlMcpServers(raw: string, source: string): ExternalMcpServer[] {
+export function parseMagpieLibraryMcpServers(raw: string, source: string): ExternalMcpServer[] {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return [];
+  }
+  if (!isRecord(parsed)) return [];
+  const servers: ExternalMcpServer[] = [];
+  if (Array.isArray(parsed.mcp)) {
+    for (const item of parsed.mcp) {
+      if (!isRecord(item)) continue;
+      const name = typeof item.name === "string" ? item.name : (typeof item.id === "string" ? item.id : "");
+      const server = normalizeServer(name, item, source, "magpie");
+      if (server) servers.push(server);
+    }
+    return servers;
+  }
+  const mapSource = isRecord(parsed.mcpServers) ? parsed.mcpServers : (isRecord(parsed.servers) ? parsed.servers : undefined);
+  if (mapSource) {
+    for (const [name, value] of Object.entries(mapSource)) {
+      const server = normalizeServer(name, value, source, "magpie");
+      if (server) servers.push(server);
+    }
+  }
+  return servers;
+}
+
+export function parseCodexTomlMcpServers(raw: string, source: string, origin?: ExternalMcpOrigin): ExternalMcpServer[] {
   const entries = new Map<string, Record<string, unknown>>();
   let currentName: string | undefined;
   let currentSubtable: "env" | "http_headers" | undefined;
@@ -65,7 +93,7 @@ export function parseCodexTomlMcpServers(raw: string, source: string): ExternalM
   }
   const servers: ExternalMcpServer[] = [];
   for (const [name, rawEntry] of entries) {
-    const server = normalizeServer(name, rawEntry, source);
+    const server = normalizeServer(name, rawEntry, source, origin);
     if (server) servers.push(server);
   }
   return servers;
@@ -78,21 +106,22 @@ export function discoverExternalMcpServers(options?: {
 }): ExternalMcpServer[] {
   const home = options?.home ?? homedir();
   const magpieDir = resolveMagpieConfigDir(home, options?.xdgConfigHome);
-  const sources: Array<{ file: string; kind: "json" | "toml" }> = [
-    { file: resolve(home, ".codex/config.toml"), kind: "toml" },
-    { file: resolve(home, ".pi/agent/mcp.json"), kind: "json" },
-    { file: resolve(home, ".claude/mcp.json"), kind: "json" },
-    { file: resolve(home, ".claude.json"), kind: "json" },
-    { file: resolve(magpieDir, "mcp.json"), kind: "json" },
+  const sources: Array<{ file: string; kind: "json" | "toml" | "magpie-library"; origin: ExternalMcpOrigin }> = [
+    { file: resolve(home, ".codex/config.toml"), kind: "toml", origin: "codex" },
+    { file: resolve(home, ".pi/agent/mcp.json"), kind: "json", origin: "pi" },
+    { file: resolve(home, ".claude/mcp.json"), kind: "json", origin: "claude" },
+    { file: resolve(home, ".claude.json"), kind: "json", origin: "claude" },
+    { file: resolve(magpieDir, "mcp.json"), kind: "json", origin: "magpie" },
+    { file: resolve(magpieDir, "library.json"), kind: "magpie-library", origin: "magpie" },
   ];
   if (options?.cwd) {
     sources.push(
-      { file: resolve(options.cwd, ".mcp.json"), kind: "json" },
-      { file: resolve(options.cwd, ".pi/mcp.json"), kind: "json" },
+      { file: resolve(options.cwd, ".mcp.json"), kind: "json", origin: "project" },
+      { file: resolve(options.cwd, ".pi/mcp.json"), kind: "json", origin: "project" },
     );
   }
   const merged = new Map<string, ExternalMcpServer>();
-  for (const { file, kind } of sources) {
+  for (const { file, kind, origin } of sources) {
     if (!existsSync(file)) continue;
     let raw: string;
     try {
@@ -100,7 +129,11 @@ export function discoverExternalMcpServers(options?: {
     } catch {
       continue;
     }
-    const list = kind === "toml" ? parseCodexTomlMcpServers(raw, file) : parseJsonMcpServers(raw, file);
+    const list = kind === "toml"
+      ? parseCodexTomlMcpServers(raw, file, origin)
+      : kind === "magpie-library"
+        ? parseMagpieLibraryMcpServers(raw, file)
+        : parseJsonMcpServers(raw, file, origin);
     for (const server of list) {
       if (server.transport === "stdio" && server.command && isAbsolute(server.command) && !existsSync(server.command)) {
         continue;
@@ -109,6 +142,97 @@ export function discoverExternalMcpServers(options?: {
     }
   }
   return [...merged.values()];
+}
+
+interface MagpieMcpHubMeta {
+  title?: string;
+  description?: string;
+  tool_count?: number;
+}
+
+function readMagpieMcpHubMeta(magpieDir: string): Map<string, MagpieMcpHubMeta> {
+  const result = new Map<string, MagpieMcpHubMeta>();
+  const file = resolve(magpieDir, "mcp-hub-servers.json");
+  if (!existsSync(file)) return result;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(readFileSync(file, "utf8"));
+  } catch {
+    return result;
+  }
+  if (!isRecord(parsed)) return result;
+  for (const [name, value] of Object.entries(parsed)) {
+    if (!isRecord(value)) continue;
+    const title = typeof value.title === "string" && value.title.trim() ? value.title.trim() : undefined;
+    const description = typeof value.says === "string" && value.says.trim() ? value.says.trim() : undefined;
+    const toolCount = Array.isArray(value.tools) ? value.tools.length : undefined;
+    result.set(name, {
+      ...(title ? { title } : {}),
+      ...(description ? { description } : {}),
+      ...(toolCount !== undefined ? { tool_count: toolCount } : {}),
+    });
+  }
+  return result;
+}
+
+function sanitizeMcpTarget(server: ExternalMcpServer): string | undefined {
+  if (server.url) {
+    try {
+      const parsed = new URL(server.url);
+      return `${parsed.origin}${parsed.pathname}`;
+    } catch {
+      return undefined;
+    }
+  }
+  if (server.command) return basename(server.command);
+  return undefined;
+}
+
+function computeSkippedEngines(server: ExternalMcpServer): Array<{ engine: EngineName; reason: string }> {
+  const skipped: Array<{ engine: EngineName; reason: string }> = [];
+  if (server.transport === "sse") {
+    skipped.push({ engine: "codex", reason: "Codex 不支持 SSE 传输" });
+    skipped.push({ engine: "pi", reason: "Pi 不支持 SSE 传输" });
+  } else if (!PI_VALID_NAME.test(server.name)) {
+    skipped.push({ engine: "pi", reason: "服务名含 Pi 不支持的字符" });
+  }
+  return skipped;
+}
+
+const ORIGIN_SORT_ORDER: Record<ExternalMcpOrigin, number> = {
+  magpie: 0,
+  project: 1,
+  claude: 2,
+  codex: 3,
+  pi: 4,
+};
+
+export function discoverSafeExternalMcpServers(options?: {
+  cwd?: string;
+  home?: string;
+  xdgConfigHome?: string;
+}): DiscoveredMcpServer[] {
+  const home = options?.home ?? homedir();
+  const magpieDir = resolveMagpieConfigDir(home, options?.xdgConfigHome);
+  const metaMap = readMagpieMcpHubMeta(magpieDir);
+  return discoverExternalMcpServers(options)
+    .map((server): DiscoveredMcpServer => {
+      const origin = server.origin ?? "magpie";
+      const meta = metaMap.get(server.name);
+      const target = sanitizeMcpTarget(server);
+      const skipped = computeSkippedEngines(server);
+      return {
+        name: server.name,
+        transport: server.transport,
+        origin,
+        ...(target ? { target } : {}),
+        ...(meta?.title ? { title: meta.title } : {}),
+        ...(meta?.description ? { description: meta.description } : {}),
+        ...(meta?.tool_count !== undefined ? { tool_count: meta.tool_count } : {}),
+        ...(skipped.length > 0 ? { skipped_engines: skipped } : {}),
+      };
+    })
+    .sort((a, b) => (ORIGIN_SORT_ORDER[a.origin] - ORIGIN_SORT_ORDER[b.origin]) || a.name.localeCompare(b.name));
 }
 
 export function toClaudeMcpServers(
@@ -270,11 +394,14 @@ function resolveHttpHeaders(server: ExternalMcpServer, env: Record<string, strin
   return Object.keys(headers).length > 0 ? headers : undefined;
 }
 
-function normalizeServer(rawName: string, value: unknown, source: string): ExternalMcpServer | undefined {
+function normalizeServer(rawName: string, value: unknown, source: string, origin?: ExternalMcpOrigin): ExternalMcpServer | undefined {
   const name = rawName.trim();
   if (!name || RESERVED_NAMES.has(name) || !isRecord(value)) return undefined;
   if (value.enabled === false || value.disabled === true) return undefined;
-  const rawType = typeof value.type === "string" ? value.type.trim().toLowerCase() : "";
+  const rawTypeSource = typeof value.type === "string" && value.type.trim()
+    ? value.type
+    : (typeof value.transport === "string" ? value.transport : "");
+  const rawType = rawTypeSource.trim().toLowerCase().replace(/^streamable[-_]?http$/, "http");
   const command = typeof value.command === "string" && value.command.trim() ? value.command.trim() : undefined;
   const url = typeof value.url === "string" && value.url.trim() ? value.url.trim() : undefined;
   const timeoutSec = positiveNumber(value.tool_timeout_sec) ?? positiveNumber(value.timeout);
@@ -291,6 +418,7 @@ function normalizeServer(rawName: string, value: unknown, source: string): Exter
       ...(cwd ? { cwd } : {}),
       ...(timeoutSec ? { timeout_sec: timeoutSec } : {}),
       source,
+      ...(origin ? { origin } : {}),
     };
   }
   if (url) {
@@ -307,6 +435,7 @@ function normalizeServer(rawName: string, value: unknown, source: string): Exter
       ...(bearer ? { bearer_token_env_var: bearer } : {}),
       ...(timeoutSec ? { timeout_sec: timeoutSec } : {}),
       source,
+      ...(origin ? { origin } : {}),
     };
   }
   return undefined;

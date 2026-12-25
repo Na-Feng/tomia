@@ -2,6 +2,8 @@ import type { FusionDelegationInput, FusionSidekickTier } from "./types.js";
 
 export const RICH_MARKDOWN_OUTPUT_GUIDANCE = "Output formatting: This client renders rich Markdown (Mermaid diagrams, KaTeX math, Shiki syntax highlighting). Prefer fenced ```mermaid blocks for architecture, flow, sequence, state, or ER diagrams instead of ASCII art; use LaTeX $...$ / $$...$$ for math formulas; always label fenced code blocks with an explicit language identifier (e.g. ts, php, bash, sql, json, diff).";
 
+export const PROGRESS_UPDATES_GUIDANCE = "Progress updates: During multi-step work (3+ distinct steps) involving tool calls, maintain a concise ordered checklist via your plan/todo tool (e.g. update_plan or TodoWrite) marking active steps in_progress and finished steps completed, and send a brief 1-2 sentence progress update (in the user's language) when transitioning between major phases—such as after diagnosing the root cause, after completing code edits, when addressing a failed check or build, or before running final verification. Keep updates concise without dumping raw shell commands; skip checklists and progress updates for simple 1-2 step replies or direct lookups.";
+
 export const IMAGE_GENERATION_GUIDANCE = "Image generation & editing: When the user asks to create, draw, design, illustrate, animate a GIF, or edit/restyle an image (e.g. poster, avatar, icon, wallpaper, illustration, animated GIF, background swap, style transfer), call the `generate_image` tool directly instead of using shell/curl commands or refusing. Call `list_image_models` first only if the user asks which image models are available or requests a specific model/provider. Pass `output_format` (`\"png\"`, `\"jpeg\"`, `\"webp\"`, or `\"gif\"`, with optional `frame_count` and `frame_duration_ms` for animated GIFs on supported models such as GPT Image) when a specific output format is requested. When editing an attached or previously generated image, set `mode: \"edit\"` and pass `input_images` (using `\"latest\"`, `artifact://image/...`, or a workspace image path). Embed the returned Markdown image link in your response and never fabricate image URLs.";
 
 export function buildFusionLeadSystemPrompt(cwd: string, tier: FusionSidekickTier, instructions?: string, assistantRoster?: string): string {
@@ -29,6 +31,7 @@ export function buildFusionLeadSystemPrompt(cwd: string, tier: FusionSidekickTie
     tierGuidance,
     "- Communicate with the user in the first person as one unified assistant; do not expose internal delegation plumbing unless the user asks.",
     IMAGE_GENERATION_GUIDANCE,
+    PROGRESS_UPDATES_GUIDANCE,
     RICH_MARKDOWN_OUTPUT_GUIDANCE,
     assistantRoster ?? "",
   ].filter(Boolean).join("\n\n");

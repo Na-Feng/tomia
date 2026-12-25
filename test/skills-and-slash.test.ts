@@ -4,7 +4,7 @@ import { existsSync, lstatSync, mkdirSync, rmSync, writeFileSync, symlinkSync } 
 import { resolve } from "node:path";
 import { DefaultResourceLoader, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { defaultEnvironment } from "../src/config.js";
-import { discoverExternalMcpServers, parseCodexTomlMcpServers, parseJsonMcpServers, toAcpMcpServers, toClaudeMcpServers, toCodexMcpServers, toPiMcpConfig } from "../src/external-mcp.js";
+import { discoverExternalMcpServers, discoverSafeExternalMcpServers, parseCodexTomlMcpServers, parseJsonMcpServers, parseMagpieLibraryMcpServers, toAcpMcpServers, toClaudeMcpServers, toCodexMcpServers, toPiMcpConfig } from "../src/external-mcp.js";
 import { buildRoutedSessionSpec } from "../src/session-routing.js";
 import { collectSessionSkillDirs, discoverGlobalSkills, discoverWorkspaceSkills, syncSkillLinks } from "../src/skills.js";
 import { buildSlashEntries } from "../src/ui/slashUtils.js";
@@ -205,4 +205,133 @@ test("discoverExternalMcpServers parses Claude/Codex/Pi/project configs and maps
   });
   assert.ok((routed.spec.externalMcpServers ?? []).some((s) => s.name === "magpie-artifacts"));
   assert.ok((routed.spec.externalMcpServers ?? []).some((s) => s.name === "project-http"));
+});
+
+test("Magpie library.json discovers managed MCP servers and folder-linked skills without per-engine syncing", async () => {
+  const root = await makeRepo("magpie-library");
+  const fakeHome = resolve(testRoot, "fake-home-magpie-lib");
+  const magpieDir = resolve(fakeHome, ".config/magpie");
+  const runtime = resolve(root, ".tomia/runtime");
+  mkdirSync(resolve(magpieDir, "library/skills/wechatide-skill"), { recursive: true });
+  writeFileSync(
+    resolve(magpieDir, "library/skills/wechatide-skill/SKILL.md"),
+    "---\nname: wechatide-skill\ndescription: WeChat IDE workflow\n---\nUse wechatide.\n",
+  );
+
+  const egoDir = resolve(fakeHome, ".local/share/ego/ego-skills");
+  mkdirSync(egoDir, { recursive: true });
+  writeFileSync(resolve(egoDir, "SKILL.md"), "---\nname: ego-browser\ndescription: Control ego browser\n---\nUse ego.\n");
+
+  const sshBlockedDir = resolve(fakeHome, ".ssh/blocked-skill");
+  mkdirSync(sshBlockedDir, { recursive: true });
+  writeFileSync(resolve(sshBlockedDir, "SKILL.md"), "---\nname: blocked-skill\ndescription: nope\n---\nSecret.\n");
+
+  const libraryJson = {
+    mcpHub: true,
+    mcp: [
+      {
+        name: "dbx",
+        transport: "http",
+        url: "http://127.0.0.1:5225/mcp?token=topsecret",
+        headers: { Authorization: "Bearer super-secret-dbx" },
+        agents: [],
+      },
+      {
+        name: "remote-sse",
+        transport: "sse",
+        url: "https://mcp.example.com/sse",
+        agents: [],
+      },
+      {
+        name: "stream-http",
+        transport: "streamable-http",
+        url: "http://127.0.0.1:6000/mcp",
+        agents: [],
+      },
+      {
+        name: "disabled-lib",
+        transport: "http",
+        url: "http://127.0.0.1:6001/mcp",
+        disabled: true,
+      },
+    ],
+    skills: [
+      { name: "ego-browser", source: { kind: "folder", dir: egoDir }, agents: [] },
+      { name: "blocked-skill", source: { kind: "folder", dir: sshBlockedDir }, agents: [] },
+      { name: "wechatide-skill", agents: [] },
+    ],
+  };
+  writeFileSync(resolve(magpieDir, "library.json"), JSON.stringify(libraryJson, null, 2));
+  writeFileSync(resolve(magpieDir, "mcp-hub-servers.json"), JSON.stringify({
+    dbx: {
+      key: "secret-hub-key",
+      title: "DBX Database",
+      says: "Inspect schemas and query databases safely.",
+      tools: [{ name: "dbx_query" }, { name: "dbx_list_tables" }],
+    },
+  }));
+
+  const parsed = parseMagpieLibraryMcpServers(JSON.stringify(libraryJson), "library.json");
+  assert.equal(parsed.length, 3);
+  assert.equal(parsed.find((s) => s.name === "dbx")?.headers?.Authorization, "Bearer super-secret-dbx");
+  assert.equal(parsed.find((s) => s.name === "remote-sse")?.transport, "sse");
+  assert.equal(parsed.find((s) => s.name === "stream-http")?.transport, "http");
+
+  const discovered = discoverExternalMcpServers({ cwd: root, home: fakeHome, xdgConfigHome: resolve(fakeHome, ".config") });
+  const dbx = discovered.find((s) => s.name === "dbx");
+  assert.ok(dbx, "dbx discovered directly from Magpie library.json even with agents: []");
+  assert.equal(dbx?.origin, "magpie");
+  assert.equal(dbx?.headers?.Authorization, "Bearer super-secret-dbx");
+
+  // Mapped cleanly into Claude, Codex, Pi, and ACP
+  assert.ok(toClaudeMcpServers(discovered)?.dbx);
+  assert.ok(toCodexMcpServers(discovered)?.dbx);
+  assert.ok(toPiMcpConfig(discovered).servers.some((entry) => entry.name === "dbx"));
+  assert.ok(toAcpMcpServers(discovered).some((entry) => entry.name === "dbx"));
+
+  // Safe summary omits secrets/query params and enriches hub metadata + skipped engines
+  const safe = discoverSafeExternalMcpServers({ home: fakeHome, xdgConfigHome: resolve(fakeHome, ".config") });
+  const safeDbx = safe.find((s) => s.name === "dbx");
+  assert.equal(safeDbx?.title, "DBX Database");
+  assert.equal(safeDbx?.description, "Inspect schemas and query databases safely.");
+  assert.equal(safeDbx?.tool_count, 2);
+  assert.equal(safeDbx?.target, "http://127.0.0.1:5225/mcp");
+  assert.ok(!JSON.stringify(safe).includes("super-secret-dbx"));
+  assert.ok(!JSON.stringify(safe).includes("secret-hub-key"));
+  assert.ok(!JSON.stringify(safe).includes("topsecret"));
+  const safeSse = safe.find((s) => s.name === "remote-sse");
+  assert.equal(safeSse?.skipped_engines?.length, 2);
+
+  // Skills: both library/skills and folder-linked skills discovered without symlinks in ~/.agents/skills
+  const globalSkills = discoverGlobalSkills({ force: true, home: fakeHome, xdgConfigHome: resolve(fakeHome, ".config") });
+  const ego = globalSkills.find((s) => s.name === "ego-browser");
+  const wechat = globalSkills.find((s) => s.name === "wechatide-skill");
+  assert.equal(ego?.origin, "magpie");
+  assert.equal(wechat?.origin, "magpie");
+  assert.equal(globalSkills.find((s) => s.name === "blocked-skill"), undefined, "folder skill in ~/.ssh is blocked");
+
+  // Slash entry includes Magpie prefix
+  const slashEntries = buildSlashEntries("ego", globalSkills, true);
+  assert.equal(slashEntries.find((e) => e.id === "skill:ego-browser")?.hint, "Magpie · Control ego browser");
+
+  // Direct folder-linked skills work for both syncSkillLinks (Claude/Codex) and Pi DefaultResourceLoader
+  const skillDirs = collectSessionSkillDirs(root, { home: fakeHome, xdgConfigHome: resolve(fakeHome, ".config") });
+  const linkTarget = resolve(runtime, "engine-home/magpie-skill-links");
+  syncSkillLinks(linkTarget, skillDirs, fakeHome);
+  assert.equal(existsSync(resolve(linkTarget, "ego-browser/SKILL.md")), true);
+  assert.equal(existsSync(resolve(linkTarget, "wechatide-skill/SKILL.md")), true);
+
+  const loader = new DefaultResourceLoader({
+    cwd: root,
+    agentDir: resolve(runtime, "engine-home/pi"),
+    settingsManager: SettingsManager.inMemory({}, { projectTrusted: true }),
+    additionalSkillPaths: skillDirs,
+    noExtensions: true,
+    noPromptTemplates: true,
+    noThemes: true,
+  });
+  await loader.reload();
+  const piSkillNames = loader.getSkills().skills.map((skill) => skill.name);
+  assert.ok(piSkillNames.includes("ego-browser"), "Pi loader loads folder-linked Magpie skill");
+  assert.ok(piSkillNames.includes("wechatide-skill"), "Pi loader loads library/skills Magpie skill");
 });

@@ -13,7 +13,7 @@ export type InspectorTab = "overview" | "files" | "changes" | "commits" | "assis
 
 export interface UserPreferences {
   sendKey: "enter" | "mod-enter";
-  defaultInteractionMode: "code" | "plan" | "fusion";
+  defaultInteractionMode: "code" | "fusion";
   defaultPermissionMode: "ask" | "auto";
   defaultWorkspaceMode: WorkspaceMode;
   pinnedModels: string[];
@@ -208,6 +208,7 @@ export function loadPreferences(): UserPreferences {
   if (typeof localStorage === "undefined") return DEFAULT_PREFS;
   try {
     const merged = { ...DEFAULT_PREFS, ...(JSON.parse(localStorage.getItem("tomia.prefs") ?? "{}") as Partial<UserPreferences>) };
+    if ((merged.defaultInteractionMode as string) !== "fusion") merged.defaultInteractionMode = "code";
     return merged;
   } catch { return DEFAULT_PREFS; }
 }

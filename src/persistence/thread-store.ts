@@ -1,6 +1,14 @@
 import type { ThreadItemKind, ThreadItemRecord } from "../types.js";
 import type { SqliteConnection } from "./connection.js";
 
+function rowToThreadItem(row: Record<string, unknown>): ThreadItemRecord {
+  return {
+    seq: Number(row.seq), thread_id: String(row.thread_id), kind: String(row.kind) as ThreadItemKind,
+    ...(row.item_key == null ? {} : { item_key: String(row.item_key) }),
+    data: JSON.parse(String(row.data)) as Record<string, unknown>, created_at: String(row.created_at),
+  };
+}
+
 export class ThreadStore {
   constructor(private readonly connection: SqliteConnection) {}
 
@@ -20,13 +28,16 @@ export class ThreadStore {
     return this.appendItem(threadId, kind, data, itemKey);
   }
 
-  list(threadId: string, sinceSeq = 0, limit = 500): ThreadItemRecord[] {
-    const rows = this.connection.raw.prepare("SELECT * FROM thread_items WHERE thread_id=? AND seq>? ORDER BY seq LIMIT ?").all(threadId, sinceSeq, limit) as Array<Record<string, unknown>>;
-    return rows.map((row) => ({
-      seq: Number(row.seq), thread_id: String(row.thread_id), kind: String(row.kind) as ThreadItemKind,
-      ...(row.item_key == null ? {} : { item_key: String(row.item_key) }),
-      data: JSON.parse(String(row.data)) as Record<string, unknown>, created_at: String(row.created_at),
-    }));
+  list(threadId: string, sinceSeq = 0, limit?: number): ThreadItemRecord[] {
+    const rows = limit === undefined
+      ? this.connection.raw.prepare("SELECT * FROM thread_items WHERE thread_id=? AND seq>? ORDER BY seq").all(threadId, sinceSeq) as Array<Record<string, unknown>>
+      : this.connection.raw.prepare("SELECT * FROM thread_items WHERE thread_id=? AND seq>? ORDER BY seq LIMIT ?").all(threadId, sinceSeq, limit) as Array<Record<string, unknown>>;
+    return rows.map(rowToThreadItem);
+  }
+
+  getByKey(threadId: string, itemKey: string): ThreadItemRecord | undefined {
+    const row = this.connection.raw.prepare("SELECT * FROM thread_items WHERE thread_id=? AND item_key=?").get(threadId, itemKey) as Record<string, unknown> | undefined;
+    return row ? rowToThreadItem(row) : undefined;
   }
 
   delete(threadId: string): void {

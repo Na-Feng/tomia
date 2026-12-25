@@ -7,7 +7,7 @@ import { resolveServerEntry, LocalDaemonHost } from "./daemon-host.js";
 import { DesktopDiagnosticsController } from "./diagnostics-runtime.js";
 import { resolveDesktopEnv } from "./env-path.js";
 import { verifyHttpsConnection } from "./https-client.js";
-import { applyPreparedTargetToWindow, pairAndSaveLanConnection, prepareRemoteTarget, scanAndRefreshLanHosts, type PreparedWindowTarget } from "./remote-session.js";
+import { pairAndSaveLanConnection, prepareRemoteTarget, scanAndRefreshLanHosts, type PreparedWindowTarget } from "./remote-session.js";
 import { registerDesktopIpc, registerManagerIpc, registerTrayIpc } from "./ipc.js";
 import { renderConnectionManagerPage } from "./manager-page.js";
 import { computeTrayPopoverBounds, renderTrayPopoverPage, TRAY_POPOVER_MAX_HEIGHT, TRAY_POPOVER_MIN_HEIGHT, TRAY_POPOVER_WIDTH } from "./tray-page.js";
@@ -16,6 +16,8 @@ import { SshTunnelManager } from "./ssh-tunnel.js";
 import { readWindowStateFile, resolveWindowState, writeWindowStateFile } from "./window-state.js";
 import { createWindowAttention, notificationSettingsUrl, resolveMacBundleId } from "./window-attention.js";
 import { DesktopPetController } from "./pet-runtime.js";
+import { ConnectionActivityStore } from "./connection-activity.js";
+import { DesktopWorkspaceController } from "./workspace-runtime.js";
 import type { ConnectionProfile, ConnectionStatus, DaemonReadyInfo, DesktopThemeMode, DesktopUpdateState, TrayPopoverState, WindowConnectionMeta } from "./types.js";
 
 const { autoUpdater } = electronUpdaterPkg as typeof import("electron-updater");
@@ -24,9 +26,46 @@ const TOMIA_RELEASES_URL = `${TOMIA_REPO_URL}/releases`;
 let localMeta: WindowConnectionMeta = { id: "local", name: "本机", kind: "local" };
 const connectionByWebContents = new Map<number, WindowConnectionMeta>();
 const workspaceWindows = new Set<BrowserWindow>();
-const windowsByConnection = new Map<string, Set<BrowserWindow>>();
 const connectionStates = new Map<string, { state: ConnectionStatus; error?: string }>();
-const desktopPet = new DesktopPetController({ isLocalSender: (s) => connectionByWebContents.get(s.id)?.kind === "local", focusThread: (id) => { focusOrOpenMainWindow(); const win = id ? firstLiveWindow(localMeta.id) : undefined; if (win && id) { win.webContents.send("desktop:focus-target", { threadId: id }); win.webContents.send("desktop:focus-thread", id); } }, getDaemonFlags: () => ({ restarting: restartingLocal, disconnected: connectionStates.get(localMeta.id)?.state === "error" }), onPrefChanged: () => { if (trayWindow && !trayWindow.isDestroyed()) sendTrayState(); } });
+const activity = new ConnectionActivityStore();
+const desktopPet = new DesktopPetController({
+  activity,
+  connectionForSender: (sender) => connectionByWebContents.get(sender.id),
+  focusSource: (sourceId, threadId) => {
+    const tab = (sourceId !== undefined ? workspace.allTabs().find((entry) => entry.view.webContents.id === sourceId) : undefined) ?? workspace.active();
+    if (!tab) { focusOrOpenMainWindow(); return; }
+    workspace.focus(tab);
+    if (threadId) tab.view.webContents.send("desktop:focus-target", { threadId });
+  },
+  getDaemonFlags: () => ({ restarting: restartingLocal, disconnected: connectionStates.get(localMeta.id)?.state === "error" }),
+  onStatusChanged: () => workspace.broadcast(),
+  onPrefChanged: () => sendTrayState(),
+});
+const workspace = new DesktopWorkspaceController({
+  createWindow: createWorkspaceShell,
+  isQuitting: () => quitting,
+  activity,
+  connectionState: (id) => connectionStates.get(id)?.state ?? "idle",
+  registerTab: (tab) => connectionByWebContents.set(tab.view.webContents.id, tab.meta),
+  unregisterTab: (tab) => {
+    connectionByWebContents.delete(tab.view.webContents.id);
+    activity.remove(tab.view.webContents.id);
+    desktopPet.pushState(); applyAggregateBadge();
+  },
+  loadedTab: (tab) => {
+    const contents = tab.view.webContents;
+    if (desktopUpdater) contents.send("desktop:update-state", desktopUpdater.getState());
+    if (tab.meta.id === localMeta.id && pendingOpenUpdateModal) { pendingOpenUpdateModal = false; contents.send("desktop:open-update-modal"); }
+    if (tab.meta.id === localMeta.id && pendingOpenRemoteSettings) { pendingOpenRemoteSettings = false; contents.send("desktop:open-remote-settings"); }
+  },
+  attachContents: (contents, label) => diagnostics.attachContents(contents, label),
+  windowClosed: (window) => { workspaceWindows.delete(window); if (mainWindow === window) mainWindow = undefined; },
+  openManager: openConnectionManager,
+  openConnection: switchConnection,
+  openExternal: openExternalSafely,
+  reportError: reportErrorBox,
+  log: (event, fields) => writeDesktopLog(event, fields),
+});
 const windowAttention = createWindowAttention({
   platform: process.platform,
   dock: {
@@ -93,126 +132,43 @@ function stateFilePath(): string {
   return resolve(app.getPath("userData"), "workspace-window-state.json");
 }
 
-export function openWorkspaceWindow(meta: WindowConnectionMeta, targetOrUrl: string | PreparedWindowTarget): BrowserWindow {
-  const target: PreparedWindowTarget = typeof targetOrUrl === "string"
-    ? { url: targetOrUrl, origin: new URL(targetOrUrl).origin }
-    : targetOrUrl;
-  const origin = target.origin;
+export function openWorkspaceWindow(meta: WindowConnectionMeta, targetOrUrl: string | PreparedWindowTarget, newWindow = false): BrowserWindow {
+  const target = typeof targetOrUrl === "string" ? { url: targetOrUrl, origin: new URL(targetOrUrl).origin } : targetOrUrl;
+  return workspace.open(meta, target, newWindow).window;
+}
+
+function createWorkspaceShell(): BrowserWindow {
   const areas = screen.getAllDisplays().map((display) => display.workArea);
-  const primary = screen.getPrimaryDisplay().workArea;
-  const ws = resolveWindowState(readWindowStateFile(stateFilePath()), areas, primary);
+  const ws = resolveWindowState(readWindowStateFile(stateFilePath()), areas, screen.getPrimaryDisplay().workArea);
   const window = new BrowserWindow({
-    width: ws.width,
-    height: ws.height,
+    width: ws.width, height: ws.height,
     ...(ws.x !== undefined && ws.y !== undefined ? { x: ws.x, y: ws.y } : {}),
-    minWidth: 960,
-    minHeight: 640,
-    show: false,
+    minWidth: 960, minHeight: 640, show: false,
     ...(loadAppIcon() ? { icon: loadAppIcon() } : {}),
     backgroundColor: nativeTheme.shouldUseDarkColors ? "#111113" : "#FFFFFF",
     ...windowChromeOptions(),
-    webPreferences: {
-      preload: resolve(import.meta.dirname, "preload.cjs"),
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: true,
-      partition: `persist:conn-${meta.id}`,
-      additionalArguments: [
-        `--tomia-conn-id=${encodeURIComponent(meta.id)}`,
-        `--tomia-conn-name=${encodeURIComponent(meta.name)}`,
-        `--tomia-conn-kind=${encodeURIComponent(meta.kind)}`,
-        `--tomia-app-version=${encodeURIComponent(app.getVersion())}`,
-        `--tomia-app-packaged=${app.isPackaged ? "1" : "0"}`,
-      ],
-    },
+    webPreferences: { preload: resolve(import.meta.dirname, "workspace-preload.cjs"), contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
-  const webContentsId = window.webContents.id;
   workspaceWindows.add(window);
-  addWindowForConnection(meta.id, window);
-  connectionByWebContents.set(webContentsId, meta);
+  mainWindow ??= window;
   if (ws.maximized) window.maximize();
   let persistTimer: NodeJS.Timeout | undefined;
   const persistState = () => {
     if (persistTimer) clearTimeout(persistTimer);
     persistTimer = setTimeout(() => {
       if (window.isDestroyed()) return;
-      try {
-        const bounds = window.getNormalBounds();
-        writeWindowStateFile(stateFilePath(), { ...bounds, maximized: window.isMaximized() });
-      } catch (error) {
-        console.error("failed to persist window state", error);
-      }
+      try { writeWindowStateFile(stateFilePath(), { ...window.getNormalBounds(), maximized: window.isMaximized() }); }
+      catch (error) { writeDesktopLog("workspace.persist_failed", { error: String(error) }); }
     }, 400);
   };
-  window.on("resize", persistState);
-  window.on("move", persistState);
-  window.on("maximize", persistState);
-  window.on("unmaximize", persistState);
-  window.on("focus", () => { windowAttention(window, null); });
-  window.once("ready-to-show", () => window.show());
-  window.on("close", (event) => {
-    if (!quitting && workspaceWindows.size === 1 && workspaceWindows.has(window)) {
-      event.preventDefault();
-      window.hide();
-    }
-  });
-  window.on("closed", () => {
-    windowAttention(window, null);
-    if (persistTimer) clearTimeout(persistTimer);
-    workspaceWindows.delete(window);
-    removeWindowForConnection(meta.id, window);
-    connectionByWebContents.delete(webContentsId);
-    if (mainWindow === window) mainWindow = undefined;
-  });
-  window.webContents.setWindowOpenHandler(({ url }) => {
-    handleWindowOpen(window, url, origin);
-    return { action: "deny" };
-  });
-  window.webContents.on("will-navigate", (event, url) => {
-    if (isExternalUrl(url, origin)) {
-      event.preventDefault();
-      openExternalSafely(url);
-    }
-  });
-  window.webContents.on("did-finish-load", () => {
-    if (desktopUpdater) window.webContents.send("desktop:update-state", desktopUpdater.getState());
-    if (meta.id === localMeta.id && pendingOpenUpdateModal) {
-      pendingOpenUpdateModal = false;
-      window.webContents.send("desktop:open-update-modal");
-    }
-    if (meta.id === localMeta.id && pendingOpenRemoteSettings) {
-      pendingOpenRemoteSettings = false;
-      window.webContents.send("desktop:open-remote-settings");
-    }
-  });
-  diagnostics.attachWindow(window, `workspace:${meta.id}`, true);
-  void applyPreparedTargetToWindow(window, target)
-    .then(() => window.loadURL(target.url))
-    .catch((error) => {
-      reportErrorBox("Tomia 工作台加载失败", error);
-    });
-  if (meta.id === localMeta.id && !mainWindow) mainWindow = window;
+  const onResize = () => persistState();
+  window.on("resize", onResize);
+  window.on("move", onResize);
+  window.on("maximize", onResize);
+  window.on("unmaximize", onResize);
+  window.on("focus", () => windowAttention(window, null));
+  window.on("closed", () => { windowAttention(window, null); if (persistTimer) clearTimeout(persistTimer); });
   return window;
-}
-
-function handleWindowOpen(window: BrowserWindow, url: string, origin: string): void {
-  try {
-    if (!isExternalUrl(url, origin)) {
-      void window.loadURL(url).catch((error) => reportErrorBox("Tomia 页面打开失败", error));
-      return;
-    }
-    openExternalSafely(url);
-  } catch {
-    return;
-  }
-}
-
-function isExternalUrl(rawUrl: string, origin: string): boolean {
-  try {
-    return new URL(rawUrl).origin !== origin;
-  } catch {
-    return true;
-  }
 }
 
 function openExternalSafely(rawUrl: string): void {
@@ -229,12 +185,13 @@ function openExternalSafely(rawUrl: string): void {
 
 function openConnectionManager(): void {
   if (daemonInfo) {
-    const localWin = firstLiveWindow(localMeta.id);
+    const localTab = workspace.findConnection(localMeta.id);
+    const localWin = localTab?.window;
     if (!localWin) { pendingOpenRemoteSettings = true; focusOrOpenMainWindow(); return; }
     if (localWin.isMinimized()) localWin.restore();
-    localWin.show(); localWin.focus();
-    if (localWin.webContents.isLoading()) localWin.webContents.once("did-finish-load", () => localWin.webContents.send("desktop:open-remote-settings"));
-    else localWin.webContents.send("desktop:open-remote-settings");
+    workspace.focus(localTab!);
+    if (localTab!.view.webContents.isLoading()) localTab!.view.webContents.once("did-finish-load", () => localTab!.view.webContents.send("desktop:open-remote-settings"));
+    else localTab!.view.webContents.send("desktop:open-remote-settings");
     return;
   }
   if (managerWindow && !managerWindow.isDestroyed()) { managerWindow.show(); managerWindow.focus(); sendManagerStates(); return; }
@@ -254,18 +211,16 @@ async function switchConnection(id: string, newWindow = false): Promise<void> {
   const profile = store.get(id);
   if (!profile) throw new Error(`连接不存在：${id}`);
   if (!newWindow) {
-    const existing = firstLiveWindow(id);
+    const existing = workspace.findConnection(id);
     if (existing) {
-      if (existing.isMinimized()) existing.restore();
-      existing.show();
-      existing.focus();
+      workspace.focus(existing);
       return;
     }
   }
   const target = profile.kind === "local"
     ? (() => { if (!daemonInfo) throw new Error("本机 Tomia Daemon 尚未就绪"); return daemonInfo.url; })()
     : await prepareRemoteTarget(profile, store, sshTunnels, setConnectionState);
-  openWorkspaceWindow(metaFor(profile), target);
+  openWorkspaceWindow(metaFor(profile), target, newWindow);
 }
 
 function testConnection(input: unknown): Promise<unknown> {
@@ -292,9 +247,7 @@ function saveConnection(input: unknown): boolean {
 
 function removeConnection(id: string): void {
   requireStore().remove(id);
-  for (const window of windowsByConnection.get(id) ?? []) {
-    if (!window.isDestroyed()) window.destroy();
-  }
+  for (const tab of workspace.allTabs().filter((tab) => tab.meta.id === id)) workspace.close(tab, true);
   connectionStates.delete(id);
   if (id !== "local") void sshTunnels?.disconnect(id).catch((error) => showError("断开 SSH 隧道失败", error));
   sendManagerStates();
@@ -360,7 +313,8 @@ function createApplicationMenu(): void {
     {
       label: "视图",
       submenu: [
-        { role: "reload" }, { role: "forceReload" }, { role: "toggleDevTools" },
+        { label: "重新加载当前连接", accelerator: "CmdOrCtrl+R", click: () => workspace.active()?.view.webContents.reload() },
+        { label: "开发者工具", accelerator: "Alt+Command+I", click: () => workspace.active()?.view.webContents.toggleDevTools() },
         { type: "separator" }, { role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" },
         { type: "separator" }, { role: "togglefullscreen" },
       ],
@@ -670,11 +624,9 @@ async function restartLocalDaemon(): Promise<void> {
   sendTrayState();
   try {
     daemonInfo = await daemonHost.restart();
-    const windows = windowsByConnection.get(localMeta.id) ?? new Set<BrowserWindow>();
-    for (const window of windows) {
-      if (!window.isDestroyed()) await window.loadURL(daemonInfo.url);
-    }
-    if (windows.size === 0) openWorkspaceWindow(localMeta, daemonInfo.url);
+    const tabs = workspace.allTabs().filter((tab) => tab.meta.id === localMeta.id);
+    for (const tab of tabs) await workspace.reload(tab, { url: daemonInfo.url, origin: new URL(daemonInfo.url).origin });
+    if (tabs.length === 0) openWorkspaceWindow(localMeta, daemonInfo.url);
     sendManagerStates();
   } catch (error) {
     reportErrorBox("重启本机引擎失败", error);
@@ -685,11 +637,8 @@ async function restartLocalDaemon(): Promise<void> {
 }
 
 function broadcastConnectionStatus(id: string, state: ConnectionStatus, error?: string): void {
-  for (const window of workspaceWindows) {
-    if (window.isDestroyed()) continue;
-    const meta = connectionByWebContents.get(window.webContents.id);
-    if (meta?.id === id) window.webContents.send("desktop:connection-status", { id, state, ...(error ? { error } : {}) });
-  }
+  workspace.send("desktop:connection-status", { id, state, ...(error ? { error } : {}) }, id);
+  workspace.broadcast();
 }
 
 function setConnectionState(id: string, state: ConnectionStatus, error?: string): void {
@@ -703,15 +652,11 @@ function sendManagerStates(): void {
   if (!connectionStore) return;
   const list = connectionStore.list(connectionStates);
   if (managerWindow && !managerWindow.isDestroyed()) managerWindow.webContents.send("manager:states-changed", list);
-  for (const win of windowsByConnection.get(localMeta.id) ?? []) {
-    if (!win.isDestroyed()) win.webContents.send("manager:states-changed", list);
-  }
+  workspace.send("manager:states-changed", list, localMeta.id);
 }
 
 function broadcastUpdateState(state: DesktopUpdateState): void {
-  for (const window of workspaceWindows) {
-    if (!window.isDestroyed()) window.webContents.send("desktop:update-state", state);
-  }
+  workspace.send("desktop:update-state", state);
 }
 
 function handleUpdateStateChange(state: DesktopUpdateState): void {
@@ -725,24 +670,23 @@ function handleUpdateStateChange(state: DesktopUpdateState): void {
 }
 
 function openUpdateModalInWorkspace(): void {
-  const target = [...workspaceWindows].find((window) => !window.isDestroyed() && window.isFocused())
-    ?? [...workspaceWindows].find((window) => !window.isDestroyed());
-  if (!target) {
-    pendingOpenUpdateModal = true;
-    focusOrOpenMainWindow();
-    return;
-  }
-  if (target.isMinimized()) target.restore();
-  target.show();
-  target.focus();
-  if (target.webContents.isLoading()) {
-    target.webContents.once("did-finish-load", () => {
-      if (desktopUpdater) target.webContents.send("desktop:update-state", desktopUpdater.getState());
-      target.webContents.send("desktop:open-update-modal");
-    });
-    return;
-  }
-  target.webContents.send("desktop:open-update-modal");
+  const tab = workspace.active();
+  if (!tab) { pendingOpenUpdateModal = true; focusOrOpenMainWindow(); return; }
+  workspace.focus(tab);
+  const contents = tab.view.webContents;
+  const send = () => { if (desktopUpdater) contents.send("desktop:update-state", desktopUpdater.getState()); contents.send("desktop:open-update-modal"); };
+  if (contents.isLoading()) contents.once("did-finish-load", send);
+  else send();
+}
+
+function applyAggregateBadge(): boolean {
+  const count = activity.aggregate().badge;
+  try {
+    if (process.platform === "darwin") app.dock?.setBadge(count > 0 ? String(count) : "");
+    app.setBadgeCount(count);
+    workspace.broadcast();
+    return true;
+  } catch (error) { writeDesktopLog("desktop.badge_failed", { error: String(error) }); return false; }
 }
 
 async function bootstrap(): Promise<void> {
@@ -802,18 +746,14 @@ async function bootstrap(): Promise<void> {
       installUpdate: () => desktopUpdater?.installUpdate() ?? false,
       setUpdateAutoDownload: (enabled) => desktopUpdater?.setAutoDownload(enabled),
       setTheme: (theme) => applyDesktopTheme(theme, true),
-      requestAttention: (sender, level) => {
-        const target = BrowserWindow.fromWebContents(sender);
-        return windowAttention(target ?? undefined, level);
-      },
-      setBadge: (count) => {
-        try {
-          if (process.platform === "darwin") app.dock?.setBadge(count > 0 ? String(count) : "");
-          if (typeof app.setBadgeCount === "function") app.setBadgeCount(count);
-          return true;
-        } catch {
-          return false;
-        }
+      focusSender: (sender) => { const tab = workspace.findSender(sender); if (tab) workspace.focus(tab); },
+      windowForSender: (sender) => workspace.findSender(sender)?.window,
+      requestAttention: (sender, level) => windowAttention(workspace.findSender(sender)?.window, level),
+      setBadge: (sender, count) => {
+        const meta = connectionByWebContents.get(sender.id);
+        if (!meta) return false;
+        activity.setBadge(sender.id, meta, count);
+        return applyAggregateBadge();
       },
       openNotificationSettings: async () => {
         const url = notificationSettingsUrl(process.platform, process.platform === "darwin" ? resolveMacBundleId() : undefined);
@@ -868,7 +808,7 @@ async function bootstrap(): Promise<void> {
       hide: hideTrayPopover,
       quit: () => { quitting = true; app.quit(); },
     });
-    createApplicationMenu(); desktopPet.registerIpc();
+    createApplicationMenu(); desktopPet.registerIpc(); workspace.registerIpc();
     step("daemon");
     createTray();
     step("tray");
@@ -925,29 +865,6 @@ function requireStore(): ConnectionStore {
 
 function metaFor(profile: ConnectionProfile): WindowConnectionMeta {
   return { id: profile.id, name: profile.name, kind: profile.kind };
-}
-
-function addWindowForConnection(id: string, window: BrowserWindow): void {
-  let windows = windowsByConnection.get(id);
-  if (!windows) {
-    windows = new Set();
-    windowsByConnection.set(id, windows);
-  }
-  windows.add(window);
-}
-
-function removeWindowForConnection(id: string, window: BrowserWindow): void {
-  const windows = windowsByConnection.get(id);
-  if (!windows) return;
-  windows.delete(window);
-  if (windows.size === 0) windowsByConnection.delete(id);
-}
-
-function firstLiveWindow(id: string): BrowserWindow | undefined {
-  for (const window of windowsByConnection.get(id) ?? []) {
-    if (!window.isDestroyed()) return window;
-  }
-  return undefined;
 }
 
 function showError(title: string, error: unknown): void {

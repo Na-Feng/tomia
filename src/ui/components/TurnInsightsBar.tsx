@@ -1,15 +1,13 @@
 import { useState } from "react";
 import type { ImageAttachment, ThreadItemRecord, ThreadRecord } from "../../types";
 import { artifactRawUrl } from "../api";
-import { IconDiff, IconDone, IconFile, IconModeCode, IconSend, IconSpinner, IconEdit } from "../icons";
-import { dispatchComposerCommand } from "../composerBridge";
-import { shallowEqual, store, useWorkbenchSelector } from "../store";
-import { pushToast } from "../toast";
-import { extractLatestTodos, type TurnFileSummary } from "../turnInsights";
+import { IconDiff, IconDone, IconFile, IconEdit } from "../icons";
+import { shallowEqual, useWorkbenchSelector } from "../store";
+import type { LatestTodoSnapshot, TurnFileSummary } from "../turnInsights";
 import { MarkdownView, type OpenSandboxHandler, type OpenWorkspaceFile, type PreviewImageHandler } from "./MarkdownView";
 import { ExecutionTraceBox } from "./ToolTimeline";
 import { LiveTurnStatus } from "./LiveTurnStatus";
-import { Collapse, CollapseCaret, Tooltip } from "./Overlay";
+import { CollapseCaret, Tooltip } from "./Overlay";
 
 export function LiveExecutionTraceBox({
   items,
@@ -96,45 +94,113 @@ export function AssistantImageGallery({ images, onPreviewImage }: { images: Imag
   );
 }
 
-export function LiveTodoDock({ items }: { items: ThreadItemRecord[] }) {
-  const snapshot = extractLatestTodos(items);
-  const [open, setOpen] = useState(false);
-  if (!snapshot || snapshot.done >= snapshot.total) return null;
-  const percent = Math.round((snapshot.done / Math.max(1, snapshot.total)) * 100);
+function StepActiveDots({ animated }: { animated: boolean }) {
   return (
-    <div className="min-w-0 max-w-full rounded-xl border border-[var(--border-strong)] bg-[var(--panel)] px-3 py-2 surface-card">
-      <button
-        type="button"
-        onClick={() => setOpen((value) => !value)}
-        className="flex w-full min-w-0 items-center gap-2 text-left text-xs text-[var(--text-secondary)] transition-colors hover:text-[var(--text)] cursor-pointer"
-      >
-        <IconSpinner size={12} className="shrink-0 animate-spin text-[var(--link)]" />
-        <span className="shrink-0 font-medium text-[var(--text)]">计划进度</span>
-        <span className="shrink-0 font-mono text-2xs tabular-nums text-[var(--muted)]">{snapshot.done}/{snapshot.total}</span>
-        {snapshot.current && <span className="min-w-0 flex-1 truncate text-[var(--text-secondary)]">{snapshot.current.content}</span>}
-        <span className="h-1.5 w-20 shrink-0 overflow-hidden rounded-full bg-[var(--panel-alt)]">
-          <span className="block h-full rounded-full bg-[var(--brand)] transition-[width] duration-200" style={{ width: `${percent}%` }} />
+    <span aria-hidden="true" className="grid h-3.5 w-3.5 shrink-0 grid-cols-2 place-items-center gap-[2px] p-[2px]">
+      <span className={`h-[3px] w-[3px] rounded-full bg-[var(--text)] ${animated ? "animate-pulse" : ""}`} />
+      <span className={`h-[3px] w-[3px] rounded-full bg-[var(--text)]/70 ${animated ? "animate-pulse [animation-delay:180ms]" : ""}`} />
+      <span className={`h-[3px] w-[3px] rounded-full bg-[var(--text)]/70 ${animated ? "animate-pulse [animation-delay:360ms]" : ""}`} />
+      <span className={`h-[3px] w-[3px] rounded-full bg-[var(--text)]/45 ${animated ? "animate-pulse [animation-delay:540ms]" : ""}`} />
+    </span>
+  );
+}
+
+export function TurnChecklistCard({
+  snapshot,
+  active,
+  defaultOpen,
+}: {
+  snapshot: LatestTodoSnapshot;
+  active: boolean;
+  defaultOpen: boolean;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
+  const allDone = snapshot.done >= snapshot.total;
+  const percent = Math.round((snapshot.done / Math.max(1, snapshot.total)) * 100);
+  if (!open) {
+    return (
+      <div className="min-w-0 max-w-full rounded-xl border border-[var(--border)] bg-[var(--panel)]/85 px-3.5 py-2">
+        <button
+          type="button"
+          aria-expanded={false}
+          onClick={() => setOpen(true)}
+          className="flex w-full min-w-0 items-center gap-2 text-left text-xs text-[var(--text-secondary)] transition-colors hover:text-[var(--text)] cursor-pointer"
+        >
+          {allDone ? (
+            <IconDone size={14} className="shrink-0 text-[var(--ok)]" />
+          ) : (
+            <StepActiveDots animated={active} />
+          )}
+          <span className="shrink-0 font-medium text-[var(--text)]">
+            {allDone ? "任务已完成" : "任务进度"}
+          </span>
+          <span className="shrink-0 font-mono text-2xs tabular-nums text-[var(--muted)]">
+            {snapshot.done}/{snapshot.total}
+          </span>
+          {!allDone && snapshot.current && (
+            <span className="min-w-0 flex-1 truncate text-[var(--muted)]">{snapshot.current.content}</span>
+          )}
+          <span className={`${!allDone && snapshot.current ? "w-16 shrink-0" : "ml-auto w-20 shrink-0"} h-1 overflow-hidden rounded-full bg-[var(--panel-alt)]`}>
+            <span
+              className={`block h-full rounded-full transition-[width] duration-200 ${allDone ? "bg-[var(--ok)]" : "bg-[var(--brand)]"}`}
+              style={{ width: `${percent}%` }}
+            />
+          </span>
+          <CollapseCaret open={false} />
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div className="min-w-0 max-w-full rounded-xl border border-[var(--border)] bg-[var(--panel)]/85 px-4 py-3">
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <button
+          type="button"
+          aria-expanded={true}
+          onClick={() => setOpen(false)}
+          className="flex items-center gap-2 text-left text-2xs font-medium text-[var(--muted)] transition-colors hover:text-[var(--text-secondary)] cursor-pointer"
+        >
+          <span>{allDone ? "任务已完成" : "任务进度"}</span>
+          <span className="font-mono tabular-nums">{snapshot.done}/{snapshot.total}</span>
+          <CollapseCaret open={true} />
+        </button>
+        <span className="h-1 w-20 shrink-0 overflow-hidden rounded-full bg-[var(--panel-alt)]">
+          <span
+            className={`block h-full rounded-full transition-[width] duration-200 ${allDone ? "bg-[var(--ok)]" : "bg-[var(--brand)]"}`}
+            style={{ width: `${percent}%` }}
+          />
         </span>
-        <CollapseCaret open={open} />
-      </button>
-      <Collapse open={open}>
-        <div className="mt-2 space-y-1 border-t border-[var(--border)] pt-2">
-          {snapshot.todos.map((todo, idx) => (
-            <div key={`${idx}-${todo.content}`} className="flex items-start gap-2 text-xs">
-              {todo.status === "completed" ? (
-                <IconDone size={12} className="mt-1 shrink-0 text-[var(--ok)]" />
-              ) : todo.status === "in_progress" ? (
-                <IconSpinner size={12} className="mt-1 shrink-0 animate-spin text-[var(--link)]" />
-              ) : (
-                <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--border-strong)]" />
-              )}
-              <span className={todo.status === "completed" ? "line-through text-[var(--muted)]" : todo.status === "in_progress" ? "font-medium text-[var(--text)]" : "text-[var(--text-secondary)]"}>
+      </div>
+      <ul className="space-y-2">
+        {snapshot.todos.map((todo, idx) => {
+          const isDone = todo.status === "completed";
+          const isCurrent = todo.status === "in_progress";
+          return (
+            <li key={`${idx}-${todo.content}`} className="flex items-start gap-2.5 text-ui leading-5">
+              <span className="mt-[3px] flex shrink-0 items-center justify-center">
+                {isDone ? (
+                  <IconDone size={14} className={allDone ? "text-[var(--ok)]" : "text-[var(--muted)]"} />
+                ) : isCurrent ? (
+                  <StepActiveDots animated={active} />
+                ) : (
+                  <span className="h-3.5 w-3.5 rounded-full border border-[var(--border-strong)]/80" />
+                )}
+              </span>
+              <span
+                className={
+                  isCurrent
+                    ? "font-medium text-[var(--text)]"
+                    : isDone
+                      ? "text-[var(--text-secondary)]"
+                      : "text-[var(--muted)]"
+                }
+              >
                 {todo.content}
               </span>
-            </div>
-          ))}
-        </div>
-      </Collapse>
+            </li>
+          );
+        })}
+      </ul>
     </div>
   );
 }
@@ -188,66 +254,6 @@ export function TurnChangesStrip({
             </button>
           </Tooltip>
         ))}
-      </div>
-    </div>
-  );
-}
-
-export function PlanExecuteBar({ thread }: { thread: ThreadRecord }) {
-  const [busy, setBusy] = useState(false);
-
-  async function executeNow() {
-    if (busy) return;
-    setBusy(true);
-    try {
-      await store.setThreadInteractionMode(thread.id, "code");
-      await store.sendMessage(thread.id, "请按上述方案开始实施。", []);
-      pushToast("已切换编码模式并开始执行方案", "ok");
-    } catch (err) {
-      pushToast(err instanceof Error ? err.message : String(err), "err");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function switchAndTweak() {
-    if (busy) return;
-    setBusy(true);
-    try {
-      await store.setThreadInteractionMode(thread.id, "code");
-      dispatchComposerCommand({ type: "insert", text: "请按上述方案实施，补充要求：", replace: false });
-      pushToast("已切换至编码模式", "info");
-    } catch (err) {
-      pushToast(err instanceof Error ? err.message : String(err), "err");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-strong)] bg-[var(--panel)] px-3 py-2 surface-card">
-      <div className="flex min-w-0 items-center gap-2 text-xs text-[var(--text-secondary)]">
-        <IconModeCode size={14} className="shrink-0 text-[var(--link)]" />
-        <span className="truncate">方案分析完成，可一键切回编码模式实施</span>
-      </div>
-      <div className="flex shrink-0 items-center gap-2">
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => void switchAndTweak()}
-          className="h-7 rounded-lg border border-[var(--border-strong)] bg-[var(--panel)] px-3 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] disabled:opacity-50 cursor-pointer"
-        >
-          切换编码并补充
-        </button>
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => void executeNow()}
-          className="flex h-7 items-center gap-1 rounded-lg bg-[var(--brand)] px-3 text-xs font-medium text-[var(--on-solid)] transition-[transform,opacity,background-color] duration-120 hover:opacity-95 active:scale-[0.97] disabled:opacity-50 cursor-pointer"
-        >
-          <IconSend size={12} />
-          <span>{busy ? "启动中…" : "切换编码并执行"}</span>
-        </button>
       </div>
     </div>
   );

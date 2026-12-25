@@ -196,9 +196,9 @@ export class ApprovalManager {
           const forbidden = isForbiddenWorkspacePath(resolve(worker.worktree, path));
           if (forbidden) return { approved: false, reason: forbidden };
         }
-        return { approved: true, reason: collab ? "只读 Ensemble 角色允许只读操作" : "规划模式允许只读操作" };
+        return { approved: true, reason: collab ? "只读 Ensemble 角色允许只读操作" : "只读模式允许只读操作" };
       }
-      return { approved: false, reason: collab ? "只读 Ensemble 角色禁止写入或修改操作" : "规划模式仅允许只读操作" };
+      return { approved: false, reason: collab ? "只读 Ensemble 角色禁止写入或修改操作" : "只读模式仅允许只读操作" };
     }
     if (normalized.command) return this.evaluateCommand(worker, normalized, "自动模式放行");
     if (normalized.targetPaths.length > 0) {

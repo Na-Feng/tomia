@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  IconArchive, IconEdit, IconShieldLock, IconBranch, IconCheck, IconCollab, IconCopy, IconDiff, IconFile, IconModeCode, IconModePlan, IconNewThread, IconPlay, IconRefresh, IconSearch, IconSettings, IconTrash, IconWarning,
+  IconArchive, IconEdit, IconShieldLock, IconBranch, IconCheck, IconCollab, IconCopy, IconDiff, IconFile, IconModeCode, IconNewThread, IconPlay, IconRefresh, IconSearch, IconSettings, IconTrash, IconWarning,
 } from "../icons";
 import type { ThreadRecord, ThreadSearchHit } from "../../types";
 import { rpc } from "../api";
@@ -52,7 +52,7 @@ function useQuickActions(
       settings("general", "设置：通用"),
       settings("notifications", "设置：通知与提醒"),
       settings("diagnostics", "设置：日志与诊断"),
-      settings("providers", "设置：供应商与模型"),
+      settings("providers", "设置：Magpie 与模型"),
       settings("collab", "设置：Ensemble 角色"),
       settings("pipeline", "设置：流水线"),
       settings("policy", "设置：安全与权限"),
@@ -73,7 +73,6 @@ function useQuickActions(
       list.push(
         { id: "search-conv", label: "在当前对话中搜索", hint: `${MOD_KEY}⇧F`, keywords: "search find 对话 搜索 查找", icon: <IconSearch size={14} />, run: () => onOpenSearch?.() },
         { id: "mode-code", label: "切换至编码模式", keywords: "mode code 编码 模式", icon: <IconModeCode size={14} />, run: () => store.setThreadInteractionMode(activeThreadId, "code").then(() => { pushToast("已切换至编码模式", "ok"); }) },
-        { id: "mode-plan", label: "切换至规划模式（只读）", keywords: "mode plan 规划 只读", icon: <IconModePlan size={14} />, run: () => store.setThreadInteractionMode(activeThreadId, "plan").then(() => { pushToast("已切换至规划模式", "ok"); }) },
         { id: "mode-collab", label: "切换至 Ensemble 模式（四角色）", keywords: "mode ensemble collab 协作 四角色", icon: <IconCollab size={14} />, run: () => store.setThreadInteractionMode(activeThreadId, "collab").then(() => { pushToast("已切换至 Ensemble 模式", "ok"); }) },
         { id: "perm-auto", label: "权限策略：自动（安全项免审）", keywords: "permission auto 权限 自动", icon: <IconShieldLock size={14} />, run: () => store.setThreadPermissionMode(activeThreadId, "auto").then(() => { pushToast("已切换至自动权限模式", "ok"); }) },
         { id: "perm-ask", label: "权限策略：询问（命令需确认）", keywords: "permission ask 权限 询问", icon: <IconShieldLock size={14} />, run: () => store.setThreadPermissionMode(activeThreadId, "ask").then(() => { pushToast("已切换至询问权限模式", "ok"); }) },

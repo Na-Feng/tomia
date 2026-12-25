@@ -584,10 +584,10 @@ export function ModelSelector({
       )}
       {noUsableEngine && (
         <div className="flex shrink-0 items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--panel-alt)] px-3 py-2 text-xs text-[var(--muted)]">
-          <span>当前引擎未检测到原生登录或兼容供应商</span>
+          <span>当前引擎未检测到原生登录或 Magpie 网关</span>
           <button type="button" onClick={() => { onSelectComplete?.(value); store.openSettings("providers"); }} className="flex h-7 items-center gap-1 rounded-md bg-[var(--accent)] px-2 font-medium text-[var(--on-solid)] transition-opacity hover:opacity-90 cursor-pointer">
             <IconPlug size={12} />
-            去设置添加供应商
+            配置 Magpie
           </button>
         </div>
       )}

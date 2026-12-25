@@ -12,6 +12,9 @@ export default defineConfig({
   },
   root: resolve(import.meta.dirname, "src/ui"),
   plugins: [react(), tailwindcss()],
+  worker: {
+    format: "es",
+  },
   build: {
     outDir: resolve(import.meta.dirname, "dist/ui"),
     emptyOutDir: true,

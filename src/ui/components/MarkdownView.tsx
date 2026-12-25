@@ -1,8 +1,9 @@
-import { lazy, memo, Suspense, useMemo, useState, type CSSProperties, type ReactNode } from "react";
+import { lazy, memo, Suspense, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { IconCheck, IconCopy, IconDiff, IconDone, IconExpand, IconFile, IconImage, IconImageOff, IconInfo, IconTerminal, IconWarning } from "../icons";
 import { countIndexedHeadings, isAsciiDiagram, parseMarkdownBlocks, parseWorkspaceFileRef, sanitizeMarkdownImageSrc, splitStreamingMarkdown, type CalloutVariant, type MarkdownBlock, type MarkdownListItem, type TableAlign } from "../markdown";
 import { classifyCodeCategory, computeInlineDiff, formatCodeLangLabel, stripShellPrompts, tokenizeCode, type CodeTokenKind } from "../codeHighlight";
-import { useShikiLines, type ShikiToken } from "../shikiHighlight";
+import { useNearViewport, useShikiLines, type ShikiToken } from "../shikiHighlight";
+import { useSmoothStreamText } from "../smoothStream";
 import { Tooltip } from "./Overlay";
 
 export type OpenWorkspaceFile = (path: string, line?: number) => void;
@@ -163,7 +164,8 @@ export const MarkdownView = memo(function MarkdownView({ text, streaming, anchor
   threadId?: string;
 }) {
   const options = useMemo<RenderOptions>(() => ({ onOpenFile, onPreviewImage, onOpenSandbox, threadId, autoCollapseCode }), [onOpenFile, onPreviewImage, onOpenSandbox, threadId, autoCollapseCode]);
-  const staticBlocks = useMemo(() => (streaming ? null : parseMarkdownBlocks(text)), [streaming, text]);
+  const displayText = useSmoothStreamText(text, Boolean(streaming), threadId);
+  const staticBlocks = useMemo(() => (streaming ? null : getCachedBlocks(text)), [streaming, text]);
   if (!streaming) {
     return (
       <div className="prose-tomia min-w-0 max-w-full space-y-3 break-words text-sm leading-7 text-[var(--text)]">
@@ -171,7 +173,7 @@ export const MarkdownView = memo(function MarkdownView({ text, streaming, anchor
       </div>
     );
   }
-  const { frozen, active } = splitStreamingMarkdown(text);
+  const { frozen, active } = splitStreamingMarkdown(displayText);
   let offset = 0;
   const frozenOffsets = frozen.map((chunk) => {
     const current = offset;
@@ -281,6 +283,7 @@ export function MarkdownImage({ src, alt, threadId, onPreviewImage }: { src: str
 }
 
 const CodeBlock = memo(function CodeBlock({ lang, code, filename, isStreaming, autoCollapse = true, onOpenSandbox, onOpenFile }: { lang: string; code: string; filename?: string; isStreaming?: boolean; autoCollapse?: boolean; onOpenSandbox?: OpenSandboxHandler; onOpenFile?: OpenWorkspaceFile }) {
+  const blockRef = useRef<HTMLDivElement | null>(null);
   const [copied, setCopied] = useState(false);
   const [lineNumbers, setLineNumbers] = useState(false);
   const [wrap, setWrap] = useState(false);
@@ -292,7 +295,9 @@ const CodeBlock = memo(function CodeBlock({ lang, code, filename, isStreaming, a
   const collapsible = !isStreaming && lines.length > 28;
   const shown = collapsible && !expanded ? lines.slice(0, 24).join("\n") : code;
   const ascii = category === "text" && isAsciiDiagram(code);
-  const shikiLines = useShikiLines(shown, lang, diff || category === "text" || Boolean(isStreaming));
+  const highlightDisabled = diff || category === "text" || Boolean(isStreaming);
+  const nearViewport = useNearViewport(blockRef, !highlightDisabled);
+  const shikiLines = useShikiLines(shown, lang, highlightDisabled, !nearViewport);
   const fileRef = filename ? parseWorkspaceFileRef(filename) : null;
   const action = "flex h-6 items-center gap-1 rounded-md px-2 text-xs transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer";
   const copy = () => {
@@ -303,7 +308,7 @@ const CodeBlock = memo(function CodeBlock({ lang, code, filename, isStreaming, a
   const label = category === "text" ? (ascii ? "图示 (text)" : "text") : formatCodeLangLabel(lang);
   const icon = category === "text" ? null : category === "shell" ? <IconTerminal size={12} /> : category === "diff" ? <IconDiff size={12} /> : <IconFile size={12} />;
   return (
-    <div className={`overflow-hidden rounded-xl border surface-card ${category === "text" ? "border-[var(--border)]/70 bg-[var(--panel-alt)]/40" : "border-[var(--border)] bg-[var(--code-bg)]"}`}>
+    <div ref={blockRef} className={`overflow-hidden rounded-xl border surface-card ${category === "text" ? "border-[var(--border)]/70 bg-[var(--panel-alt)]/40" : "border-[var(--border)] bg-[var(--code-bg)]"}`}>
       <div className="flex h-9 items-center justify-between border-b border-[var(--border)] bg-[var(--panel)] px-3 text-xs text-[var(--muted)]">
         <span className="flex min-w-0 items-center gap-2">
           <span className="flex items-center gap-2 font-mono">
@@ -342,7 +347,7 @@ const CodeBlock = memo(function CodeBlock({ lang, code, filename, isStreaming, a
               </div>
             ) : null}
             <pre className={`min-w-0 flex-1 overflow-x-auto p-4 text-ui ${ascii ? "ascii-diagram-pre" : "leading-6"} ${wrap ? "whitespace-pre-wrap break-all" : "whitespace-pre"}`}>
-              <code>{shikiLines ? renderShikiLines(shikiLines) : highlightCode(shown, lang)}</code>
+              <code>{isStreaming ? shown : (shikiLines ? renderShikiLines(shikiLines) : (nearViewport ? highlightCode(shown, lang) : shown))}</code>
             </pre>
           </div>
         )}

@@ -1,7 +1,7 @@
 import type { AssistantRecord, CollabConfig, FusionConfig, QueuedMessageSummary, EventRecord, ThreadItemRecord, ThreadRecord, ThreadUsage } from "../types.js";
 import { notifyDesktopEvent, type DesktopFocusTarget } from "./desktop.js";
 import { isThreadFocusedOnScreen } from "./notifications.js";
-import type { WorkbenchState } from "./storeTypes.js";
+import type { StreamStats, WorkbenchState } from "./storeTypes.js";
 import { rpc } from "./api.js";
 
 export interface StoreEventsHost {
@@ -20,6 +20,7 @@ export interface StoreEventsHost {
   threadsVersion: number;
   scheduleThreadsRefresh(): void;
   scheduleThreadReload(threadId: string): void;
+  onThreadItemEvent?: (threadId: string, item: ThreadItemRecord) => void;
   onNotificationClick?: (target: DesktopFocusTarget) => void;
 }
 
@@ -160,6 +161,7 @@ export function applyDurableEvent(host: StoreEventsHost, event: EventRecord): vo
   if (event.type === "thread.session_opened") return;
   if (event.type === "thread.item" && threadId && event.payload.item) {
     const item = event.payload.item as ThreadItemRecord;
+    host.onThreadItemEvent?.(threadId, item);
     const patch: Partial<WorkbenchState> = {
       itemsByThread: buildMergedItemsByThread(host.state.itemsByThread, threadId, item),
     };
@@ -274,17 +276,112 @@ export async function refreshThreadsListOp(
   } catch { /* ignore transient error */ }
 }
 
+export function mergeThreadItemList(existing: ThreadItemRecord[], item: ThreadItemRecord): ThreadItemRecord[] {
+  const index = existing.findIndex((row) => row.seq === item.seq || (item.item_key && row.item_key === item.item_key));
+  return index >= 0 ? existing.map((row, idx) => (idx === index ? item : row)) : [...existing, item].sort((a, b) => a.seq - b.seq);
+}
+
+export function mergeLoadedThreadItems(serverItems: ThreadItemRecord[], inflightItems: readonly ThreadItemRecord[]): ThreadItemRecord[] {
+  if (inflightItems.length === 0) return serverItems;
+  let merged = serverItems;
+  for (const item of inflightItems) merged = mergeThreadItemList(merged, item);
+  return merged;
+}
+
 function buildMergedItemsByThread(
   itemsByThread: WorkbenchState["itemsByThread"],
   threadId: string,
   item: ThreadItemRecord,
 ): WorkbenchState["itemsByThread"] {
   const existing = itemsByThread[threadId] ?? [];
-  const index = existing.findIndex((row) => row.seq === item.seq || (item.item_key && row.item_key === item.item_key));
-  const next = index >= 0 ? existing.map((row, idx) => idx === index ? item : row) : [...existing, item].sort((a, b) => a.seq - b.seq);
-  return { ...itemsByThread, [threadId]: next };
+  return { ...itemsByThread, [threadId]: mergeThreadItemList(existing, item) };
 }
 
 export function mergeThreadItem(host: StoreEventsHost, threadId: string, item: ThreadItemRecord): void {
   host.set({ itemsByThread: buildMergedItemsByThread(host.state.itemsByThread, threadId, item) });
+}
+
+function estimateStreamTokens(text: string): number {
+  const cjk = text.match(/[\u3400-\u9fff\uf900-\ufaff]/g)?.length ?? 0;
+  return cjk * 0.7 + (text.length - cjk) * 0.28;
+}
+
+export function buildStreamFlushPatch(
+  state: WorkbenchState,
+  queues: {
+    deltaQueue: Map<string, string>;
+    thinkingQueue: Map<string, { text: string; startedAt: number }>;
+    toolOutputQueue: Map<string, string>;
+    rateSamples: Map<string, Array<{ ts: number; tokens: number }>>;
+    lastRateAt: Map<string, number>;
+  },
+  now = Date.now(),
+): Partial<WorkbenchState> {
+  const patch: Partial<WorkbenchState> = {};
+  let phases = state.livePhaseByThread;
+  let phasesDirty = false;
+  let thinking = state.liveThinkingByThread;
+  let thinkingDirty = false;
+  if (queues.thinkingQueue.size > 0) {
+    thinking = { ...thinking };
+    thinkingDirty = true;
+    for (const [tid, chunk] of queues.thinkingQueue) {
+      const existing = thinking[tid];
+      thinking[tid] = { text: (existing?.text ?? "") + chunk.text, startedAt: existing?.startedAt ?? chunk.startedAt };
+      if (phases[tid] !== undefined) {
+        if (!phasesDirty) { phases = { ...phases }; phasesDirty = true; }
+        phases[tid] = undefined;
+      }
+    }
+  }
+  if (queues.toolOutputQueue.size > 0) {
+    const outputs = { ...state.liveToolOutputByKey };
+    for (const [key, chunk] of queues.toolOutputQueue) outputs[key] = ((outputs[key] ?? "") + chunk).slice(-16000);
+    patch.liveToolOutputByKey = outputs;
+  }
+  if (queues.deltaQueue.size > 0) {
+    const next = { ...state.liveDeltaByThread };
+    let stats = state.streamStatsByThread;
+    let statsDirty = false;
+    for (const [tid, chunk] of queues.deltaQueue) {
+      next[tid] = (next[tid] ?? "") + chunk;
+      if (phases[tid] !== undefined) {
+        if (!phasesDirty) { phases = { ...phases }; phasesDirty = true; }
+        phases[tid] = undefined;
+      }
+      if (thinking[tid] !== undefined) {
+        if (!thinkingDirty) { thinking = { ...thinking }; thinkingDirty = true; }
+        delete thinking[tid];
+      }
+      const tokens = estimateStreamTokens(chunk);
+      const existing = stats[tid];
+      const stat: StreamStats = existing ? { ...existing } : { startedAt: now, pausedMs: 0, estTokens: 0 };
+      const firstDelta = stat.firstDeltaAt === undefined;
+      if (firstDelta) stat.firstDeltaAt = now;
+      stat.estTokens += tokens;
+      const samples = (queues.rateSamples.get(tid) ?? []).filter((sample) => now - sample.ts <= 3000);
+      samples.push({ ts: now, tokens });
+      queues.rateSamples.set(tid, samples);
+      const elapsedMs = Math.max(250, now - (samples[0]?.ts ?? now));
+      const windowTokens = samples.reduce((sum, sample) => sum + sample.tokens, 0);
+      const instant = windowTokens / (elapsedMs / 1000);
+      const lastAt = queues.lastRateAt.get(tid);
+      const rateDue = lastAt === undefined || now - lastAt >= 250;
+      if (rateDue) {
+        const prev = stat.liveTokensPerSec;
+        const smoothed = prev !== undefined ? prev * 0.7 + instant * 0.3 : instant;
+        stat.liveTokensPerSec = Math.round(smoothed * 10) / 10;
+        queues.lastRateAt.set(tid, now);
+      }
+      if (firstDelta || rateDue || !existing) {
+        if (!statsDirty) { stats = { ...stats }; statsDirty = true; }
+        stats[tid] = stat;
+      }
+    }
+    patch.liveDeltaByThread = next;
+    if (statsDirty) patch.streamStatsByThread = stats;
+  }
+  if (phasesDirty) patch.livePhaseByThread = phases;
+  if (thinkingDirty) patch.liveThinkingByThread = thinking;
+  return patch;
 }

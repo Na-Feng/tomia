@@ -9,7 +9,7 @@ test("first composer send starts while workspace refresh requests are still pend
   Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => { values.set(key, value); }, removeItem: (key: string) => { values.delete(key); } } });
   const pending: Array<() => void> = [];
   const calls: string[] = [];
-  const thread = { id: "first-send", engine: "codex", title: "test", workspace_mode: "project", interaction_mode: "plan", cwd: process.cwd(), base_commit: "HEAD", worker_id: "w1", status: "RUNNING", created_at: "", updated_at: "" } as ThreadRecord;
+  const thread = { id: "first-send", engine: "codex", title: "test", workspace_mode: "project", interaction_mode: "code", cwd: process.cwd(), base_commit: "HEAD", worker_id: "w1", status: "RUNNING", created_at: "", updated_at: "" } as ThreadRecord;
   globalThis.fetch = async (_url, options) => {
     const request = JSON.parse(String(options?.body)) as { method: string };
     calls.push(request.method);
@@ -23,7 +23,7 @@ test("first composer send starts while workspace refresh requests are still pend
     const { store } = await import(storeModule);
     store.setDraftWorkspace({ path: process.cwd(), valid: true, is_git: true, name: "test" });
     store.setDraftMode("project");
-    store.setDraftInteractionMode("plan");
+    store.setDraftInteractionMode("code");
     const sending = store.sendFromComposer("plan this", []);
     for (let i = 0; i < 20 && !calls.includes("thread.send"); i++) await new Promise<void>((resolveTick) => setImmediate(resolveTick));
     assert.ok(calls.includes("thread.send"), "workspace requests must not block first send");

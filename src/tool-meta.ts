@@ -38,7 +38,7 @@ export function toRelativeWorkspacePath(cwd: string, rawPath: string): string {
 }
 
 export function classifyTool(name: string): ToolCategory {
-  if (/^(TodoWrite|todo_write|update_plan|write_todos|TaskCreate|TaskUpdate)\b/i.test(name)) return "todo";
+  if (/^(TodoWrite|todo_write|update_plan|update_steps|write_todos|TaskCreate|TaskUpdate)\b/i.test(name)) return "todo";
   if (/^(?:mcp__tomia__|mcp:tomia:|tomia\/)?(?:generate_image|list_image_models)\b/i.test(name)) return "image";
   if (/^(Edit|Write|MultiEdit|NotebookEdit|apply_patch|fileChange|write_to_file|replace_file_content|multi_replace_file_content)\b/i.test(name)) return "edit";
   if (/^(Bash|shell|exec|execute|commandExecution|run_command|PowerShell)\b/i.test(name)) return "shell";
@@ -139,22 +139,112 @@ function extractEditMeta(input: unknown): Record<string, unknown> {
 function normalizeTodoStatus(value: unknown): TodoItemStatus {
   const status = String(value ?? "").toLowerCase();
   if (status === "done" || status === "completed") return "completed";
-  if (status === "in_progress" || status === "running" || status === "active") return "in_progress";
+  if (status === "in_progress" || status === "inprogress" || status === "running" || status === "active") return "in_progress";
   return "pending";
 }
 
 function extractTodos(input: unknown): TodoItem[] | undefined {
   const obj = rec(input);
-  const raw = obj?.todos ?? obj?.plan ?? obj?.items;
+  const raw = obj?.todos ?? obj?.plan ?? obj?.steps ?? obj?.entries ?? obj?.items;
   if (!Array.isArray(raw)) return undefined;
   const todos = raw.map((item) => {
     const row = rec(item);
     if (!row) return undefined;
-    const content = firstString(row, ["content", "step", "task", "title"]);
+    const content = firstString(row, ["content", "step", "task", "title", "subject"]);
     if (!content) return undefined;
     return { content, status: normalizeTodoStatus(row.status) };
   }).filter((item): item is TodoItem => Boolean(item));
   return todos.length ? todos : undefined;
+}
+
+interface TodoIncrementalOp {
+  op: "create" | "update";
+  task_id?: string;
+  content?: string;
+  status?: string;
+}
+
+function extractTodoOp(name: string, obj: Rec | undefined): TodoIncrementalOp | undefined {
+  if (!obj) return undefined;
+  if (/^TaskCreate\b/i.test(name)) {
+    const content = firstString(obj, ["subject", "title", "content"]);
+    return content ? { op: "create", content } : undefined;
+  }
+  if (/^TaskUpdate\b/i.test(name)) {
+    const rawId = obj.taskId ?? obj.task_id ?? obj.id;
+    if (rawId === undefined || rawId === null || String(rawId).trim() === "") return undefined;
+    const content = firstString(obj, ["subject", "title", "content"]);
+    const status = typeof obj.status === "string" && obj.status.trim() ? obj.status.trim() : undefined;
+    return { op: "update", task_id: String(rawId).trim(), ...(content ? { content } : {}), ...(status ? { status } : {}) };
+  }
+  return undefined;
+}
+
+function extractCreatedTaskId(output: unknown, outputText?: string): string | undefined {
+  const obj = rec(output);
+  const direct = obj?.taskId ?? obj?.task_id ?? obj?.id;
+  if (typeof direct === "string" && direct.trim()) return direct.trim();
+  if (typeof direct === "number" && Number.isFinite(direct)) return String(direct);
+  const text = outputText ?? (typeof output === "string" ? output : "");
+  const match = text.match(/\bTask\s*#?([A-Za-z0-9_-]+)/i);
+  return match?.[1];
+}
+
+export function resolveTodoItems(items: Array<{ kind: string; data: Record<string, unknown> }>): { todos: TodoItem[]; running: boolean } | null {
+  let list: Array<TodoItem & { id?: string }> = [];
+  let seen = false;
+  let running = false;
+  let autoId = 1;
+  for (const item of items) {
+    if (item.kind !== "tool") continue;
+    const rawTodos = item.data.todos;
+    if (Array.isArray(rawTodos)) {
+      seen = true;
+      running = item.data.status === "running";
+      list = rawTodos
+        .map((entry) => {
+          const row = rec(entry);
+          const content = firstString(row, ["content", "step", "task", "title", "subject"]);
+          return content ? { content, status: normalizeTodoStatus(row?.status) } : undefined;
+        })
+        .filter((entry): entry is TodoItem => Boolean(entry));
+      continue;
+    }
+    const op = rec(item.data.todo_op) as TodoIncrementalOp | undefined;
+    if (!op) continue;
+    if (op.op === "create" && typeof op.content === "string" && op.content.trim()) {
+      seen = true;
+      running = item.data.status === "running";
+      const id = typeof item.data.todo_task_id === "string" && item.data.todo_task_id.trim()
+        ? item.data.todo_task_id.trim()
+        : String(autoId++);
+      const existingIdx = list.findIndex((entry) => entry.id === id);
+      if (existingIdx >= 0) list[existingIdx] = { ...list[existingIdx]!, content: op.content.trim() };
+      else list.push({ id, content: op.content.trim(), status: "pending" });
+    } else if (op.op === "update" && typeof op.task_id === "string" && op.task_id) {
+      seen = true;
+      running = item.data.status === "running";
+      let idx = list.findIndex((entry) => entry.id === op.task_id);
+      if (idx < 0 && /^\d+$/.test(op.task_id)) {
+        const numeric = Number(op.task_id) - 1;
+        if (numeric >= 0 && numeric < list.length) idx = numeric;
+      }
+      if (idx < 0) continue;
+      const lowerStatus = String(op.status ?? "").toLowerCase();
+      if (lowerStatus === "deleted" || lowerStatus === "removed") {
+        list.splice(idx, 1);
+      } else {
+        const prev = list[idx]!;
+        list[idx] = {
+          ...prev,
+          ...(op.content ? { content: op.content } : {}),
+          ...(op.status ? { status: normalizeTodoStatus(op.status) } : {}),
+        };
+      }
+    }
+  }
+  if (!seen || list.length === 0) return null;
+  return { todos: list.map(({ content, status }) => ({ content, status })), running };
 }
 
 function pathFrom(obj: Rec | undefined): string | undefined {
@@ -187,6 +277,10 @@ export function extractToolStartMeta(name: string, input: unknown, cwd: string):
   if (category === "todo") {
     const todos = extractTodos(obj);
     if (todos) meta.todos = todos;
+    else {
+      const todoOp = extractTodoOp(name, obj);
+      if (todoOp) meta.todo_op = todoOp;
+    }
   }
   if (category === "image") {
     if (/list_image_models\b/i.test(name)) {
@@ -247,6 +341,10 @@ export function extractToolCompleteMeta(name: string, output: unknown, existing:
   if (!existing.file_path) {
     const rawPath = pathFrom(obj);
     if (rawPath) meta.file_path = toRelativeWorkspacePath(cwd, rawPath);
+  }
+  if (classifyTool(name) === "todo" && rec(existing.todo_op)?.op === "create" && !existing.todo_task_id) {
+    const taskId = extractCreatedTaskId(output, outputText);
+    if (taskId) meta.todo_task_id = taskId;
   }
   if (classifyTool(name) === "edit" && (!existing.patch_preview || existing.additions === undefined || existing.deletions === undefined)) {
     const extracted = extractEditMeta(obj);

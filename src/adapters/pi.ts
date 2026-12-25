@@ -138,8 +138,8 @@ export class PiAdapter implements EngineAdapter {
       const imageToolNames = state.spec.imageTools ? ["list_image_models", "generate_image"] : [];
       const mcpToolNames = (state.session?.getAllTools?.() ?? []).map((tool) => tool.name).filter((name) => name.startsWith("mcp__"));
       state.session?.setActiveToolsByName(patch.access === "read_only"
-        ? ["read", "grep", "find", "ls", "artifact_get", "ask_user", ...imageToolNames]
-        : ["read", "bash", "edit", "write", "grep", "find", "ls", "artifact_get", "ask_user", ...imageToolNames, ...mcpToolNames]);
+        ? ["read", "grep", "find", "ls", "artifact_get", "ask_user", "update_plan", ...imageToolNames]
+        : ["read", "bash", "edit", "write", "grep", "find", "ls", "artifact_get", "ask_user", "update_plan", ...imageToolNames, ...mcpToolNames]);
     }
     return true;
   }
@@ -233,6 +233,22 @@ export class PiAdapter implements EngineAdapter {
       },
     }));
     if (names.has("ask_user")) tools.push(buildPiAskUserTool(state));
+    if (names.has("update_plan")) tools.push(defineTool({
+      name: "update_plan",
+      label: "Update plan",
+      description: "Show or update the live step-by-step task checklist (3-8 concise steps) during multi-step work. Always send the full ordered list; mark active step(s) in_progress and finished steps completed.",
+      parameters: Type.Object({
+        steps: Type.Array(Type.Object({
+          title: Type.String(),
+          status: Type.Union([Type.Literal("pending"), Type.Literal("in_progress"), Type.Literal("completed")]),
+        })),
+      }),
+      async execute(_id, params) {
+        const steps = Array.isArray(params.steps) ? params.steps : [];
+        const done = steps.filter((step) => step.status === "completed").length;
+        return { content: [{ type: "text", text: `Plan updated (${done}/${steps.length} completed)` }], details: { steps } };
+      },
+    }));
     if (names.has("sidekick_run") && state.spec.onSidekickRun) {
       const onSidekickRun = state.spec.onSidekickRun;
       tools.push(defineTool({
@@ -582,8 +598,8 @@ export function assertPiImageSupport(session: { model?: { id?: string; input?: u
 
 export function selectPiToolNames(role: string, hasSidekickRun: boolean, hasImageTools = false): string[] {
   const imageTools = hasImageTools ? ["list_image_models", "generate_image"] : [];
-  if (role === "interactive" || role === "assistant") return ["artifact_get", "ask_user", ...imageTools];
-  if (role === "fusion:lead") return hasSidekickRun ? ["artifact_get", "ask_user", "sidekick_run", ...imageTools] : ["artifact_get", "ask_user", ...imageTools];
+  if (role === "interactive" || role === "assistant") return ["artifact_get", "ask_user", "update_plan", ...imageTools];
+  if (role === "fusion:lead") return hasSidekickRun ? ["artifact_get", "ask_user", "update_plan", "sidekick_run", ...imageTools] : ["artifact_get", "ask_user", "update_plan", ...imageTools];
   if (role === "fusion:sidekick" || role.startsWith("collab:")) return ["artifact_get"];
-  return ["report", "artifact_get", "ask_user", ...imageTools];
+  return ["report", "artifact_get", "ask_user", "update_plan", ...imageTools];
 }

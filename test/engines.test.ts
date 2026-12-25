@@ -117,6 +117,35 @@ test("claude sdk messages stream deltas once and close tool calls by tool_use id
   assert.ok(events.some((event) => event.type === "turn.completed" && event.outcome === "done"));
 });
 
+test("claude sdk non-streamed commentary emits message.delta before tool.started", async () => {
+  const state: ClaudeMessageState = {
+    text: "", costSeen: 0, resumed: false, streamedInMessage: false, toolNames: new Map(), events: new AsyncQueue<EngineEvent>(), compactWaiters: [],
+  };
+  const sdk = (value: unknown) => value as SDKMessage;
+  applyClaudeSdkMessage(state, sdk({
+    type: "assistant", parent_tool_use_id: null,
+    message: {
+      model: "claude-test", usage: { input_tokens: 10, output_tokens: 5 },
+      content: [
+        { type: "text", text: "已定位到问题，正在修复配置。" },
+        { type: "tool_use", id: "toolu-2", name: "Edit", input: { file_path: "src/a.ts" } },
+      ],
+    },
+  }));
+  applyClaudeSdkMessage(state, sdk({
+    type: "assistant", parent_tool_use_id: "sub-1",
+    message: {
+      model: "claude-test", usage: { input_tokens: 1, output_tokens: 1 },
+      content: [{ type: "text", text: "subagent text should not emit top-level delta" }],
+    },
+  }));
+  state.events.close();
+  const events = await drainEvents(state.events);
+  assert.deepEqual(events[0], { type: "message.delta", text: "已定位到问题，正在修复配置。" });
+  assert.deepEqual(events[1], { type: "tool.started", name: "Edit", input: { file_path: "src/a.ts" }, toolCallId: "toolu-2" });
+  assert.equal(events.length, 2);
+});
+
 test("pi events expose streaming text deltas and stable tool call ids", async () => {
   const state = {
     text: "", events: new AsyncQueue<EngineEvent>(), report: undefined, usage: { input: 0, output: 0, cacheRead: 0 },
@@ -739,9 +768,9 @@ test("pi updateConfig hot-swaps effort and access with tool gating but rejects m
   (adapter as unknown as { states: Map<string, unknown> }).states.set("s1", state);
   assert.equal(await adapter.updateConfig!({ sessionId: "s1" }, { effort: "high", access: "read_only" }), true);
   assert.deepEqual(thinking, ["high"]);
-  assert.deepEqual(toolSets, [["read", "grep", "find", "ls", "artifact_get", "ask_user"]]);
+  assert.deepEqual(toolSets, [["read", "grep", "find", "ls", "artifact_get", "ask_user", "update_plan"]]);
   assert.equal(await adapter.updateConfig!({ sessionId: "s1" }, { access: "write" }), true);
-  assert.deepEqual(toolSets.at(-1), ["read", "bash", "edit", "write", "grep", "find", "ls", "artifact_get", "ask_user"]);
+  assert.deepEqual(toolSets.at(-1), ["read", "bash", "edit", "write", "grep", "find", "ls", "artifact_get", "ask_user", "update_plan"]);
   assert.equal(await adapter.updateConfig!({ sessionId: "s1" }, { model: "m2" }), false);
 });
 

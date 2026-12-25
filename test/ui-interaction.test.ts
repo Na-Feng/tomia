@@ -3,7 +3,11 @@ import { buildConflictDiffLines, extractFileConflict, isEditorContentDirty, norm
 import { buildSplitDiffRows, parseUnifiedDiff } from "../src/ui/diffParse.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import type { EventRecord, ThreadItemRecord, ThreadRecord } from "../src/types.js";
+import { applyAcpSessionUpdate } from "../src/adapters/acp-shared.js";
+import { applyCodexNotification } from "../src/adapters/codex.js";
+import { AsyncQueue } from "../src/adapters/util.js";
+import { extractToolCompleteMeta, extractToolStartMeta } from "../src/tool-meta.js";
+import type { EngineEvent, EventRecord, ThreadItemRecord, ThreadRecord } from "../src/types.js";
 import { buildEventNotification } from "../src/ui/desktop.js";
 import { buildConversationTurns } from "../src/ui/outline.js";
 import {
@@ -255,6 +259,89 @@ test("turnInsights aggregates changed files, extracts live todos, searches turns
   assert.equal(computeDocumentTitle([tRun, tIdle], tIdle), "● 运行中 (1) · Tomia");
   assert.equal(computeDocumentTitle([tIdle], tIdle), "重构任务 · Tomia");
   assert.equal(computeDocumentTitle([]), "Tomia");
+});
+
+test("multi-engine plan events (Codex, ACP, Pi, Claude TaskCreate/TaskUpdate) normalize into live todo snapshots", async () => {
+  const codexEvents = new AsyncQueue<EngineEvent>();
+  applyCodexNotification({ text: "", events: codexEvents }, "turn/plan/updated", {
+    explanation: "Proceeding with migration",
+    plan: [
+      { step: "检查协议结构", status: "completed" },
+      { step: "修改适配器", status: "inProgress" },
+      { step: "运行全量验证", status: "pending" },
+    ],
+  });
+  codexEvents.close();
+  const codexList: EngineEvent[] = [];
+  for await (const ev of codexEvents) codexList.push(ev);
+  assert.equal(codexList.length, 2);
+  assert.equal(codexList[0]?.type, "tool.started");
+  if (codexList[0]?.type === "tool.started") {
+    assert.equal(codexList[0].name, "update_plan");
+    assert.equal(codexList[0].toolCallId, "plan");
+    const meta = extractToolStartMeta(codexList[0].name, codexList[0].input, "/repo");
+    const snap = extractLatestTodos([makeItem(1, "tool", { name: "update_plan", status: "done", ...meta })]);
+    assert.deepEqual(snap?.todos, [
+      { content: "检查协议结构", status: "completed" },
+      { content: "修改适配器", status: "in_progress" },
+      { content: "运行全量验证", status: "pending" },
+    ]);
+  }
+
+  const acpEvents = new AsyncQueue<EngineEvent>();
+  applyAcpSessionUpdate({ text: "", costSeen: 0, toolNames: new Map(), events: acpEvents }, {
+    sessionUpdate: "plan",
+    entries: [
+      { content: "读取源码", status: "completed", priority: "high" },
+      { content: "编写界面", status: "in_progress", priority: "medium" },
+    ],
+  });
+  acpEvents.close();
+  const acpList: EngineEvent[] = [];
+  for await (const ev of acpEvents) acpList.push(ev);
+  assert.equal(acpList.length, 2);
+  if (acpList[0]?.type === "tool.started") {
+    const meta = extractToolStartMeta(acpList[0].name, acpList[0].input, "/repo");
+    const snap = extractLatestTodos([makeItem(2, "tool", { name: "update_plan", status: "done", ...meta })]);
+    assert.equal(snap?.done, 1);
+    assert.equal(snap?.total, 2);
+    assert.equal(snap?.current?.content, "编写界面");
+  }
+
+  const piMeta = extractToolStartMeta("update_plan", {
+    steps: [
+      { title: "核对数据库", status: "completed" },
+      { title: "补齐单测", status: "in_progress" },
+    ],
+  }, "/repo");
+  const piSnap = extractLatestTodos([makeItem(3, "tool", { name: "update_plan", status: "done", ...piMeta })]);
+  assert.equal(piSnap?.done, 1);
+  assert.equal(piSnap?.current?.content, "补齐单测");
+
+  const create1Start = extractToolStartMeta("TaskCreate", { subject: "分析日志" }, "/repo");
+  const create1Done = extractToolCompleteMeta("TaskCreate", { text: "Task #10 created successfully" }, create1Start, "/repo");
+  const create2Start = extractToolStartMeta("TaskCreate", { subject: "修复竞争条件" }, "/repo");
+  const create2Done = extractToolCompleteMeta("TaskCreate", { taskId: "11" }, create2Start, "/repo");
+  const create3Start = extractToolStartMeta("TaskCreate", { subject: "临时草稿" }, "/repo");
+  const create3Done = extractToolCompleteMeta("TaskCreate", { taskId: "12" }, create3Start, "/repo");
+  const update1 = extractToolStartMeta("TaskUpdate", { taskId: "10", status: "completed" }, "/repo");
+  const update2 = extractToolStartMeta("TaskUpdate", { taskId: "11", status: "in_progress" }, "/repo");
+  const delete3 = extractToolStartMeta("TaskUpdate", { taskId: "12", status: "deleted" }, "/repo");
+
+  const claudeSnap = extractLatestTodos([
+    makeItem(10, "tool", { name: "TaskCreate", status: "done", ...create1Start, ...create1Done }),
+    makeItem(11, "tool", { name: "TaskCreate", status: "done", ...create2Start, ...create2Done }),
+    makeItem(12, "tool", { name: "TaskCreate", status: "done", ...create3Start, ...create3Done }),
+    makeItem(13, "tool", { name: "TaskUpdate", status: "done", ...update1 }),
+    makeItem(14, "tool", { name: "TaskUpdate", status: "done", ...update2 }),
+    makeItem(15, "tool", { name: "TaskUpdate", status: "done", ...delete3 }),
+  ]);
+  assert.deepEqual(claudeSnap?.todos, [
+    { content: "分析日志", status: "completed" },
+    { content: "修复竞争条件", status: "in_progress" },
+  ]);
+  assert.equal(claudeSnap?.done, 1);
+  assert.equal(claudeSnap?.total, 2);
 });
 
 test("optimistic draft workspace resolution reuses valid state and recent metadata", () => {

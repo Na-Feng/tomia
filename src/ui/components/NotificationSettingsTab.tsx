@@ -53,7 +53,7 @@ export function NotificationSettingsTab() {
 
   useEffect(() => {
     const pet = desktop?.pet;
-    if (!pet) return;
+    if (!pet?.getPref) return;
     let alive = true;
     void pet.getPref().then((pref) => { if (alive) setPetPref(pref); }).catch(() => undefined);
     return () => { alive = false; };
@@ -328,7 +328,7 @@ export function NotificationSettingsTab() {
             <SettingsRow label="启用桌面宠物" description="置顶显示透明小猫，点击直达待审批或运行中会话">
               <Switch
                 checked={petPref.enabled}
-                onChange={(enabled) => void desktop.pet!.setEnabled(enabled).then(setPetPref)}
+                onChange={(enabled) => void desktop.pet?.setEnabled?.(enabled).then(setPetPref)}
                 label="启用桌面宠物"
               />
             </SettingsRow>
@@ -336,14 +336,14 @@ export function NotificationSettingsTab() {
               <Switch
                 checked={petPref.quiet}
                 disabled={!petPref.enabled}
-                onChange={(quiet) => void desktop.pet!.setQuiet(quiet).then(setPetPref)}
+                onChange={(quiet) => void desktop.pet?.setQuiet?.(quiet).then(setPetPref)}
                 label="静音气泡提醒"
               />
             </SettingsRow>
             <SettingsRow label="悬浮窗位置">
               <button
                 type="button"
-                onClick={() => void desktop.pet!.resetPosition().then((next) => { setPetPref(next); pushToast("已重置宠物位置到右下角", "ok"); })}
+                onClick={() => void desktop.pet?.resetPosition?.().then((next) => { setPetPref(next); pushToast("已重置宠物位置到右下角", "ok"); })}
                 className="h-8 rounded-lg border border-[var(--border)] px-3 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
               >
                 重置到右下角

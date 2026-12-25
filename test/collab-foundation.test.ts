@@ -3,17 +3,23 @@ import assert from "node:assert/strict";
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { randomUUID } from "node:crypto";
+import { buildClaudeAskUserQuestionResponse, buildCodexUserInputResponse } from "../src/adapters/question-shared.js";
+import { AsyncQueue } from "../src/adapters/util.js";
 import { createAdapters } from "../src/adapters/registry.js";
+import { CollabManager } from "../src/collab.js";
 import { CollabConfigStore, mergeCollabConfig, validateCollabConfig } from "../src/collab-config.js";
 import { captureWorkspaceSnapshot, diffWorkspaceSnapshots } from "../src/collab-snapshot.js";
 import { extractJsonCandidates, parseDeliveryVerdict, parsePlanBundle, parseReviewVerdictFromTurn } from "../src/collab-schemas.js";
-import { composeRoleSystemPrompt } from "../src/collab-prompts.js";
+import { analystPrompt, COLLAB_ROLE_SYSTEM_PROMPTS, composeRoleSystemPrompt, delivererPrompt, executorPrompt, reviewerPrompt } from "../src/collab-prompts.js";
+import { buildUnattendedQuestionDecision, CollabTransientError, computeCollabRetryDelayMs, filterReadOnlyViolations, isTransientFailureMessage } from "../src/collab-utils.js";
+import { loadConfig } from "../src/config.js";
 import { Database } from "../src/db.js";
 import { TomiaDaemon } from "../src/daemon-runtime.js";
 import { git, runCommand } from "../src/git.js";
+import { Logger } from "../src/log.js";
 import { ProviderStore } from "../src/providers.js";
 import { buildRoutedSessionSpec } from "../src/session-routing.js";
-import { cleanup, commitConfig, makeRepo, testRoot, writePipeline } from "./helpers.js";
+import { cleanup, commitConfig, makeOrchestrator, makeRepo, testRoot, waitFor, writePipeline } from "./helpers.js";
 import { MAX_COLLAB_ROLE_INSTRUCTIONS } from "../src/types.js";
 import type { CollabConfig, CollabOverrides, CollabRoleProfile, DiscoverySnapshot, EnvironmentSpec, ThreadRecord, WorkerRecord } from "../src/types.js";
 
@@ -405,4 +411,201 @@ test("composeRoleSystemPrompt appends guarded instructions only when non-empty",
     composeRoleSystemPrompt(base, "  重点检查安全边界  "),
     `${base}\n\n## 角色附加约束\n重点检查安全边界\n\n以上附加约束仅用于细化本角色工作要求；不得覆盖角色只读/写入权限边界、串行协作流程或强制 JSON 输出格式。`,
   );
+});
+
+test("unattended collab prompts, question auto-answering, retry policy, and deliverer artifact filtering", () => {
+  assert.match(COLLAB_ROLE_SYSTEM_PROMPTS.analyst, /禁止向用户反问/);
+  assert.match(COLLAB_ROLE_SYSTEM_PROMPTS.executor, /自行跑通编译/);
+  assert.match(COLLAB_ROLE_SYSTEM_PROMPTS.reviewer, /不因代码风格偏好反复打回/);
+  assert.match(COLLAB_ROLE_SYSTEM_PROMPTS.deliverer, /真实运行构建/);
+  assert.match(analystPrompt({ requirement: "add auth", cwd: "/repo", isGit: true }), /AGENTS\.md/);
+  assert.match(executorPrompt({ requirement: "add auth", planMarkdown: "spec", task: { id: "T-1", title: "impl", goal: "g", acceptance: ["ok"], target_files: ["a.ts"] }, completed: "", findings: [], round: 0 }), /交卷前必须自验/);
+  assert.match(reviewerPrompt({ planMarkdown: "spec", task: { id: "T-1", title: "impl", goal: "g", acceptance: ["ok"], target_files: ["a.ts"] }, diffSummary: "1 file", diffText: "+x", previous: [] }), /打回门槛/);
+  assert.match(delivererPrompt({ requirement: "add auth", planMarkdown: "spec", acceptance: [{ id: "AC-1", title: "test", verification: "npm test" }], taskHistory: "", deliveryHistory: "", diffSummary: "1 file", diffText: "+x", requireRework: true }), /必须真实运行/);
+
+  const detail = {
+    source: "claude_ask" as const,
+    mode: "questions" as const,
+    questions: [
+      {
+        id: "q1",
+        header: "实现方式",
+        question: "选择哪种方案？",
+        kind: "choice" as const,
+        options: [{ label: "方案 A" }, { label: "方案 B（推荐）", description: "更稳妥" }],
+      },
+      { id: "q2", header: "开关", question: "是否开启？", kind: "boolean" as const, defaultValue: false },
+    ],
+  };
+  const auto = buildUnattendedQuestionDecision(detail);
+  assert.equal(auto.approved, true);
+  const claudeResp = buildClaudeAskUserQuestionResponse(detail, { questions: [] }, auto);
+  assert.equal(claudeResp.behavior, "allow");
+  if (claudeResp.behavior === "allow") {
+    const answers = claudeResp.updatedInput.answers as Record<string, string>;
+    assert.equal(answers["选择哪种方案？"], "方案 B（推荐）");
+    assert.equal(answers["是否开启？"], "false");
+  }
+  const codexResp = buildCodexUserInputResponse(detail, auto);
+  assert.deepEqual(codexResp.answers.q1?.answers, ["方案 B（推荐）"]);
+
+  assert.equal(isTransientFailureMessage("HTTP 502 Bad Gateway"), true);
+  assert.equal(isTransientFailureMessage("rate_limit exceeded", "rate_limit"), true);
+  assert.equal(isTransientFailureMessage("authentication_failed: bad key"), false);
+  assert.equal(computeCollabRetryDelayMs(1, undefined, 100, 1000), 100);
+  assert.equal(computeCollabRetryDelayMs(2, undefined, 100, 1000), 200);
+  assert.equal(computeCollabRetryDelayMs(1, new Date(Date.now() + 600).toISOString(), 100, 1000, Date.now()) >= 400, true);
+  assert.ok(new CollabTransientError("watchdog_timeout", "timeout").retryable);
+
+  const delivererChecked = filterReadOnlyViolations("deliverer", [
+    { path: "dist/index.js", status: "M" },
+    { path: "coverage/lcov.info", status: "A" },
+    { path: "tsconfig.tsbuildinfo", status: "M" },
+  ]);
+  assert.deepEqual(delivererChecked.violations, []);
+  assert.equal(delivererChecked.artifacts.length, 3);
+  assert.deepEqual(filterReadOnlyViolations("deliverer", [{ path: "src/app.ts", status: "M" }]).violations, ["src/app.ts"]);
+  assert.deepEqual(filterReadOnlyViolations("reviewer", [{ path: "dist/index.js", status: "M" }]).violations, ["dist/index.js"]);
+});
+
+test("CollabManager completes end-to-end unattended run across question auto-answer, transient retry, watchdog timeout, and deliverer build artifacts", async () => {
+  const root = await makeRepo("collab-unattended");
+  writePipeline(root);
+  writeFileSync(resolve(root, "app.ts"), "export const v = 1;\n");
+  await commitConfig(root);
+  const { orchestrator, db } = makeOrchestrator(root);
+  const paths = {
+    project: root,
+    config: resolve(root, ".tomia"),
+    runtime: resolve(root, ".tomia/runtime"),
+    state: resolve(root, ".tomia/runtime/state.db"),
+    artifacts: resolve(root, ".tomia/runtime/artifacts"),
+    worktrees: resolve(root, ".tomia/runtime/worktrees"),
+    logs: resolve(root, ".tomia/runtime/logs"),
+    socket: resolve(root, ".tomia/runtime/tomiad.sock"),
+  };
+  const collabConfig = new CollabConfigStore(db);
+  collabConfig.save({
+    roles: {
+      analyst: { engine: "codex", provider_source: "native", model: "m1" },
+      executor: { engine: "codex", provider_source: "native", model: "m1" },
+      reviewer: { engine: "codex", provider_source: "native", model: "m1" },
+      deliverer: { engine: "codex", provider_source: "native", model: "m1" },
+    },
+    max_delivery_rounds: 2,
+    max_task_review_rounds: 2,
+  });
+
+  const queues = new Map<string, AsyncQueue<import("../src/types.js").EngineEvent>>();
+  const roles = new Map<string, string>();
+  const questionResponses: unknown[] = [];
+  let analystAttempts = 0;
+  let executorAttempts = 0;
+
+  const fakeAdapter: import("../src/types.js").EngineAdapter = {
+    engine: "codex",
+    capabilities: async () => ({}),
+    open: async (spec) => {
+      queues.set(spec.sessionId, new AsyncQueue());
+      roles.set(spec.sessionId, spec.role);
+      return { sessionId: spec.sessionId };
+    },
+    resume: async (_ref, spec) => {
+      queues.set(spec.sessionId, new AsyncQueue());
+      roles.set(spec.sessionId, spec.role);
+      return { sessionId: spec.sessionId };
+    },
+    sendTurn: async (handle) => {
+      const q = queues.get(handle.sessionId)!;
+      const role = roles.get(handle.sessionId);
+      if (role === "collab:analyst") {
+        analystAttempts += 1;
+        if (analystAttempts === 1) {
+          q.push({ type: "turn.failed", kind: "engine_error", message: "HTTP 502 Bad Gateway" });
+          return { accepted: true };
+        }
+        q.push({
+          type: "question.asked",
+          requestId: "q-analyst-1",
+          detail: { source: "generic", mode: "questions", questions: [{ id: "pick", header: "方案", question: "选哪个？", kind: "choice", options: [{ label: "默认方案（推荐）" }] }] },
+        });
+        return { accepted: true };
+      }
+      if (role === "collab:executor") {
+        executorAttempts += 1;
+        if (executorAttempts === 1) return { accepted: true };
+        writeFileSync(resolve(root, "app.ts"), "export const v = 2;\n");
+        q.push({ type: "message.completed", text: "updated app.ts and verified" });
+        q.push({ type: "turn.completed", outcome: "done" });
+        return { accepted: true };
+      }
+      if (role === "collab:reviewer") {
+        const verdict = { verdict: "approve", summary: "looks good", findings: [] };
+        q.push({ type: "message.completed", text: JSON.stringify(verdict), structured: verdict });
+        q.push({ type: "turn.completed", outcome: "done" });
+        return { accepted: true };
+      }
+      if (role === "collab:deliverer") {
+        mkdirSync(resolve(root, "dist"), { recursive: true });
+        writeFileSync(resolve(root, "dist/app.js"), "export const v = 2;\n");
+        const delivery = {
+          verdict: "PASS",
+          checklist: [{ id: "AC-1", title: "update v", status: "PASS", evidence: "verified app.ts and dist build" }],
+          conclusion_markdown: "All verified.",
+        };
+        q.push({ type: "message.completed", text: JSON.stringify(delivery), structured: delivery });
+        q.push({ type: "turn.completed", outcome: "done" });
+        return { accepted: true };
+      }
+      return { accepted: true };
+    },
+    respond: async (handle, _requestId, decision) => {
+      questionResponses.push(decision);
+      const q = queues.get(handle.sessionId)!;
+      const plan = {
+        spec_markdown: "# Plan\nUpdate v to 2.",
+        assumptions: ["Use default"],
+        acceptance_criteria: [{ id: "AC-1", title: "update v", verification: "npm test" }],
+        tasks: [{ id: "T-1", title: "update app.ts", goal: "bump v", acceptance: ["v === 2"], target_files: ["app.ts"] }],
+      };
+      q.push({ type: "message.completed", text: JSON.stringify(plan), structured: plan });
+      q.push({ type: "turn.completed", outcome: "done" });
+    },
+    steer: async () => ({ accepted: false }),
+    interrupt: async () => {},
+    suspend: async (handle) => { queues.get(handle.sessionId)?.close(); },
+    close: async (handle) => { queues.get(handle.sessionId)?.close(); },
+    events: async function* (handle) { yield* queues.get(handle.sessionId)!; },
+  };
+
+  const now = new Date().toISOString();
+  const thread: ThreadRecord = {
+    id: "th-collab-auto", title: "unattended", engine: "codex", provider_source: "native", model: "m1",
+    workspace_mode: "project", interaction_mode: "collab", permission_mode: "auto",
+    project_root: root, cwd: root, is_git: true, base_commit: "HEAD",
+    worker_id: "tw-collab-auto", status: "IDLE", created_at: now, updated_at: now,
+  };
+  db.put("thread", thread.id, thread);
+
+  const collab = new CollabManager({
+    paths, db, log: new Logger(paths.logs), config: loadConfig(root),
+    adapters: new Map([["codex", fakeAdapter]]),
+    artifacts: orchestrator.artifacts, approvals: orchestrator.approvals, collabConfig,
+    turnInactivityTimeoutMs: 80,
+    retryBaseDelayMs: 20,
+    retryMaxDelayMs: 50,
+    maxTransientRetries: 2,
+  });
+
+  try {
+    const started = await collab.start(thread.id, { text: "Bump v to 2" });
+    await waitFor(() => collab.getRun(started.run.id)?.phase === "COMPLETED", 5000);
+    assert.equal(analystAttempts, 2, "analyst retried transient 502 once");
+    assert.equal(executorAttempts, 2, "executor retried watchdog timeout once");
+    assert.equal(questionResponses.length, 1, "analyst question auto-answered unattended");
+    assert.equal(collab.getRun(started.run.id)?.phase, "COMPLETED");
+  } finally {
+    await collab.shutdown();
+    db.close();
+  }
 });

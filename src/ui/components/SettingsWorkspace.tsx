@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import {
-  IconBell, IconShieldLock, IconArrowLeft, IconCheck, IconCollab, IconCopy, IconFusion, IconPlug, IconRefresh, IconWorkflow, IconSearch, IconSettings, IconShortcut, IconSpinner,
+  IconArchive, IconBell, IconShieldLock, IconArrowLeft, IconCheck, IconCollab, IconCopy, IconFusion, IconPlug, IconRefresh, IconWorkflow, IconSearch, IconSettings, IconShortcut, IconSpinner,
   IconMoon, IconSun, IconDesktop, IconTools, IconMention, IconTrace, iconForBrand, type Icon,
 } from "../icons";
 import { engineBrandSlug } from "../../brands";
@@ -20,6 +20,7 @@ import { MascotEmpty } from "./TomiaMascot";
 const PipelineSettingsTab = lazy(() => import("./PipelineSettingsTab").then((m) => ({ default: m.PipelineSettingsTab })));
 const PolicySettingsTab = lazy(() => import("./PolicySettingsTab").then((m) => ({ default: m.PolicySettingsTab })));
 const DiagnosticsSettingsTab = lazy(() => import("./DiagnosticsSettingsTab").then((m) => ({ default: m.DiagnosticsSettingsTab })));
+const StorageSettingsTab = lazy(() => import("./StorageSettingsTab").then((m) => ({ default: m.StorageSettingsTab })));
 import {
   LeaveConfirmDialog, SegmentedControl, SettingsPageHeader, SettingsRow, SettingsSection,
   UnsavedChangesBar, type SettingsGuardHandle,
@@ -34,6 +35,7 @@ const NAV_GROUPS: Array<{ label: string; items: Array<{ id: SettingsTab; label: 
       { id: "general", label: "通用", icon: IconSettings, keywords: "通用 主题 亮色 暗色 系统 发送 快捷键 默认 模式 权限 工作区 worktree 连接 守护进程 版本 更新 升级 关于 github" },
       { id: "lan", label: "远程与连接", icon: IconDesktop, keywords: "远程 连接 局域网 配对 ssh https lan tailscale tls 证书 设备 吊销 remote" },
       { id: "notifications", label: "通知与提醒", icon: IconBell, keywords: "通知 提醒 声音 提示音 音量 dock 角标 闪烁 桌面通知 静默 隐私 测试 notification sound badge" },
+      { id: "storage", label: "存储与空间", icon: IconArchive, keywords: "存储 空间 数据库 缓存 清理 占用 磁盘 附件 图片 storage database cleanup vacuum disk" },
       { id: "diagnostics", label: "日志与诊断", icon: IconTrace, keywords: "日志 错误 诊断 反馈 导出 崩溃 体检 log error debug bug issue doctor bundle" },
       { id: "shortcuts", label: "快捷键", icon: IconShortcut, keywords: "快捷键 keyboard esc tab shift 全宽 侧栏 变更 导航 保存" },
     ],
@@ -41,7 +43,7 @@ const NAV_GROUPS: Array<{ label: string; items: Array<{ id: SettingsTab; label: 
   {
     label: "模型与智能体",
     items: [
-      { id: "providers", label: "供应商与模型", icon: IconPlug, keywords: "供应商 模型 api key base url anthropic openai deepseek openrouter ollama magpie 自动发现 预设" },
+      { id: "providers", label: "Magpie 与模型", icon: IconPlug, keywords: "magpie 模型 供应商 生图 网关 路由 自动发现 mcp skill 技能 dbx models provider" },
       { id: "engines", label: "引擎", icon: IconTools, keywords: "引擎 claude codex pi acp 二进制 命令 环境变量 探测" },
       { id: "fusion", label: "Tandem 配对", icon: IconFusion, keywords: "Tandem fusion lead sidekick 主控 副手 配对 省钱 日常 委派" },
       { id: "collab", label: "Ensemble 角色", icon: IconCollab, keywords: "Ensemble collab 协作 角色 需求确认者 执行者 审查者 交付者 返工 打回 编排" },
@@ -118,6 +120,8 @@ export function SettingsWorkspace() {
   }
 
   const remoteDesktop = isRemoteDesktop();
+  const desktopBridge = getDesktopBridge();
+  const macDesktop = !desktopBridge?.workspaceTab && desktopBridge?.platform === "darwin";
   const query = search.trim().toLowerCase();
   const groups = NAV_GROUPS.map((group) => ({
     ...group,
@@ -128,7 +132,7 @@ export function SettingsWorkspace() {
   return (
     <div className="flex h-full w-full flex-col md:flex-row overflow-hidden bg-[var(--bg)]">
       <aside className="hidden md:flex h-full w-60 shrink-0 flex-col border-r border-[var(--border)] bg-[var(--sidebar)] select-none">
-        <div className={`flex h-12 shrink-0 items-center justify-between gap-2 border-b border-[var(--border)] desktop-drag-region ${getDesktopBridge()?.platform === "darwin" ? "desktop-inset-macos pr-3" : "px-3"}`}>
+        <div className={`flex h-12 shrink-0 items-center justify-between gap-2 border-b border-[var(--border)] desktop-drag-region ${macDesktop ? "desktop-inset-macos pr-3" : "px-3"}`}>
           <Tooltip content="返回工作台" shortcut="Esc" side="bottom">
             <button type="button" onClick={() => attemptNavigate({ type: "close" })} className="flex h-8 shrink-0 items-center gap-2 rounded-lg px-2 text-ui font-medium text-[var(--text)] transition-colors hover:bg-[var(--hover)] cursor-pointer">
               <IconArrowLeft size={16} className="shrink-0" />
@@ -184,7 +188,7 @@ export function SettingsWorkspace() {
       </aside>
 
       <div className="md:hidden shrink-0 border-b border-[var(--border)] bg-[var(--sidebar)]">
-        <div className={`flex h-12 items-center justify-between desktop-drag-region ${getDesktopBridge()?.platform === "darwin" ? "desktop-inset-macos pr-3" : "px-3"}`}>
+        <div className={`flex h-12 items-center justify-between desktop-drag-region ${macDesktop ? "desktop-inset-macos pr-3" : "px-3"}`}>
           <button type="button" onClick={() => attemptNavigate({ type: "close" })} className="flex h-8 shrink-0 items-center gap-2 rounded-lg px-2 text-ui font-medium text-[var(--text)] transition-colors hover:bg-[var(--hover)] cursor-pointer">
             <IconArrowLeft size={16} className="shrink-0" />
             <span className="whitespace-nowrap">返回工作台</span>
@@ -204,27 +208,23 @@ export function SettingsWorkspace() {
         </div>
       </div>
 
-      {tab === "providers" ? (
-        <main className="min-w-0 flex-1 flex flex-col overflow-hidden bg-[var(--bg)]">
-          <ProvidersSettingsTab registerGuard={registerGuard} initialProviderId={route.providerId} />
-        </main>
-      ) : (
-        <main className="min-w-0 flex-1 overflow-y-auto bg-[var(--bg)] px-8 py-10">
-          <div className={`mx-auto w-full ${wideSettingsTab(tab)}`}>
-            {tab === "general" && <GeneralTab />}
-            {tab === "lan" && !remoteDesktop && <LanAccessSettingsTab />}
-            {tab === "notifications" && <NotificationSettingsTab />}
-            {tab === "diagnostics" && <Suspense fallback={<div className="text-ui text-[var(--muted)]">正在加载日志与诊断...</div>}><DiagnosticsSettingsTab /></Suspense>}
-            {tab === "fusion" && <FusionSettingsTab registerGuard={registerGuard} />}
-            {tab === "collab" && <CollabSettingsTab registerGuard={registerGuard} />}
-            {tab === "assistants" && <AssistantsSettingsTab registerGuard={registerGuard} />}
-            {tab === "pipeline" && <Suspense fallback={<div className="text-ui text-[var(--muted)]">正在加载流水线设置...</div>}><PipelineSettingsTab registerGuard={registerGuard} /></Suspense>}
-            {tab === "policy" && <Suspense fallback={<div className="text-ui text-[var(--muted)]">正在加载审批策略...</div>}><PolicySettingsTab registerGuard={registerGuard} /></Suspense>}
-            {tab === "engines" && <EnginesTab registerGuard={registerGuard} />}
-            {tab === "shortcuts" && <ShortcutsTab />}
-          </div>
-        </main>
-      )}
+      <main className="min-w-0 flex-1 overflow-y-auto bg-[var(--bg)] px-8 py-10">
+        <div className={`mx-auto w-full ${wideSettingsTab(tab)}`}>
+          {tab === "general" && <GeneralTab />}
+          {tab === "lan" && !remoteDesktop && <LanAccessSettingsTab />}
+          {tab === "notifications" && <NotificationSettingsTab />}
+          {tab === "storage" && <Suspense fallback={<div className="text-ui text-[var(--muted)]">正在加载存储与空间...</div>}><StorageSettingsTab /></Suspense>}
+          {tab === "diagnostics" && <Suspense fallback={<div className="text-ui text-[var(--muted)]">正在加载日志与诊断...</div>}><DiagnosticsSettingsTab /></Suspense>}
+          {tab === "providers" && <ProvidersSettingsTab />}
+          {tab === "fusion" && <FusionSettingsTab registerGuard={registerGuard} />}
+          {tab === "collab" && <CollabSettingsTab registerGuard={registerGuard} />}
+          {tab === "assistants" && <AssistantsSettingsTab registerGuard={registerGuard} />}
+          {tab === "pipeline" && <Suspense fallback={<div className="text-ui text-[var(--muted)]">正在加载流水线设置...</div>}><PipelineSettingsTab registerGuard={registerGuard} /></Suspense>}
+          {tab === "policy" && <Suspense fallback={<div className="text-ui text-[var(--muted)]">正在加载审批策略...</div>}><PolicySettingsTab registerGuard={registerGuard} /></Suspense>}
+          {tab === "engines" && <EnginesTab registerGuard={registerGuard} />}
+          {tab === "shortcuts" && <ShortcutsTab />}
+        </div>
+      </main>
 
       <LeaveConfirmDialog
         open={pendingNav !== null}
@@ -278,7 +278,7 @@ function GeneralTab() {
 
         <SettingsSection title="新会话默认值">
           <SettingsRow label="默认交互模式">
-            <SegmentedControl value={prefs.defaultInteractionMode} options={[{ id: "code" as const, label: "编码" }, { id: "plan" as const, label: "规划" }, { id: "fusion" as const, label: "Tandem" }]} onChange={(defaultInteractionMode) => store.updatePreferences({ defaultInteractionMode })} />
+            <SegmentedControl value={prefs.defaultInteractionMode} options={[{ id: "code" as const, label: "编码" }, { id: "fusion" as const, label: "Tandem" }]} onChange={(defaultInteractionMode) => store.updatePreferences({ defaultInteractionMode })} />
           </SettingsRow>
           <SettingsRow label="默认执行权限" description="自动放行工作区内安全命令">
             <SegmentedControl value={prefs.defaultPermissionMode} options={[{ id: "ask" as const, label: "询问" }, { id: "auto" as const, label: "自动" }]} onChange={(defaultPermissionMode) => store.updatePreferences({ defaultPermissionMode })} />
@@ -308,6 +308,8 @@ function ShortcutsTab() {
         [`${MOD_KEY}J`, "切换变更面板"],
         [`${MOD_KEY}⇧M`, "副舞台全宽展开 / 恢复分栏"],
         [`${MOD_KEY}K`, "全局命令与搜索面板"],
+        [`${MOD_KEY}T / ${MOD_KEY}W`, "新建 / 关闭当前会话标签"],
+        [`${MOD_KEY}1–9 / Ctrl+Tab`, "切换顶部打开的会话标签"],
         [`${MOD_KEY}/`, "快速聚焦输入框"],
         [`${MOD_KEY}⇧F`, "在当前对话中搜索"],
         ["Alt+A", "跳至下一个待处理 / 运行中会话"],
@@ -321,7 +323,7 @@ function ShortcutsTab() {
         [send, "发送消息"],
         [newline, "换行"],
         ["↑ / ↓", "在空输入框浏览历史发送记录"],
-        ["⇧Tab", "切换编码 / 规划 / Tandem / Ensemble 模式"],
+        ["⇧Tab", "切换编码 / Tandem / Ensemble 模式"],
         ["@", "引用工作区文件、Git 变更或网页"],
         ["/", "斜杠命令与项目技能"],
       ],

@@ -107,7 +107,7 @@ export function isExploreTool(item: ThreadItemRecord): boolean {
 }
 
 export function isTodoTool(item: ThreadItemRecord): boolean {
-  return item.kind === "tool" && (toolCategory(item) === "todo" || Array.isArray(item.data.todos));
+  return item.kind === "tool" && (toolCategory(item) === "todo" || Array.isArray(item.data.todos) || Boolean(item.data.todo_op));
 }
 
 export function groupTimelineEntries(items: ThreadItemRecord[]): TimelineEntry[] {
@@ -222,12 +222,42 @@ export interface TraceHeaderSummary {
   latestSummary: string;
 }
 
+function parseTimestampMs(value: unknown): number | undefined {
+  if (typeof value !== "string" || !value) return undefined;
+  const ms = Date.parse(value);
+  return Number.isFinite(ms) ? ms : undefined;
+}
+
+function tracePhaseDurationMs(items: ThreadItemRecord[]): number {
+  let sumMs = 0;
+  let minStart: number | undefined;
+  let maxEnd: number | undefined;
+  for (const item of items) {
+    const rawDuration = Number(item.data.duration_ms);
+    const dur = Number.isFinite(rawDuration) && rawDuration > 0 ? rawDuration : 0;
+    sumMs += dur;
+    if (item.kind !== "tool" && item.kind !== "thinking") continue;
+    const startedMs = parseTimestampMs(item.data.started_at);
+    const createdMs = parseTimestampMs(item.created_at);
+    let itemStart: number | undefined;
+    let itemEnd: number | undefined;
+    if (item.kind === "tool") {
+      itemStart = startedMs ?? createdMs;
+      itemEnd = itemStart !== undefined ? itemStart + dur : undefined;
+    } else {
+      itemEnd = createdMs;
+      itemStart = createdMs !== undefined ? createdMs - dur : undefined;
+    }
+    if (itemStart !== undefined) minStart = minStart === undefined ? itemStart : Math.min(minStart, itemStart);
+    if (itemEnd !== undefined) maxEnd = maxEnd === undefined ? itemEnd : Math.max(maxEnd, itemEnd);
+  }
+  const spanMs = minStart !== undefined && maxEnd !== undefined && maxEnd > minStart ? maxEnd - minStart : 0;
+  return Math.max(sumMs, spanMs);
+}
+
 export function summarizeTraceHeader(items: ThreadItemRecord[], cwd?: string, liveThinkingText?: string): TraceHeaderSummary {
   const stepCount = items.length + (liveThinkingText ? 1 : 0);
-  const totalDurationMs = items.reduce((sum, item) => {
-    const ms = Number(item.data.duration_ms);
-    return Number.isFinite(ms) && ms > 0 ? sum + ms : sum;
-  }, 0);
+  const totalDurationMs = tracePhaseDurationMs(items);
   const running = Boolean(liveThinkingText) || items.some((item) => item.kind === "tool" && item.data.status === "running");
   let latestSummary = "";
   if (liveThinkingText) {

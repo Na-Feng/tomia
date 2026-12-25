@@ -9,7 +9,7 @@ import { readBrowserRoute, syncBrowserUrl, type AppRoute, type InspectorDoc, typ
 import { reconcileBootstrapRoute, routeViewPatch } from "./storeNavigation";
 import { bindDesktopFocusTarget, pickDesktopDirectory, type DesktopFocusTarget } from "./desktop";
 import { checkForUpdatesAuto } from "./update";
-import { applyDurableEvent, mergeThreadItem, reconcileThreadsList, refreshThreadsListOp, type StoreEventsHost } from "./storeEvents";
+import { applyDurableEvent, buildStreamFlushPatch, mergeLoadedThreadItems, mergeThreadItem, reconcileThreadsList, refreshThreadsListOp, type StoreEventsHost } from "./storeEvents";
 import { PipelineStoreController } from "./pipelineStore";
 import { useStoreSelector } from "./storeHooks";
 import type { ModelSelection } from "./components/ModelSelector";
@@ -18,7 +18,7 @@ import {
   applyDomTheme, formatRpcError, loadInspectorOpen, loadInspectorTab, loadPreferences, loadSavedDraftModel, loadSavedTheme,
   resolveBootstrapWorkspaceCandidates, resolveDraftStateWhenNoWorkspace, resolveInitialDraftModel, resolveNewThreadDraftPatch,
   threadConfigureInput, upsertById,
-  type BootstrapResult, type DirectoryBrowseResult, type DraftModelSpec, type InspectorTab, type StreamStats, type ThemeMode,
+  type BootstrapResult, type DirectoryBrowseResult, type DraftModelSpec, type InspectorTab, type ThemeMode,
   type ThreadConfigureInput, type ThreadCreateInput, type UserPreferences, type WorkerQueueMessage, type WorkspaceInspectResult, type WorkbenchState,
 } from "./storeTypes";
 
@@ -59,11 +59,13 @@ class WorkbenchStore {
   private threadsRefreshTimer?: ReturnType<typeof globalThis.setTimeout>;
   private threadReloadTimers = new Map<string, ReturnType<typeof globalThis.setTimeout>>();
   private loadThreadSeq = new Map<string, number>();
+  private inflightThreadItems = new Map<string, ThreadItemRecord[]>();
   private stream?: EventStream;
   private deltaQueue = new Map<string, string>();
   private thinkingQueue = new Map<string, { text: string; startedAt: number }>();
   private toolOutputQueue = new Map<string, string>();
   private rafScheduled = false;
+  private lastStreamFlushAt = 0;
   private lastStreamActivityAt = 0;
   private watchdogTimer?: number;
   private rateSamples = new Map<string, Array<{ ts: number; tokens: number }>>();
@@ -559,17 +561,28 @@ class WorkbenchStore {
     }
     const reqSeq = (this.loadThreadSeq.get(threadId) ?? 0) + 1;
     this.loadThreadSeq.set(threadId, reqSeq);
+    this.inflightThreadItems.set(threadId, []);
     const version = this.threadsVersion;
-    const res = await rpc<{ thread: ThreadRecord; items: ThreadItemRecord[]; pending_approvals: ApprovalRecord[]; queued_messages?: QueuedMessageSummary[]; collab_run?: CollabRunRecord | null; prompt_suggestion?: string }>("thread.get", { thread_id: threadId });
+    let res: { thread: ThreadRecord; items: ThreadItemRecord[]; pending_approvals: ApprovalRecord[]; queued_messages?: QueuedMessageSummary[]; collab_run?: CollabRunRecord | null; prompt_suggestion?: string };
+    try {
+      res = await rpc("thread.get", { thread_id: threadId });
+    } catch (error) {
+      if (this.loadThreadSeq.get(threadId) === reqSeq) this.inflightThreadItems.delete(threadId);
+      throw error;
+    }
     if (this.loadThreadSeq.get(threadId) !== reqSeq) return;
+    const inflight = this.inflightThreadItems.get(threadId) ?? [];
+    this.inflightThreadItems.delete(threadId);
+    const mergedItems = mergeLoadedThreadItems(res.items, inflight);
     const nextThreads = this.threadsVersion === version ? reconcileThreadsList(this.state.threads, upsertById(this.state.threads, res.thread)) : this.state.threads;
+    const effectiveStatus = this.threadsVersion === version ? res.thread.status : (this.state.threads.find((t) => t.id === threadId)?.status ?? res.thread.status);
     this.set({
       ...(nextThreads !== this.state.threads ? { threads: nextThreads } : {}),
-      itemsByThread: { ...this.state.itemsByThread, [threadId]: res.items },
-      liveDeltaByThread: res.thread.status === "RUNNING" ? this.state.liveDeltaByThread : { ...this.state.liveDeltaByThread, [threadId]: "" },
+      itemsByThread: { ...this.state.itemsByThread, [threadId]: mergedItems },
+      liveDeltaByThread: effectiveStatus === "RUNNING" ? this.state.liveDeltaByThread : { ...this.state.liveDeltaByThread, [threadId]: "" },
       queuedByThread: { ...this.state.queuedByThread, [threadId]: res.queued_messages ?? [] },
       collabRunsByThread: { ...this.state.collabRunsByThread, [threadId]: res.collab_run ?? null },
-      promptSuggestionByThread: { ...this.state.promptSuggestionByThread, [threadId]: res.thread.status === "IDLE" ? res.prompt_suggestion : undefined },
+      promptSuggestionByThread: { ...this.state.promptSuggestionByThread, [threadId]: effectiveStatus === "IDLE" ? res.prompt_suggestion : undefined },
     });
   }
 
@@ -860,10 +873,14 @@ class WorkbenchStore {
     const useRaf = typeof window !== "undefined"
       && typeof window.requestAnimationFrame === "function"
       && (typeof document === "undefined" || !document.hidden);
-    if (useRaf) {
+    const wait = Math.max(0, 32 - (Date.now() - this.lastStreamFlushAt));
+    if (useRaf && wait === 0) {
       window.requestAnimationFrame(() => this.flushStreamQueues());
     } else {
-      globalThis.setTimeout(() => this.flushStreamQueues(), 16);
+      globalThis.setTimeout(() => {
+        if (useRaf) window.requestAnimationFrame(() => this.flushStreamQueues());
+        else this.flushStreamQueues();
+      }, useRaf ? wait : 16);
     }
   }
 
@@ -874,54 +891,22 @@ class WorkbenchStore {
   }
 
   private flushStreamQueues(): void {
-      this.rafScheduled = false;
-      if (this.deltaQueue.size === 0 && this.thinkingQueue.size === 0 && this.toolOutputQueue.size === 0) return;
-      const now = Date.now();
-      this.lastStreamActivityAt = now;
-      const next = { ...this.state.liveDeltaByThread };
-      const phases = { ...this.state.livePhaseByThread };
-      const stats = { ...this.state.streamStatsByThread };
-      const thinking = { ...this.state.liveThinkingByThread };
-      const outputs = { ...this.state.liveToolOutputByKey };
-      for (const [tid, chunk] of this.thinkingQueue) {
-        const existing = thinking[tid];
-        thinking[tid] = { text: (existing?.text ?? "") + chunk.text, startedAt: existing?.startedAt ?? chunk.startedAt };
-        phases[tid] = undefined;
-      }
-      for (const [key, chunk] of this.toolOutputQueue) outputs[key] = ((outputs[key] ?? "") + chunk).slice(-16000);
-      for (const [tid, chunk] of this.deltaQueue) {
-        next[tid] = (next[tid] ?? "") + chunk;
-        phases[tid] = undefined;
-        delete thinking[tid];
-        const tokens = this.estimateTokens(chunk);
-        const existing = stats[tid];
-        const stat: StreamStats = existing ? { ...existing } : { startedAt: now, pausedMs: 0, estTokens: 0 };
-        if (stat.firstDeltaAt === undefined) stat.firstDeltaAt = now;
-        stat.estTokens += tokens;
-        const samples = (this.rateSamples.get(tid) ?? []).filter((sample) => now - sample.ts <= 3000);
-        samples.push({ ts: now, tokens });
-        this.rateSamples.set(tid, samples);
-        const elapsedMs = Math.max(250, now - (samples[0]?.ts ?? now));
-        const windowTokens = samples.reduce((sum, sample) => sum + sample.tokens, 0);
-        const instant = windowTokens / (elapsedMs / 1000);
-        const lastAt = this.lastRateAt.get(tid);
-        if (lastAt === undefined || now - lastAt >= 250) {
-          const prev = stat.liveTokensPerSec;
-          const smoothed = prev !== undefined ? prev * 0.7 + instant * 0.3 : instant;
-          stat.liveTokensPerSec = Math.round(smoothed * 10) / 10;
-          this.lastRateAt.set(tid, now);
-        }
-        stats[tid] = stat;
-      }
-      this.deltaQueue.clear();
-      this.thinkingQueue.clear();
-      this.toolOutputQueue.clear();
-      this.set({ liveDeltaByThread: next, livePhaseByThread: phases, streamStatsByThread: stats, liveThinkingByThread: thinking, liveToolOutputByKey: outputs });
-  }
-
-  private estimateTokens(text: string): number {
-    const cjk = text.match(/[\u3400-\u9fff\uf900-\ufaff]/g)?.length ?? 0;
-    return cjk * 0.7 + (text.length - cjk) * 0.28;
+    this.rafScheduled = false;
+    if (this.deltaQueue.size === 0 && this.thinkingQueue.size === 0 && this.toolOutputQueue.size === 0) return;
+    const now = Date.now();
+    this.lastStreamFlushAt = now;
+    this.lastStreamActivityAt = now;
+    const patch = buildStreamFlushPatch(this.state, {
+      deltaQueue: this.deltaQueue,
+      thinkingQueue: this.thinkingQueue,
+      toolOutputQueue: this.toolOutputQueue,
+      rateSamples: this.rateSamples,
+      lastRateAt: this.lastRateAt,
+    }, now);
+    this.deltaQueue.clear();
+    this.thinkingQueue.clear();
+    this.toolOutputQueue.clear();
+    if (Object.keys(patch).length > 0) this.set(patch);
   }
 
   private startStreamStats(threadId: string): void {
@@ -977,6 +962,7 @@ class WorkbenchStore {
       set threadsVersion(value) { host.threadsVersion = value; },
       scheduleThreadsRefresh: () => host.scheduleThreadsRefresh(),
       scheduleThreadReload: (threadId) => host.scheduleThreadReload(threadId),
+      onThreadItemEvent: (threadId, item) => { host.inflightThreadItems.get(threadId)?.push(item); },
       onNotificationClick: (target) => host.focusNotificationTarget(target),
     };
   }

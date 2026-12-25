@@ -9,7 +9,7 @@ export interface SlashEntry {
   requiresThread?: boolean;
   payload:
     | { type: "compact" } | { type: "handoff" } | { type: "fork" } | { type: "export" }
-    | { type: "mode"; mode: "code" | "plan" | "fusion" | "collab" } | { type: "perm"; mode: "ask" | "auto" }
+    | { type: "mode"; mode: "code" | "fusion" | "collab" } | { type: "perm"; mode: "ask" | "auto" }
     | { type: "new" } | { type: "clear" }
     | { type: "fill"; text: string };
 }
@@ -26,7 +26,6 @@ function builtinEntries(): SlashEntry[] {
     { id: "builtin:fusion", kind: "builtin", command: "/fusion", label: "切换 Tandem 模式（Lead + Sidekick）", hint: "主控规划 + 副手执行", payload: { type: "mode", mode: "fusion" } },
     { id: "builtin:ensemble", kind: "builtin", command: "/ensemble", label: "切换 Ensemble 模式（四角色）", hint: "方案确认 → 执行审查 → 终审交付", payload: { type: "mode", mode: "collab" } },
     { id: "builtin:mode-code", kind: "builtin", command: "/mode code", label: "切换编码模式", payload: { type: "mode", mode: "code" } },
-    { id: "builtin:mode-plan", kind: "builtin", command: "/mode plan", label: "切换规划模式", payload: { type: "mode", mode: "plan" } },
     { id: "builtin:mode-fusion", kind: "builtin", command: "/mode fusion", label: "切换 Tandem 模式", payload: { type: "mode", mode: "fusion" } },
     { id: "builtin:mode-collab", kind: "builtin", command: "/mode collab", label: "切换 Ensemble 模式", payload: { type: "mode", mode: "collab" } },
     { id: "builtin:perm-ask", kind: "builtin", command: "/perm ask", label: "权限：询问", payload: { type: "perm", mode: "ask" } },
@@ -40,7 +39,9 @@ export function buildSlashEntries(query: string, skills: DiscoveredSkill[], hasT
     ...builtinEntries(),
     ...skills.map((skill): SlashEntry => ({
       id: `skill:${skill.name}`, kind: "skill", command: `/${skill.name}`, label: skill.name,
-      hint: skill.description || (skill.source === "global" ? "全局技能" : "项目技能"),
+      hint: skill.origin === "magpie"
+        ? (skill.description ? `Magpie · ${skill.description}` : "Magpie 技能")
+        : (skill.description || (skill.source === "global" ? "全局技能" : "项目技能")),
       payload: { type: "fill", text: `[技能: ${skill.name}]\n${skill.body}` },
     })),
   ].filter((entry) => !entry.requiresThread || hasThread);

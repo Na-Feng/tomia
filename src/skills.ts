@@ -1,10 +1,10 @@
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, symlinkSync, unlinkSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, relative, resolve, sep } from "node:path";
+import { basename, join, relative, resolve, sep } from "node:path";
 import { parse } from "yaml";
 import { resolveMagpieConfigDir } from "./discovery.js";
 import { isForbiddenWorkspacePath } from "./workspace.js";
-import type { DiscoveredSkill } from "./types.js";
+import type { DiscoveredSkill, DiscoveredSkillOrigin } from "./types.js";
 
 const MAX_SKILL_BYTES = 256 * 1024;
 const MAX_SKILL_BODY = 16000;
@@ -18,15 +18,54 @@ const WORKSPACE_SKILL_ROOTS = [
   [".pi/agent/skills", ".pi"],
 ] as const;
 
-export function globalSkillDirs(home = homedir(), xdgConfigHome = process.env.XDG_CONFIG_HOME): string[] {
-  const candidates = [
-    resolve(home, ".agents/skills"),
-    resolve(home, ".claude/skills"),
-    resolve(home, ".codex/skills"),
-    resolve(home, ".pi/agent/skills"),
-    resolve(resolveMagpieConfigDir(home, xdgConfigHome), "library/skills"),
+function readMagpieLibrarySkillDirs(home: string, xdgConfigHome?: string): string[] {
+  const file = resolve(resolveMagpieConfigDir(home, xdgConfigHome), "library.json");
+  if (!existsSync(file)) return [];
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(readFileSync(file, "utf8"));
+  } catch {
+    return [];
+  }
+  if (!parsed || typeof parsed !== "object" || !Array.isArray((parsed as { skills?: unknown }).skills)) return [];
+  const dirs: string[] = [];
+  for (const item of (parsed as { skills: unknown[] }).skills) {
+    if (!item || typeof item !== "object") continue;
+    const entry = item as { enabled?: unknown; disabled?: unknown; source?: { kind?: unknown; dir?: unknown } };
+    if (entry.enabled === false || entry.disabled === true) continue;
+    if (entry.source?.kind !== "folder" || typeof entry.source.dir !== "string" || !entry.source.dir.trim()) continue;
+    const rawDir = entry.source.dir.trim();
+    const resolvedDir = rawDir.startsWith("~/") ? resolve(home, rawDir.slice(2)) : resolve(rawDir);
+    if (!existsSync(resolvedDir) || isForbiddenGlobalSkillPath(resolvedDir, home)) continue;
+    dirs.push(resolvedDir);
+  }
+  return dirs;
+}
+
+function globalSkillDirSpecs(home = homedir(), xdgConfigHome = process.env.XDG_CONFIG_HOME): Array<{ dir: string; origin: DiscoveredSkillOrigin }> {
+  const magpieSkills = resolve(resolveMagpieConfigDir(home, xdgConfigHome), "library/skills");
+  const candidates: Array<{ dir: string; origin: DiscoveredSkillOrigin }> = [
+    { dir: magpieSkills, origin: "magpie" },
+    ...readMagpieLibrarySkillDirs(home, xdgConfigHome).map((dir) => ({ dir, origin: "magpie" as const })),
+    { dir: resolve(home, ".agents/skills"), origin: "agents" },
+    { dir: resolve(home, ".claude/skills"), origin: "claude" },
+    { dir: resolve(home, ".codex/skills"), origin: "codex" },
+    { dir: resolve(home, ".pi/agent/skills"), origin: "pi" },
   ];
-  return dedupeExistingDirs(candidates);
+  const seen = new Set<string>();
+  const result: Array<{ dir: string; origin: DiscoveredSkillOrigin }> = [];
+  for (const item of candidates) {
+    if (!existsSync(item.dir)) continue;
+    const real = safeRealpath(item.dir);
+    if (seen.has(real)) continue;
+    seen.add(real);
+    result.push({ dir: real, origin: item.origin });
+  }
+  return result;
+}
+
+export function globalSkillDirs(home = homedir(), xdgConfigHome = process.env.XDG_CONFIG_HOME): string[] {
+  return globalSkillDirSpecs(home, xdgConfigHome).map((item) => item.dir);
 }
 
 export function workspaceSkillDirs(cwd: string): string[] {
@@ -63,6 +102,22 @@ export function syncSkillLinks(targetSkillsDir: string, sourceDirs: string[], ho
   const desired = new Map<string, string>();
   for (const base of sourceDirs) {
     if (!existsSync(base)) continue;
+    const directSkillFile = join(base, "SKILL.md");
+    if (existsSync(directSkillFile)) {
+      try {
+        const realDir = realpathSync(base);
+        const realFile = realpathSync(directSkillFile);
+        if (!isForbiddenGlobalSkillPath(realDir, home) && !isForbiddenGlobalSkillPath(realFile, home)) {
+          const parsed = parseSkillFile(realFile, basename(base));
+          const rawName = (parsed?.name || basename(base)).trim();
+          const safeName = rawName.replace(/[\\/]/g, "-").replace(/^\.+/, "") || basename(base);
+          if (safeName && !desired.has(safeName)) desired.set(safeName, realDir);
+        }
+      } catch {
+        // skip unreadable direct skill directory
+      }
+      continue;
+    }
     let entries: string[] = [];
     try {
       entries = readdirSync(base, { withFileTypes: true })
@@ -156,13 +211,53 @@ function parseSkillFile(file: string, dirName: string): { name: string; descript
   return { name, description: description.slice(0, 140), body: body.trim().slice(0, MAX_SKILL_BODY) };
 }
 
+function tryRegisterSkillFile(
+  skillFile: string,
+  dirName: string,
+  source: DiscoveredSkill["source"],
+  found: Map<string, DiscoveredSkill>,
+  options: { confineToRoot?: string; home?: string; origin?: DiscoveredSkillOrigin; formatPath: (realFile: string) => string },
+): void {
+  if (!existsSync(skillFile)) return;
+  try {
+    const realFile = realpathSync(skillFile);
+    if (options.confineToRoot) {
+      if (!realFile.startsWith(`${options.confineToRoot}${sep}`)) return;
+      if (isForbiddenWorkspacePath(realFile)) return;
+    } else if (isForbiddenGlobalSkillPath(realFile, options.home)) {
+      return;
+    }
+    const size = readFileSync(realFile).length;
+    if (size > MAX_SKILL_BYTES) return;
+    const parsed = parseSkillFile(realFile, dirName);
+    if (!parsed) return;
+    const key = parsed.name.toLowerCase();
+    if (found.has(key)) return;
+    found.set(key, {
+      name: parsed.name,
+      description: parsed.description,
+      path: options.formatPath(realFile),
+      source,
+      ...(options.origin ? { origin: options.origin } : {}),
+      body: parsed.body,
+    });
+  } catch {
+    // skip unreadable skill file
+  }
+}
+
 function scanSkillDirectory(
   base: string,
   source: DiscoveredSkill["source"],
   found: Map<string, DiscoveredSkill>,
-  options: { confineToRoot?: string; home?: string; formatPath: (realFile: string) => string },
+  options: { confineToRoot?: string; home?: string; origin?: DiscoveredSkillOrigin; formatPath: (realFile: string) => string },
 ): void {
   if (!existsSync(base)) return;
+  const directSkillFile = join(base, "SKILL.md");
+  if (existsSync(directSkillFile)) {
+    tryRegisterSkillFile(directSkillFile, basename(base), source, found, options);
+    return;
+  }
   let entries: string[] = [];
   try {
     entries = readdirSync(base, { withFileTypes: true })
@@ -172,32 +267,7 @@ function scanSkillDirectory(
     return;
   }
   for (const dirName of entries) {
-    const skillFile = join(base, dirName, "SKILL.md");
-    if (!existsSync(skillFile)) continue;
-    try {
-      const realFile = realpathSync(skillFile);
-      if (options.confineToRoot) {
-        if (!realFile.startsWith(`${options.confineToRoot}${sep}`)) continue;
-        if (isForbiddenWorkspacePath(realFile)) continue;
-      } else if (isForbiddenGlobalSkillPath(realFile, options.home)) {
-        continue;
-      }
-      const size = readFileSync(realFile).length;
-      if (size > MAX_SKILL_BYTES) continue;
-      const parsed = parseSkillFile(realFile, dirName);
-      if (!parsed) continue;
-      const key = parsed.name.toLowerCase();
-      if (found.has(key)) continue;
-      found.set(key, {
-        name: parsed.name,
-        description: parsed.description,
-        path: options.formatPath(realFile),
-        source,
-        body: parsed.body,
-      });
-    } catch {
-      continue;
-    }
+    tryRegisterSkillFile(join(base, dirName, "SKILL.md"), dirName, source, found, options);
   }
 }
 
@@ -216,8 +286,8 @@ export function discoverGlobalSkills(options?: { force?: boolean; home?: string;
   const cached = skillCache.get(cacheKey);
   if (!options?.force && cached && Date.now() - cached.at < 5000) return cached.skills;
   const found = new Map<string, DiscoveredSkill>();
-  for (const dir of globalSkillDirs(home, options?.xdgConfigHome)) {
-    scanSkillDirectory(dir, "global", found, { home, formatPath: (realFile) => formatGlobalPath(realFile, home) });
+  for (const { dir, origin } of globalSkillDirSpecs(home, options?.xdgConfigHome)) {
+    scanSkillDirectory(dir, "global", found, { home, origin, formatPath: (realFile) => formatGlobalPath(realFile, home) });
   }
   const skills = [...found.values()].sort((a, b) => a.name.localeCompare(b.name));
   skillCache.set(cacheKey, { at: Date.now(), skills });
@@ -244,8 +314,8 @@ export function discoverWorkspaceSkills(
     });
   }
   if (includeGlobal) {
-    for (const dir of globalSkillDirs(home, options?.xdgConfigHome)) {
-      scanSkillDirectory(dir, "global", found, { home, formatPath: (realFile) => formatGlobalPath(realFile, home) });
+    for (const { dir, origin } of globalSkillDirSpecs(home, options?.xdgConfigHome)) {
+      scanSkillDirectory(dir, "global", found, { home, origin, formatPath: (realFile) => formatGlobalPath(realFile, home) });
     }
   }
   const skills = [...found.values()].sort((a, b) => a.name.localeCompare(b.name));

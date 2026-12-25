@@ -258,7 +258,7 @@ export class PipelineEventRecorder {
       if (list?.length === 0) state.openTools.delete(event.name);
     }
     key ??= `tool:${state.turnKey}:${++state.toolCounter}`;
-    const existing = this.db.listThreadItems(state.streamKey).find((item) => item.item_key === key);
+    const existing = this.db.getThreadItemByKey(state.streamKey, key);
     const name = event.name === "tool" && typeof existing?.data.name === "string" ? existing.data.name : event.name;
     const started = state.toolStartTimes.get(key);
     state.toolStartTimes.delete(key);
@@ -320,7 +320,7 @@ export class PipelineEventRecorder {
 
   private completeLastAssistant(state: TurnState): void {
     if (!state.lastAssistantKey) return;
-    const existing = this.db.listThreadItems(state.streamKey).find((item) => item.item_key === state.lastAssistantKey);
+    const existing = state.lastAssistantKey ? this.db.getThreadItemByKey(state.streamKey, state.lastAssistantKey) : undefined;
     if (!existing) return;
     this.upsert(state, state.lastAssistantKey, "assistant", { ...existing.data, completed: true });
   }

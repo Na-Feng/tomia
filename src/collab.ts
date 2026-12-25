@@ -11,10 +11,15 @@ import type { Logger } from "./log.js";
 import { blockingFindings, hasConverged } from "./review.js";
 import { reviewJsonSchema } from "./schemas.js";
 import { buildRoutedSessionSpec } from "./session-routing.js";
-import { emptyRoleUsage, buildCollabSummary, previewJson, isTerminal, markThreadResumed, markThreadWaiting } from "./collab-utils.js";
+import {
+  buildCollabSummary, buildUnattendedQuestionDecision, CollabTransientError, createTurnWatchdog,
+  DEFAULT_COLLAB_MAX_TRANSIENT_RETRIES, DEFAULT_COLLAB_RETRY_BASE_MS, DEFAULT_COLLAB_RETRY_MAX_MS,
+  DEFAULT_COLLAB_TURN_INACTIVITY_MS, emptyRoleUsage, filterReadOnlyViolations, isTerminal,
+  isTransientFailureMessage, markThreadResumed, markThreadWaiting, previewJson, runCollabWithTransientRetry,
+} from "./collab-utils.js";
 import { planRevisionPrompt, runPlanConfirmLoop } from "./collab-plan-gate.js";
 import type { ActiveRun, RoleSession, RoleTurnInput, RoleTurnResult, StructuredRoleTurn } from "./collab-utils.js";
-import { analystPrompt, composeRoleSystemPrompt, correctionPrompt, delivererPrompt, executorPrompt, failReport, passReport, resolveRoleTurnText, reusableCollabSessionRef, reviewerPrompt, taskHistory } from "./collab-prompts.js";
+import { analystPrompt, COLLAB_ROLE_SYSTEM_PROMPTS, composeRoleSystemPrompt, correctionPrompt, delivererPrompt, executorPrompt, failReport, passReport, resolveRoleTurnText, reusableCollabSessionRef, reviewerPrompt, taskHistory } from "./collab-prompts.js";
 import type { ProviderStore } from "./providers.js";
 import type { RuntimePaths } from "./paths.js";
 import type {
@@ -38,6 +43,10 @@ export interface CollabManagerOptions {
   revokeCollabMcp?: (workerId: string) => Promise<void>;
   onDelta?: (payload: { thread_id: string; delta: string }) => void;
   onWorkspaceChanged?: (threadId: string) => void;
+  turnInactivityTimeoutMs?: number;
+  maxTransientRetries?: number;
+  retryBaseDelayMs?: number;
+  retryMaxDelayMs?: number;
 }
 
 const REVIEW_STAGE: StageSpec = { id: "collab-review", type: "agent", block_on: ["blocker", "major"], max_bounces: 3, on: {} };
@@ -242,7 +251,7 @@ export class CollabManager {
       text: prompt,
       ...(images?.length ? { images } : {}),
       outputSchema: planBundleJsonSchema,
-      systemPrompt: "你是严格串行协作团队的需求确认者。",
+      systemPrompt: COLLAB_ROLE_SYSTEM_PROMPTS.analyst,
     }, (structured, text) => parsePlanBundle(structured, text));
     const parsed = structuredPlan.value;
     this.throwIfCancelled(active);
@@ -322,7 +331,7 @@ export class CollabManager {
           round: task.round,
           reusedSession: resumed,
         }),
-        systemPrompt: "你是严格串行协作团队的执行者。只在当前工作区完成当前任务。",
+        systemPrompt: COLLAB_ROLE_SYSTEM_PROMPTS.executor,
         taskId: task.spec.id,
         ...(executorRef ? { resumeRef: executorRef } : {}),
       });
@@ -361,7 +370,7 @@ export class CollabManager {
           reusedSession: resumed,
         }),
         outputSchema: reviewJsonSchema,
-        systemPrompt: "你是严格串行协作团队的审查者。只读审查，不修改文件。",
+        systemPrompt: COLLAB_ROLE_SYSTEM_PROMPTS.reviewer,
         taskId: task.spec.id,
         ...(reviewerRef ? { resumeRef: reviewerRef } : {}),
       }, (structured, text) => parseReviewVerdictFromTurn(structured, text));
@@ -431,7 +440,7 @@ export class CollabManager {
         reusedSession: resumed,
       }),
       outputSchema: deliveryVerdictJsonSchema,
-      systemPrompt: "你是严格串行协作团队的交付者。只读核验，不修改文件。",
+      systemPrompt: COLLAB_ROLE_SYSTEM_PROMPTS.deliverer,
       ...(delivererRef ? { resumeRef: delivererRef } : {}),
     }, (structured, text) => parseDeliveryVerdict(structured, text, {
       expectedAcIds: run.plan?.acceptance_criteria.map((item) => item.id) ?? [],
@@ -523,37 +532,58 @@ export class CollabManager {
     return "final";
   }
 
+  private async runWithTransientRetry<T>(run: CollabRunRecord, active: ActiveRun, role: CollabRoleId, taskId: string | undefined, fn: (attempt: number) => Promise<T>): Promise<T> {
+    return runCollabWithTransientRetry({
+      maxRetries: this.options.maxTransientRetries ?? DEFAULT_COLLAB_MAX_TRANSIENT_RETRIES,
+      baseDelayMs: this.options.retryBaseDelayMs ?? DEFAULT_COLLAB_RETRY_BASE_MS,
+      maxDelayMs: this.options.retryMaxDelayMs ?? DEFAULT_COLLAB_RETRY_MAX_MS,
+      isCancelled: () => active.cancelled,
+      onCancel: () => new CollabCancelled(),
+      onRetry: ({ attempt, maxRetries, delayMs, error }) => {
+        this.options.log.warn("collab.turn.retry", {
+          run_id: run.id, thread_id: run.thread_id, role, ...(taskId ? { task_id: taskId } : {}),
+          attempt, max_retries: maxRetries, kind: error.kind, delay_ms: delayMs, error: error.message,
+        });
+      },
+      run: fn,
+    });
+  }
+
   private async runRoleTurnOnce(run: CollabRunRecord, active: ActiveRun, role: CollabRoleId, input: RoleTurnInput & { taskId?: string; resumeRef?: string }): Promise<RoleTurnResult> {
-    const session = await this.openRoleSession(run, active, role, input.systemPrompt ?? "", input.taskId, input.resumeRef);
-    try {
-      return await this.sendOnSession(run, active, session, role, { ...input, text: resolveRoleTurnText(input.text, session.resumed) });
-    } finally {
-      await this.closeRoleSession(active, session);
-    }
+    return this.runWithTransientRetry(run, active, role, input.taskId, async (attempt) => {
+      const session = await this.openRoleSession(run, active, role, input.systemPrompt ?? "", input.taskId, attempt === 1 ? input.resumeRef : undefined);
+      try {
+        return await this.sendOnSession(run, active, session, role, { ...input, text: resolveRoleTurnText(input.text, session.resumed) });
+      } finally {
+        await this.closeRoleSession(active, session);
+      }
+    });
   }
 
   private async runStructuredRoleTurn<T>(run: CollabRunRecord, active: ActiveRun, role: CollabRoleId, input: RoleTurnInput & { taskId?: string; resumeRef?: string }, parse: (structured: unknown, text: string) => T): Promise<StructuredRoleTurn<T>> {
-    const session = await this.openRoleSession(run, active, role, input.systemPrompt ?? "", input.taskId, input.resumeRef);
-    try {
-      const resolvedInput = { ...input, text: resolveRoleTurnText(input.text, session.resumed) };
-      const first = await this.sendOnSession(run, active, session, role, resolvedInput);
+    return this.runWithTransientRetry(run, active, role, input.taskId, async (attempt) => {
+      const session = await this.openRoleSession(run, active, role, input.systemPrompt ?? "", input.taskId, attempt === 1 ? input.resumeRef : undefined);
       try {
-        return { value: parse(first.structured, first.text), metrics: first.metrics };
-      } catch (firstError) {
-        if (active.cancelled) throw new CollabCancelled();
-        const message = firstError instanceof Error ? firstError.message : String(firstError);
-        this.options.log.warn("collab.schema.retry", { run_id: run.id, thread_id: run.thread_id, role, error: message });
-        const retry = await this.sendOnSession(run, active, session, role, { text: correctionPrompt(message), outputSchema: input.outputSchema, taskId: input.taskId });
+        const resolvedInput = { ...input, text: resolveRoleTurnText(input.text, session.resumed) };
+        const first = await this.sendOnSession(run, active, session, role, resolvedInput);
         try {
-          return { value: parse(retry.structured, retry.text), metrics: retry.metrics };
-        } catch (secondError) {
-          const detail = secondError instanceof Error ? secondError.message : String(secondError);
-          throw new Error(`${COLLAB_ROLE_LABELS[role]}结构化输出两次均未通过 Schema 校验：${detail}`);
+          return { value: parse(first.structured, first.text), metrics: first.metrics };
+        } catch (firstError) {
+          if (active.cancelled) throw new CollabCancelled();
+          const message = firstError instanceof Error ? firstError.message : String(firstError);
+          this.options.log.warn("collab.schema.retry", { run_id: run.id, thread_id: run.thread_id, role, error: message });
+          const retry = await this.sendOnSession(run, active, session, role, { text: correctionPrompt(message), outputSchema: input.outputSchema, taskId: input.taskId });
+          try {
+            return { value: parse(retry.structured, retry.text), metrics: retry.metrics };
+          } catch (secondError) {
+            const detail = secondError instanceof Error ? secondError.message : String(secondError);
+            throw new Error(`${COLLAB_ROLE_LABELS[role]}结构化输出两次均未通过 Schema 校验：${detail}`);
+          }
         }
+      } finally {
+        await this.closeRoleSession(active, session);
       }
-    } finally {
-      await this.closeRoleSession(active, session);
-    }
+    });
   }
 
   private async closeRoleSession(active: ActiveRun, session: RoleSession): Promise<void> {
@@ -649,12 +679,20 @@ export class CollabManager {
     const openTools = new Map<string, { itemKey: string; name: string }>();
     let toolSeq = 0;
     const turnKey = `cturn:${run.id}:${++active.turnSeq}`;
+    const timeoutMs = this.options.turnInactivityTimeoutMs ?? DEFAULT_COLLAB_TURN_INACTIVITY_MS;
+    let lastRateLimitResetAt: string | undefined;
+    const watchdog = createTurnWatchdog(timeoutMs, COLLAB_ROLE_LABELS[role], () => {
+      this.options.log.warn("collab.turn.timeout", { run_id: run.id, thread_id: run.thread_id, role, timeout_ms: timeoutMs });
+      void session.adapter.interrupt(session.handle).catch(() => undefined);
+    });
     let consume: Promise<"done" | "blocked" | "needs_input" | "interrupted"> | undefined;
     try {
       const roBefore = role !== "executor" ? (session.initialRoSnapshot ?? await captureWorkspaceSnapshot(run.cwd, this.options.paths.runtime)) : undefined;
       session.initialRoSnapshot = undefined;
+      watchdog.arm();
       consume = (async (): Promise<"done" | "blocked" | "needs_input" | "interrupted"> => {
         for await (const event of session.adapter.events(session.handle)) {
+          watchdog.arm();
           if (event.type === "session.opened") {
             session.engineRef = event.ref;
             if (role === "executor") {
@@ -687,31 +725,41 @@ export class CollabManager {
             openTools.delete(key);
             this.upsertTool(run, role, session, input.taskId, itemKey, event, "completed");
             this.options.onWorkspaceChanged?.(run.thread_id);
-          } else if (event.type === "approval.requested" || event.type === "question.asked") {
+          } else if (event.type === "question.asked") {
+            const autoDecision = buildUnattendedQuestionDecision(event.detail);
+            this.options.log.info("collab.question.auto_answered", { run_id: run.id, thread_id: run.thread_id, role, request_id: event.requestId, summary: autoDecision.summary });
+            await session.adapter.respond(session.handle, event.requestId, { approved: autoDecision.approved, value: autoDecision.value });
+          } else if (event.type === "approval.requested") {
             const pauseStarted = Date.now();
-            const waitingStatus = event.type === "question.asked" ? "WAITING_INPUT" as const : "WAITING_APPROVAL" as const;
+            watchdog.pause();
             const waitingThread = this.requireThread(run.thread_id);
-            waitingThread.status = waitingStatus;
+            waitingThread.status = "WAITING_APPROVAL";
             waitingThread.updated_at = new Date().toISOString();
             this.options.db.put("thread", waitingThread.id, waitingThread);
             this.options.db.append("thread.waiting", { thread_id: run.thread_id, request_id: event.requestId, collab_run_id: run.id });
             try {
               const decision = await this.options.approvals.request(session.worker.id, {
                 requestId: event.requestId,
-                kind: event.type === "question.asked" ? "question" : "permission",
+                kind: "permission",
                 detail: event.detail,
               });
               pausedMs += Date.now() - pauseStarted;
               await session.adapter.respond(session.handle, event.requestId, decision);
             } finally {
+              watchdog.resume();
               const latest = this.requireThread(run.thread_id);
-              if (latest.status === waitingStatus) {
+              if (latest.status === "WAITING_APPROVAL") {
                 latest.status = "RUNNING";
                 latest.updated_at = new Date().toISOString();
                 this.options.db.put("thread", latest.id, latest);
                 this.options.db.append("thread.resumed", { thread_id: run.thread_id, request_id: event.requestId, collab_run_id: run.id });
               }
             }
+          } else if (event.type === "rate_limited") {
+            lastRateLimitResetAt = event.resetAt;
+            this.options.log.warn("collab.turn.rate_limited", { run_id: run.id, thread_id: run.thread_id, role, ...(event.resetAt ? { reset_at: event.resetAt } : {}), ...(event.message ? { message: event.message } : {}) });
+          } else if (event.type === "turn.retrying") {
+            this.options.log.warn("collab.turn.retrying", { run_id: run.id, thread_id: run.thread_id, role, ...(event.attempt ? { attempt: event.attempt } : {}), ...(event.message ? { message: event.message } : {}) });
           } else if (event.type === "usage.reported") {
             this.accumulateUsage(run, role, event.usage);
             usageTotals = {
@@ -720,12 +768,16 @@ export class CollabManager {
               cost_usd: usageTotals.cost_usd + (event.usage.cost_usd ?? 0),
             };
           } else if (event.type === "turn.failed") {
-            throw new Error(`${COLLAB_ROLE_LABELS[role]}（${session.worker.engine}）执行失败：${event.message}`);
+            const msg = `${COLLAB_ROLE_LABELS[role]}（${session.worker.engine}）执行失败：${event.message}`;
+            if (isTransientFailureMessage(event.message, event.kind)) {
+              throw new CollabTransientError(event.kind === "rate_limit" ? "rate_limit" : "transient_failure", msg, lastRateLimitResetAt);
+            }
+            throw new Error(msg);
           } else if (event.type === "turn.completed") {
             return event.outcome;
           }
         }
-        throw new Error(`${COLLAB_ROLE_LABELS[role]}会话在回合完成前关闭`);
+        throw new CollabTransientError("session_closed", `${COLLAB_ROLE_LABELS[role]}会话在回合完成前关闭`, lastRateLimitResetAt);
       })();
       await session.adapter.sendTurn(session.handle, {
         text: promptText,
@@ -733,14 +785,18 @@ export class CollabManager {
         messageId: `${turnKey}:message`,
         ...(input.outputSchema ? { outputSchema: input.outputSchema } : {}),
       });
-      const outcome = await consume;
+      const outcome = await Promise.race([consume, watchdog.promise]);
+      watchdog.clear();
       if (role !== "executor" && !active.cancelled && outcome !== "interrupted") {
         const roAfter = await captureWorkspaceSnapshot(run.cwd, this.options.paths.runtime);
         const roDiff = await diffWorkspaceSnapshots(run.cwd, this.options.paths.runtime, roBefore ?? "", roAfter);
-        if (roDiff.changedFiles.length > 0) {
-          const files = roDiff.changedFiles.map((file) => file.path);
-          this.options.log.error("collab.readonly.violation", { run_id: run.id, thread_id: run.thread_id, role, files });
-          throw new Error(`只读角色「${COLLAB_ROLE_LABELS[role]}」违规修改了工作区文件：${files.join(", ")}`);
+        const { violations, artifacts } = filterReadOnlyViolations(role, roDiff.changedFiles);
+        if (artifacts.length > 0) {
+          this.options.log.info("collab.deliverer.verification_artifacts", { run_id: run.id, thread_id: run.thread_id, count: artifacts.length, sample: artifacts.slice(0, 10) });
+        }
+        if (violations.length > 0) {
+          this.options.log.error("collab.readonly.violation", { run_id: run.id, thread_id: run.thread_id, role, files: violations });
+          throw new Error(`只读角色「${COLLAB_ROLE_LABELS[role]}」违规修改了工作区文件：${violations.join(", ")}`);
         }
       }
       for (const tool of openTools.values()) {
@@ -770,6 +826,7 @@ export class CollabManager {
       this.markWorker(session.worker, "ERROR");
       throw error;
     } finally {
+      watchdog.clear();
       active.runningTurns = 0;
     }
   }
@@ -804,7 +861,7 @@ export class CollabManager {
 
   private upsertTool(run: CollabRunRecord, role: CollabRoleId, session: RoleSession, taskId: string | undefined, itemKey: string, event: { type: string; name?: string; input?: unknown; output?: unknown }, state: "running" | "completed"): void {
     const base = this.badge(run, role, session.worker, taskId);
-    const existing = this.options.db.listThreadItems(run.thread_id).find((row) => row.item_key === itemKey);
+    const existing = this.options.db.getThreadItemByKey(run.thread_id, itemKey);
     const name = event.name ?? String(existing?.data.name ?? "tool");
     this.options.db.upsertThreadItemWithEvent(run.thread_id, itemKey, "tool", {
       ...(existing?.data ?? {}),

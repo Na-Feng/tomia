@@ -35,6 +35,7 @@ import { RuntimeLifecycle } from "./runtime-lifecycle.js";
 import { RecoveryCoordinator } from "./recovery.js";
 import { processSupervisor } from "./process-supervisor.js";
 import { CommandLog } from "./persistence/command-log.js";
+import { runStorageMaintenance } from "./persistence/maintenance.js";
 import { UpdateChecker } from "./update-check.js";
 import { GitWorkspaceWatcher } from "./git-watch.js";
 import type { AssistantRecord, DiscoverySnapshot, EngineAdapter, EngineName } from "./types.js";
@@ -69,6 +70,7 @@ export class TomiaDaemon {
   private readonly runtimeLifecycle: RuntimeLifecycle;
   private unsubRpcEvents?: () => void;
   private discoveryCache?: { at: number; data: DiscoverySnapshot };
+  private lastMaintenanceAt = 0;
   private readonly defaultEngine: EngineName;
   private readonly onShutdownRequest?: () => void;
 
@@ -280,12 +282,16 @@ export class TomiaDaemon {
         await this.threads.reapStalledTurns(now).catch(() => 0);
         const codex = this.adapters.get("codex");
         if (codex instanceof CodexAdapter) await codex.reapIdlePool(now);
+        if (now - this.lastMaintenanceAt >= 6 * 60 * 60 * 1000) this.runMaintenanceSafe(now);
       },
       shutdownPools: async () => {
         const codex = this.adapters.get("codex");
         if (codex instanceof CodexAdapter) await codex.shutdownPool();
       },
-      warmup: () => this.warmupMagpieDiscovery(),
+      warmup: async () => {
+        this.runMaintenanceSafe();
+        await this.warmupMagpieDiscovery();
+      },
     });
   }
 
@@ -293,6 +299,21 @@ export class TomiaDaemon {
     await this.runtimeLifecycle.start();
   }
 
+
+  private runMaintenanceSafe(now = Date.now()): void {
+    this.lastMaintenanceAt = now;
+    try {
+      runStorageMaintenance({
+        db: this.db,
+        runtimeDir: this.paths.runtime,
+        artifactsDir: this.paths.artifacts,
+        log: this.log,
+        now: new Date(now),
+      });
+    } catch (error) {
+      this.log.warn("storage.maintenance.failed", { error: errorMessage(error) });
+    }
+  }
 
   async warmupMagpieDiscovery(): Promise<void> {
     if (this.runtimeLifecycle.isStopping() || this.discoveryCache) return;

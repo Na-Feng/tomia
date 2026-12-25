@@ -30,6 +30,7 @@ export interface PetViewState {
   targetThreadId?: string;
   showBubble: boolean;
   seq: number;
+  targetSourceId?: number;
 }
 
 export interface PetRect {
@@ -79,6 +80,7 @@ export function sanitizePetStatus(raw: unknown): PetStatusSnapshot | undefined {
     ...(headline ? { headline } : {}),
     ...(targetThreadId ? { targetThreadId } : {}),
     ...(targetTitle ? { targetTitle } : {}),
+    ...(typeof r.disconnected === "boolean" ? { disconnected: r.disconnected } : {}),
   };
 }
 
@@ -119,7 +121,7 @@ export function derivePetViewState(
       showBubble: !opts.quiet,
     };
   }
-  if (opts.justDone && snapshot.runningCount === 0) {
+  if (opts.justDone) {
     return {
       ...base,
       mood: "done",

@@ -109,13 +109,14 @@ export interface DesktopPetStatusSnapshot {
   headline?: string;
   targetThreadId?: string;
   targetTitle?: string;
+  disconnected?: boolean;
 }
 
 export interface DesktopPetBridge {
-  getPref: () => Promise<DesktopPetPref>;
-  setEnabled: (enabled: boolean) => Promise<DesktopPetPref>;
-  setQuiet: (quiet: boolean) => Promise<DesktopPetPref>;
-  resetPosition: () => Promise<DesktopPetPref>;
+  getPref?: () => Promise<DesktopPetPref>;
+  setEnabled?: (enabled: boolean) => Promise<DesktopPetPref>;
+  setQuiet?: (quiet: boolean) => Promise<DesktopPetPref>;
+  resetPosition?: () => Promise<DesktopPetPref>;
   reportStatus: (snapshot: DesktopPetStatusSnapshot) => void;
 }
 
@@ -123,6 +124,7 @@ export interface TomiaDesktopBridge {
   platform: string;
   appVersion?: string;
   isPackaged?: boolean;
+  workspaceTab?: boolean;
   connection: DesktopConnectionMeta;
   connections?: DesktopConnectionsBridge;
   pet?: DesktopPetBridge;

@@ -297,13 +297,6 @@ export const IconModeCode = icon(
   undefined,
   "svg-anim",
 );
-export const IconModePlan = icon(
-  `<rect x="3" y="2" width="10" height="12" rx="1.8"/>`
-  + stroke("M5 5.25l.9.9 1.4-1.5M5 8.5l.9.9 1.4-1.5", "svg-draw")
-  + stroke("M8.5 5.4h3M8.5 8.6h3M5 11.8h6"),
-  undefined,
-  "svg-anim",
-);
 export const IconFusion = icon(
   `<rect class="svg-copy-back" x="1.75" y="4.75" width="8" height="6.5" rx="2"/>`
   + `<rect class="svg-copy-front" x="6.25" y="3.75" width="8" height="6.5" rx="2"/>`

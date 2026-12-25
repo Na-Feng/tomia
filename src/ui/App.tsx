@@ -1,5 +1,5 @@
-import { lazy, startTransition, Suspense, useCallback, useEffect, useState } from "react";
-import { IconArrowLeft, IconEdit, IconPanelClose, IconOutline, IconSearch, IconSidebarLeft } from "./icons";
+import { lazy, startTransition, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { IconArrowLeft, IconPanelClose, IconOutline, IconSearch, IconSidebarLeft } from "./icons";
 import { MascotLoading, TomiaHeroBanner } from "./components/TomiaMascot";
 import { illustration } from "./mascotAssets";
 import { shallowEqual, store, useMediaQuery, useWorkbenchSelector } from "./store";
@@ -10,7 +10,12 @@ import { pushToast } from "./toast";
 import { computeDocumentTitle, summarizeThreadAttention } from "./turnInsights";
 import { shellDisplayLabel, toolCategory } from "./timelineUtils";
 import { Sidebar } from "./components/Sidebar";
+import { ThreadTabBar } from "./components/ThreadTabBar";
 import { Composer, type ComposerExternalDraft } from "./components/Composer";
+import {
+  closeIdleThreadTabs, closeOtherThreadTabs, closeThreadTab, loadOpenThreadTabs, openThreadTab,
+  pruneThreadTabs, saveOpenThreadTabs, togglePinThreadTab, type OpenThreadTab,
+} from "./threadTabs";
 import { ToastViewport } from "./components/ToastViewport";
 import { Dialog, ErrorBoundary, MOD_KEY, Tooltip, hasOpenLayer } from "./components/Overlay";
 import { getDesktopBridge } from "./desktop";
@@ -86,6 +91,7 @@ function PetStatusBridge() {
       headline,
       targetThreadId: target?.id,
       targetTitle: target?.title,
+      disconnected: s.connection !== "live",
     };
   }, shallowEqual);
 
@@ -97,13 +103,14 @@ function PetStatusBridge() {
         waitingCount: snap.waitingCount,
         unreadCount: snap.unreadCount,
         errorCount: snap.errorCount,
+        disconnected: snap.disconnected,
         ...(snap.headline ? { headline: snap.headline } : {}),
         ...(snap.targetThreadId ? { targetThreadId: snap.targetThreadId } : {}),
         ...(snap.targetTitle ? { targetTitle: snap.targetTitle } : {}),
       });
     }, 150);
     return () => window.clearTimeout(timer);
-  }, [pet, snap.runningCount, snap.waitingCount, snap.unreadCount, snap.errorCount, snap.headline, snap.targetThreadId, snap.targetTitle]);
+  }, [pet, snap.runningCount, snap.waitingCount, snap.unreadCount, snap.errorCount, snap.headline, snap.targetThreadId, snap.targetTitle, snap.disconnected]);
 
   return null;
 }
@@ -143,13 +150,39 @@ export function App() {
   const [headerRename, setHeaderRename] = useState<{ threadId: string; text: string } | null>(null);
   const [deletingThread, setDeletingThread] = useState<{ id: string; title: string } | null>(null);
   const [deletingBusy, setDeletingBusy] = useState(false);
+  const [openTabs, setOpenTabs] = useState<OpenThreadTab[]>(loadOpenThreadTabs);
+  const openTabsRef = useRef(openTabs);
+  openTabsRef.current = openTabs;
+
+  const updateOpenTabs = useCallback((updater: (prev: OpenThreadTab[]) => OpenThreadTab[]) => {
+    setOpenTabs((prev) => {
+      const next = updater(prev);
+      if (next.length === prev.length && next.every((item, idx) => item.id === prev[idx]?.id && item.pinned === prev[idx]?.pinned && item.lastActiveAt === prev[idx]?.lastActiveAt)) {
+        return prev;
+      }
+      saveOpenThreadTabs(next);
+      return next;
+    });
+  }, []);
+
+  const handleCloseTab = useCallback((threadId: string) => {
+    const snap = store.getSnapshot();
+    const activeId = snap.activeKind === "thread" ? snap.activeThreadId : null;
+    const { tabs: nextTabs, nextActiveId } = closeThreadTab(openTabsRef.current, threadId, activeId);
+    setOpenTabs(nextTabs);
+    saveOpenThreadTabs(nextTabs);
+    if (nextActiveId !== undefined) {
+      if (nextActiveId) void store.selectThread(nextActiveId);
+      else store.startNewThreadDraft();
+    }
+  }, []);
   const consumeComposerDraft = useCallback(() => setComposerDraft(null), []);
   const isMd = useMediaQuery("(min-width: 768px)");
   const isLg = useMediaQuery("(min-width: 1024px)");
   const desktopBridge = getDesktopBridge();
   const desktopPlatform = desktopBridge?.platform;
-  const macDesktop = desktopPlatform === "darwin";
-  const overlayDesktop = desktopPlatform === "win32" || desktopPlatform === "linux";
+  const macDesktop = !desktopBridge?.workspaceTab && desktopPlatform === "darwin";
+  const overlayDesktop = !desktopBridge?.workspaceTab && (desktopPlatform === "win32" || desktopPlatform === "linux");
   const updateState = useUpdateState();
   const notificationSettings = useNotificationSettings();
 
@@ -208,6 +241,41 @@ export function App() {
         } else {
           pushToast("当前没有待处理或运行中的会话", "info");
         }
+      } else if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "t") {
+        if (store.getSnapshot().route.view === "workbench" && !hasOpenLayer()) {
+          e.preventDefault();
+          store.startNewThreadDraft();
+        }
+      } else if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "w") {
+        const snap = store.getSnapshot();
+        if (snap.route.view === "workbench" && snap.activeKind === "thread" && snap.activeThreadId && !hasOpenLayer() && openTabsRef.current.some((t) => t.id === snap.activeThreadId)) {
+          e.preventDefault();
+          handleCloseTab(snap.activeThreadId);
+        }
+      } else if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && /^[1-9]$/.test(e.key)) {
+        const snap = store.getSnapshot();
+        if (snap.route.view === "workbench" && !hasOpenLayer()) {
+          const validIds = new Set(snap.threads.filter((t) => t.status !== "ARCHIVED").map((t) => t.id));
+          const visibleTabs = openTabsRef.current.filter((t) => validIds.has(t.id));
+          const target = visibleTabs[Number(e.key) - 1];
+          if (target) {
+            e.preventDefault();
+            void store.selectThread(target.id);
+          }
+        }
+      } else if (e.ctrlKey && !e.metaKey && !e.altKey && e.key === "Tab") {
+        const snap = store.getSnapshot();
+        if (snap.route.view === "workbench" && !hasOpenLayer()) {
+          const validIds = new Set(snap.threads.filter((t) => t.status !== "ARCHIVED").map((t) => t.id));
+          const visibleTabs = openTabsRef.current.filter((t) => validIds.has(t.id));
+          if (visibleTabs.length > 1) {
+            e.preventDefault();
+            const idx = visibleTabs.findIndex((t) => t.id === snap.activeThreadId);
+            const delta = e.shiftKey ? -1 : 1;
+            const next = visibleTabs[(idx < 0 ? 0 : (idx + delta + visibleTabs.length) % visibleTabs.length)];
+            if (next) void store.selectThread(next.id);
+          }
+        }
       } else if ((e.metaKey || e.ctrlKey) && e.key === ",") {
         e.preventDefault();
         if (store.getSnapshot().route.view === "settings") store.requestCloseSettings();
@@ -233,7 +301,18 @@ export function App() {
       if (typeof window.cancelIdleCallback === "function") window.cancelIdleCallback(idleId);
       else window.clearTimeout(idleId);
     };
-  }, []);
+  }, [handleCloseTab]);
+
+  useEffect(() => {
+    if (state.auth !== "ready") return;
+    updateOpenTabs((prev) => {
+      const pruned = pruneThreadTabs(prev, state.threads);
+      if (state.activeKind === "thread" && state.activeThreadId && state.threads.some((t) => t.id === state.activeThreadId && t.status !== "ARCHIVED")) {
+        return openThreadTab(pruned, state.activeThreadId, state.threads);
+      }
+      return pruned;
+    });
+  }, [state.auth, state.activeKind, state.activeThreadId, state.threads, updateOpenTabs]);
 
   useEffect(() => {
     if (inSettings && !settingsReady) startTransition(() => setSettingsReady(true));
@@ -361,18 +440,40 @@ export function App() {
 
       <main className={inspectorMax ? "hidden" : "flex min-w-0 flex-1 flex-col"} inert={inspectorMax}>
         <header className={`flex h-12 shrink-0 items-center justify-between gap-2 border-b border-[var(--border)] surface-glass desktop-drag-region ${macDesktop && !showSidebar ? "desktop-inset-macos" : "pl-4"} ${overlayDesktop ? "desktop-inset-overlay" : "pr-4"}`}>
-          <div className="flex min-w-0 items-center gap-2">
+          <div className="flex min-w-0 flex-1 items-center gap-2">
             <Tooltip content="侧栏" shortcut={`${MOD_KEY}B`} side="bottom">
               <button
                 type="button"
                 aria-label="切换侧栏"
                 onClick={toggleSidebar}
-                className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
               >
                 <IconSidebarLeft size={16} />
               </button>
             </Tooltip>
 
+            {state.activeKind === "thread" ? (
+              <ThreadTabBar
+                tabs={openTabs}
+                threads={state.threads}
+                activeThreadId={state.activeThreadId}
+                unreadIds={state.unreadCompletedThreadIds}
+                renaming={headerRename}
+                onSelect={(id) => void store.selectThread(id)}
+                onClose={handleCloseTab}
+                onNewDraft={() => store.startNewThreadDraft()}
+                onTogglePin={(id) => updateOpenTabs((prev) => togglePinThreadTab(prev, id))}
+                onCloseOthers={(keepId) => {
+                  updateOpenTabs((prev) => closeOtherThreadTabs(prev, keepId));
+                  if (state.activeThreadId !== keepId) void store.selectThread(keepId);
+                }}
+                onCloseIdle={() => updateOpenTabs((prev) => closeIdleThreadTabs(prev, state.threads, state.activeThreadId))}
+                onStartRename={(thread) => setHeaderRename({ threadId: thread.id, text: thread.title })}
+                onChangeRename={(text) => setHeaderRename((prev) => (prev ? { ...prev, text } : null))}
+                onCommitRename={() => void commitHeaderRename()}
+                onCancelRename={() => setHeaderRename(null)}
+              />
+            ) : (
             <div className="flex min-w-0 items-center gap-2">
               {state.activeKind === "run" && (
                 <>
@@ -418,48 +519,8 @@ export function App() {
                   <span className="truncate text-ui font-medium">新建流水线</span>
                 </>
               )}
-              {state.activeKind === "thread" && (
-                activeThread ? (
-                  headerRename?.threadId === activeThread.id ? (
-                    <input
-                      autoFocus
-                      value={headerRename.text}
-                      onChange={(e) => setHeaderRename({ threadId: activeThread.id, text: e.target.value })}
-                      onBlur={() => void commitHeaderRename()}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") void commitHeaderRename();
-                        if (e.key === "Escape") setHeaderRename(null);
-                      }}
-                      className="h-7 w-64 max-w-full rounded-md border border-[var(--border-strong)] bg-[var(--panel)] px-2 text-ui font-semibold tracking-tight focus:outline-none"
-                    />
-                  ) : (
-                    <div className="group flex min-w-0 items-center gap-1">
-                      <button
-                        type="button"
-                        title="双击重命名会话"
-                        onDoubleClick={startHeaderRename}
-                        className="min-w-0 truncate rounded-md px-1 py-0.5 text-left text-ui font-semibold tracking-tight transition-colors hover:bg-[var(--hover)] cursor-text"
-                      >
-                        {activeThread.title}
-                      </button>
-                      <Tooltip content="重命名会话" side="bottom">
-                        <button
-                          type="button"
-                          aria-label="重命名会话"
-                          onClick={startHeaderRename}
-                          className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[var(--muted)] opacity-0 transition group-hover:opacity-100 group-focus-within:opacity-100 hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
-                        >
-                          <IconEdit size={12} />
-                        </button>
-                      </Tooltip>
-                    </div>
-                  )
-                ) : (
-                  <span className="truncate text-ui font-semibold tracking-tight">新开发会话</span>
-                )
-              )}
-
             </div>
+            )}
           </div>
 
           <div className="flex shrink-0 items-center gap-1">

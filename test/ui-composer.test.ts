@@ -128,7 +128,6 @@ test("large paste utilities collapse long text into structured snippets and roun
 });
 
 test("prompt suggestion predictor and Claude SDK prompt_suggestion event work across contexts", async () => {
-  assert.equal(predictNextPrompt({ assistantText: "完整方案如下", interactionMode: "plan" }), "按上述方案开始实施");
   assert.equal(
     predictNextPrompt({
       assistantText: "测试失败了。",
@@ -155,8 +154,9 @@ test("prompt suggestion predictor and Claude SDK prompt_suggestion event work ac
     resolveComposerPlaceholder({ hasSuggestion: true, interactionMode: "code", isRunning: false, isStandalone: false }),
     "",
   );
-  assert.ok(
-    resolveComposerPlaceholder({ hasSuggestion: false, interactionMode: "code", isRunning: false, isStandalone: true }).includes("直接开始对话"),
+  assert.equal(
+    resolveComposerPlaceholder({ hasSuggestion: false, interactionMode: "code", isRunning: false, isStandalone: true }),
+    "问点什么…",
   );
 
   const events = new AsyncQueue<EngineEvent>();
@@ -202,7 +202,6 @@ test("pathBaseName and desktop draft workspace fallback handle Windows and empty
   );
 
   assert.deepEqual(resolveDraftStateWhenNoWorkspace("code"), { draftWorkspace: null, draftMode: "none", draftInteractionMode: "code" });
-  assert.deepEqual(resolveDraftStateWhenNoWorkspace("plan"), { draftWorkspace: null, draftMode: "none", draftInteractionMode: "plan" });
   assert.deepEqual(resolveDraftStateWhenNoWorkspace("fusion"), { draftWorkspace: null, draftMode: "none", draftInteractionMode: "code" });
   assert.deepEqual(resolveDraftStateWhenNoWorkspace("collab"), { draftWorkspace: null, draftMode: "none", draftInteractionMode: "code" });
 });

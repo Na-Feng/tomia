@@ -1,9 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { isAsciiDiagram, isPreviewableImagePath, looksLikeMermaid, normalizeLatexDelimiters, parseCodeFenceMeta, parseMarkdownBlocks, sanitizeMarkdownImageSrc, splitStreamingMarkdown } from "../src/ui/markdown.js";
+import { isAsciiDiagram, isMermaidErrorSvg, isPreviewableImagePath, looksLikeMermaid, normalizeLatexDelimiters, parseCodeFenceMeta, parseMarkdownBlocks, sanitizeMarkdownImageSrc, splitStreamingMarkdown } from "../src/ui/markdown.js";
 import { classifyCodeCategory, computeInlineDiff, formatCodeLangLabel, stripShellPrompts, tokenizeCode } from "../src/ui/codeHighlight.js";
 import { highlightWithShikiAsync, resolveShikiLang } from "../src/ui/shikiHighlight.js";
-import { buildFusionLeadSystemPrompt, RICH_MARKDOWN_OUTPUT_GUIDANCE } from "../src/fusion-prompts.js";
+import { advanceSmoothStreamLen } from "../src/ui/smoothStream.js";
+import { buildFusionLeadSystemPrompt, PROGRESS_UPDATES_GUIDANCE, RICH_MARKDOWN_OUTPUT_GUIDANCE } from "../src/fusion-prompts.js";
 import { parseUnifiedDiff } from "../src/ui/diffParse.js";
 
 test("markdown parses headings callouts alignments math and images", () => {
@@ -201,8 +202,10 @@ test("shiki async highlighter emits dual-theme multi-color lossless bash and php
   }
 });
 
-test("rich markdown output guidance reaches interactive and fusion prompts", () => {
-  assert.ok(buildFusionLeadSystemPrompt("/tmp/project", "standard").includes(RICH_MARKDOWN_OUTPUT_GUIDANCE));
+test("rich markdown and progress update guidance reach interactive and fusion prompts", () => {
+  const prompt = buildFusionLeadSystemPrompt("/tmp/project", "standard");
+  assert.ok(prompt.includes(RICH_MARKDOWN_OUTPUT_GUIDANCE));
+  assert.ok(prompt.includes(PROGRESS_UPDATES_GUIDANCE));
 });
 
 test("parseUnifiedDiff keeps line numbers aligned across no-newline marker", () => {
@@ -258,4 +261,28 @@ test("parseUnifiedDiff treats header-like content inside hunks as code", () => {
   const raw = ["diff --git a/a.md b/a.md", "@@ -1 +1 @@", "-index old", "+old mode on"].join("\n");
   const [file] = parseUnifiedDiff(raw);
   assert.deepEqual(file?.rows.map((r) => [r.kind, r.content]), [["hunk", "@@ -1 +1 @@"], ["del", "index old"], ["add", "old mode on"]]);
+});
+
+test("isMermaidErrorSvg ignores .error-text CSS rules in valid v12 SVGs and catches real error SVGs", () => {
+  const validV12Svg = `<svg id="tomia-mermaid-1" viewBox="0 0 100 100"><style>#tomia-mermaid-1 .error-text{fill:#552222;stroke:#552222;}</style><g class="nodes"><rect width="40" height="20"/></g></svg>`;
+  assert.equal(isMermaidErrorSvg(validV12Svg), false);
+  assert.equal(isMermaidErrorSvg(`<svg aria-roledescription="error"><text class="error-text">Syntax error in text</text></svg>`), true);
+  assert.equal(isMermaidErrorSvg(`<svg><text class="error-text">boom</text></svg>`), true);
+  assert.equal(isMermaidErrorSvg(""), true);
+});
+
+test("advanceSmoothStreamLen paces bursts adaptively, snaps tiny tails, and never splits surrogate pairs", () => {
+  const burst = "这是一段用于测试平滑输出缓冲的长文本内容，包含足够多的字符来验证逐帧追赶逻辑。";
+  const step1 = advanceSmoothStreamLen(burst, 0, 16);
+  assert.ok(step1 > 0 && step1 < burst.length, `expected partial advance, got ${step1}`);
+  let pos = 0;
+  for (let i = 0; i < 40 && pos < burst.length; i++) pos = advanceSmoothStreamLen(burst, pos, 16);
+  assert.equal(pos, burst.length);
+  assert.equal(advanceSmoothStreamLen("abcd", 2, 16), 4);
+  const huge = "x".repeat(2000);
+  assert.ok(advanceSmoothStreamLen(huge, 0, 16) >= 1000);
+  const emojiText = "ab🚀cd";
+  const afterEmoji = advanceSmoothStreamLen(emojiText, 0, 16);
+  const sliced = emojiText.slice(0, afterEmoji);
+  assert.ok(!/[\uD800-\uDBFF]$/.test(sliced), "must not end on unpaired high surrogate");
 });

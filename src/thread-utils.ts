@@ -8,7 +8,7 @@ import type { RuntimePaths } from "./paths.js";
 import { isEphemeralWorkspacePath, isForbiddenWorkspacePath, isRuntimeWorkspacePath, validateWorkspaceDirectory } from "./workspace.js";
 import type { ApprovalManager } from "./approvals.js";
 import type { ArtifactStore } from "./artifacts.js";
-import { buildFusionLeadSystemPrompt, IMAGE_GENERATION_GUIDANCE, RICH_MARKDOWN_OUTPUT_GUIDANCE } from "./fusion-prompts.js";
+import { buildFusionLeadSystemPrompt, IMAGE_GENERATION_GUIDANCE, PROGRESS_UPDATES_GUIDANCE, RICH_MARKDOWN_OUTPUT_GUIDANCE } from "./fusion-prompts.js";
 import { isKnownImageModelId, isMagpieImageModel, materializeInlineDataImages } from "./image-gen.js";
 import { isCustomImageModel } from "./image-service.js";
 import type { Logger } from "./log.js";
@@ -22,7 +22,7 @@ import type {
 } from "./types.js";
 import type { ProviderStore } from "./providers.js";
 
-export { IMAGE_GENERATION_GUIDANCE, RICH_MARKDOWN_OUTPUT_GUIDANCE };
+export { IMAGE_GENERATION_GUIDANCE, PROGRESS_UPDATES_GUIDANCE, RICH_MARKDOWN_OUTPUT_GUIDANCE };
 
 export interface PendingMessage {
   id: string;
@@ -101,7 +101,6 @@ export interface ActiveThread {
   skipLowCacheOnce?: boolean;
   highContextHinted?: boolean;
   lowCacheAlerted?: boolean;
-  pendingModeReminder?: "code" | "plan";
   suppressCompactNotice?: number;
   retryCount?: number;
   inRetry?: boolean;
@@ -111,21 +110,6 @@ export interface ActiveThread {
 }
 
 export const DEFAULT_IDLE_SUSPEND_MS = 20 * 60 * 1000;
-
-export function prependModeReminder(text: string, mode?: "code" | "plan"): string {
-  if (mode === "plan") return `[Mode: PLAN — READ-ONLY: Explore and produce a concrete implementation plan. Do NOT modify files or run mutating commands.]\n\n${text}`;
-  if (mode === "code") return `[Mode: CODE — Read-only PLAN mode has ended. Full write and command execution access is now enabled. You may modify files, switch git branches, and run commands as requested.]\n\n${text}`;
-  return text;
-}
-
-export function acknowledgeModeReminder(db: Database, threadId: string, active: ActiveThread, mode?: "code" | "plan"): void {
-  if (!mode || active.pendingModeReminder !== mode) return;
-  active.pendingModeReminder = undefined;
-  const thread = db.get<ThreadRecord>("thread", threadId);
-  if (!thread || thread.pending_mode_reminder !== mode) return;
-  thread.pending_mode_reminder = undefined;
-  db.commit("thread", threadId, thread, "thread.updated", { thread_id: threadId }, { worker_id: thread.worker_id });
-}
 
 export function queueSummaries(queue: Array<{ id: string; text: string; created_at: string; images?: ImageAttachment[] }>): QueuedMessageSummary[] {
   return queue.map((item) => ({ id: item.id, text: item.text, image_count: item.images?.length ?? 0, created_at: item.created_at }));
@@ -322,11 +306,13 @@ export function closeRemainingTools(db: Database, threadId: string, active: Acti
 
 export function normalizeThreadRecord(thread: ThreadRecord, projectRoot: string): ThreadRecord {
   const standalone = thread.workspace_mode === "none";
+  const rawMode = thread.interaction_mode as string | undefined;
+  const interactionMode: ThreadInteractionMode = rawMode === "fusion" || rawMode === "collab" ? rawMode : "code";
   return {
     ...thread,
     ...(standalone ? { project_root: undefined } : { project_root: thread.project_root || thread.cwd || projectRoot }),
     provider_source: thread.provider_source ?? "native",
-    interaction_mode: thread.interaction_mode ?? "code",
+    interaction_mode: interactionMode,
     permission_mode: thread.permission_mode ?? "ask",
     is_git: standalone ? false : (thread.is_git ?? Boolean(thread.base_commit)),
   };
@@ -516,7 +502,7 @@ export function applyConfigureTarget(db: Database, thread: ThreadRecord, target:
     worker.role = thread.interaction_mode === "fusion" ? "fusion:lead" : "interactive";
     worker.engine = thread.engine;
     worker.model = thread.model;
-    worker.read_only = thread.workspace_mode === "none" || (thread.interaction_mode ?? "code") === "plan";
+    worker.read_only = thread.workspace_mode === "none";
     worker.permission_mode = thread.permission_mode ?? "ask";
     db.put("worker", worker.id, worker);
   }
@@ -537,7 +523,7 @@ export function formatConfigureNotice(thread: ThreadRecord): string {
     source === "magpie" ? `Magpie(${thread.model ?? thread.provider_id ?? "default"})` : source === "custom" ? `自定义(${thread.model ?? thread.provider_id ?? "default"})` : (thread.model ?? "原生默认"),
     thread.effort ?? "",
   ].filter(Boolean).join(" · ");
-  const modeLabel = (thread.interaction_mode ?? "code") === "plan" ? " · 规划模式" : (thread.interaction_mode ?? "code") === "collab" ? " · Ensemble 模式" : (thread.interaction_mode ?? "code") === "fusion" ? " · Tandem 模式" : "";
+  const modeLabel = (thread.interaction_mode ?? "code") === "collab" ? " · Ensemble 模式" : (thread.interaction_mode ?? "code") === "fusion" ? " · Tandem 模式" : "";
   return `已切换模型配置：${label}${modeLabel}`;
 }
 
@@ -567,7 +553,7 @@ export function buildInteractiveSessionSpec(thread: ThreadRecord, deps: {
     ? buildFusionLeadSystemPrompt(thread.cwd, deps.fusionConfig.sidekick_tier, deps.fusionConfig.lead.instructions, deps.assistantRoster)
     : standalone
       ? `You are a helpful standalone AI assistant in a workspace-free chat session with no local project repository bound. Answer the user directly without assuming access to local project files.\n\n${IMAGE_GENERATION_GUIDANCE}\n\n${RICH_MARKDOWN_OUTPUT_GUIDANCE}`
-      : `You are an interactive coding assistant working inside ${thread.cwd}. Follow the active mode instructions (CODE or read-only PLAN) provided in user messages. In read-only PLAN mode, explore and output a concrete plan without modifying files or running mutating commands.\n\n${IMAGE_GENERATION_GUIDANCE}\n\n${RICH_MARKDOWN_OUTPUT_GUIDANCE}`;
+      : `You are an interactive coding assistant working inside ${thread.cwd}.\n\n${IMAGE_GENERATION_GUIDANCE}\n\n${PROGRESS_UPDATES_GUIDANCE}\n\n${RICH_MARKDOWN_OUTPUT_GUIDANCE}`;
   const routed = buildRoutedSessionSpec({
     runtime: deps.runtime, projectRoot: deps.projectRoot, cwd: thread.cwd, taskId: thread.id,
     sessionId: thread.worker_id, workerId: thread.worker_id, role: isFusion ? "fusion:lead" : "interactive", engine,
@@ -576,7 +562,7 @@ export function buildInteractiveSessionSpec(thread: ThreadRecord, deps: {
     ...(magpieBaseUrl ? { magpieBaseUrl } : {}),
     ...(model ? { model } : {}),
     ...(effort ? { effort } : {}),
-    access: standalone || (thread.interaction_mode ?? "code") === "plan" ? "read_only" : "write", sandbox: "L1",
+    access: standalone ? "read_only" : "write", sandbox: "L1",
     systemPrompt,
     ...(thread.engine_session_ref ? { engineSessionRef: thread.engine_session_ref } : {}),
     environment: deps.environment,
@@ -597,14 +583,9 @@ export function buildHotUpdatePatch(
   thread: ThreadRecord,
   target: ThreadConfigureTarget,
 ): { canHotUpdate: boolean; patch: { model?: string; effort?: string; access?: "write" | "read_only" } } {
-  const prevMode = thread.interaction_mode ?? "code";
-  const nextMode = target.interaction_mode;
   const providerChanged = target.provider_id !== thread.provider_id || target.magpie_base_url !== thread.magpie_base_url;
   const modelChanged = target.model !== thread.model || providerChanged;
   const effortChanged = target.effort !== thread.effort;
-  const prevAccess: "write" | "read_only" = thread.workspace_mode === "none" || prevMode === "plan" ? "read_only" : "write";
-  const nextAccess: "write" | "read_only" = thread.workspace_mode === "none" || nextMode === "plan" ? "read_only" : "write";
-  const accessChanged = nextAccess !== prevAccess;
   if (providerChanged || (modelChanged && target.model === undefined) || (effortChanged && target.effort === undefined)) {
     return { canHotUpdate: false, patch: {} };
   }
@@ -613,40 +594,21 @@ export function buildHotUpdatePatch(
     patch: {
       ...(modelChanged && target.model !== undefined ? { model: target.model } : {}),
       ...(effortChanged && target.effort !== undefined ? { effort: target.effort } : {}),
-      ...(accessChanged ? { access: nextAccess } : {}),
     },
   };
 }
 
-export function resolveNextModeReminder(input: {
-  prevMode: ThreadInteractionMode;
-  nextMode: ThreadInteractionMode;
-  current?: "code" | "plan";
-  hasPriorContext: boolean;
-}): "code" | "plan" | undefined {
-  if (input.prevMode === input.nextMode) return input.current;
-  if (input.nextMode === "plan") return "plan";
-  if (input.nextMode === "collab") return undefined;
-  if (input.prevMode === "plan") return input.hasPriorContext ? "code" : undefined;
-  return undefined;
-}
-
 export async function tryHotUpdateActiveSession(input: {
-  active?: { handle: SessionHandle; adapter: EngineAdapter; pendingModeReminder?: "code" | "plan" };
+  active?: { handle: SessionHandle; adapter: EngineAdapter };
   sessionReset: boolean; nextIsImage: boolean; prevIsImage: boolean; sameUpstream: boolean;
   canHotUpdate?: boolean;
   prevMode: string; nextMode: string; patch: { model?: string; effort?: string; access?: "write" | "read_only" };
-  nextModeReminder?: "code" | "plan";
 }): Promise<boolean> {
   const active = input.active;
   if (!active || input.canHotUpdate === false || input.sessionReset || input.nextIsImage || input.prevIsImage || !input.sameUpstream) return false;
   if (["fusion", "collab"].includes(input.prevMode) || ["fusion", "collab"].includes(input.nextMode)) return false;
   if (typeof active.adapter.updateConfig !== "function") return false;
-  const updated = await active.adapter.updateConfig(active.handle, input.patch);
-  if (updated && (input.nextModeReminder !== undefined || input.prevMode !== input.nextMode)) {
-    active.pendingModeReminder = input.nextModeReminder;
-  }
-  return updated;
+  return active.adapter.updateConfig(active.handle, input.patch);
 }
 
 export function safeDefaultProjectPath(paths: RuntimePaths, hasDefaultProject: boolean): string | undefined {

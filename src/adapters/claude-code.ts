@@ -360,7 +360,10 @@ export function applyClaudeSdkMessage(state: ClaudeMessageState, message: SDKMes
   } else if (message.type === "assistant") {
     if (message.parent_tool_use_id === null) state.lastAssistant = { model: message.message.model, usage: message.message.usage };
     for (const block of message.message.content) {
-      if (block.type === "text" && !state.streamedInMessage) state.text += block.text;
+      if (block.type === "text" && !state.streamedInMessage && block.text) {
+        state.text += block.text;
+        if (message.parent_tool_use_id === null) state.events.push({ type: "message.delta", text: block.text });
+      }
       if (block.type === "thinking" && !state.streamedThinking) {
         const thinking = (block as { thinking?: unknown }).thinking;
         if (typeof thinking === "string" && thinking) state.events.push({ type: "reasoning.completed", text: thinking });

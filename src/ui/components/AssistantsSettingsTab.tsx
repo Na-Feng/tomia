@@ -757,7 +757,7 @@ function AssistantEditor({ draft, invalid, discovery, onPatch, onPickAvatar, upl
         <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
           <div>
             <div className="text-ui font-medium text-[var(--text)]">读写权限</div>
-            <div className="mt-1 text-xs text-[var(--muted)]">规划模式或无工作目录的会话会强制只读。</div>
+            <div className="mt-1 text-xs text-[var(--muted)]">无工作目录的会话会强制只读。</div>
           </div>
           <SegmentedControl
             value={draft.access}

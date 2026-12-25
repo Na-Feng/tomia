@@ -121,6 +121,19 @@ export function applyAcpSessionUpdate(state: AcpEventState, update: RecordValue)
     if (toolCallId) state.toolNames.delete(toolCallId);
     const name = String(update.title ?? tracked ?? update.kind ?? "tool");
     state.events.push({ type: "tool.completed", name, output: update.rawOutput ?? update.content ?? update.status, ...(toolCallId ? { toolCallId } : {}) });
+  } else if (update.sessionUpdate === "plan") {
+    const rawEntries = Array.isArray(update.entries) ? update.entries : (Array.isArray(update.plan) ? update.plan : []);
+    const plan = rawEntries
+      .filter((entry): entry is RecordValue => Boolean(entry && typeof entry === "object"))
+      .map((entry) => ({
+        content: String(entry.content ?? entry.step ?? entry.title ?? "").trim(),
+        status: String(entry.status ?? "pending"),
+      }))
+      .filter((entry) => entry.content.length > 0);
+    if (plan.length > 0) {
+      state.events.push({ type: "tool.started", name: "update_plan", toolCallId: "plan", input: { plan } });
+      state.events.push({ type: "tool.completed", name: "update_plan", toolCallId: "plan", output: { ok: true } });
+    }
   } else if (update.sessionUpdate === "usage_update") {
     const mapped = mapAcpUsage(update, state.costSeen);
     state.costSeen = mapped.costSeen;

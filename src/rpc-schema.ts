@@ -36,7 +36,7 @@ const loose = z.record(z.string(), z.unknown());
 const engine = z.enum(["claude-code", "codex", "antigravity", "pi", "acp"]);
 const providerSource = z.enum(["native", "magpie", "custom"]);
 const providerProtocol = z.enum(["anthropic-messages", "openai-responses", "openai-chat"]);
-const interaction = z.enum(["code", "plan", "fusion", "collab"]);
+const interaction = z.enum(["code", "fusion", "collab"]);
 const permission = z.enum(["ask", "auto"]);
 const delivery = z.enum(["queue", "steer", "interrupt"]);
 
@@ -61,6 +61,8 @@ const schemas: Record<string, z.ZodType> = {
     error_id: z.string().max(64).optional(),
   }),
   "diagnostics.bundle": z.object({ include_doctor: z.boolean().optional() }),
+  "storage.summary": z.object({}),
+  "storage.cleanup": z.object({}),
   "events.subscribe": z.object({ since: z.number().optional() }),
   "fs.browse": z.object({ path: z.string().optional(), show_hidden: z.boolean().optional() }),
   "fs.pick": z.object({}),

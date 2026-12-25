@@ -1,3 +1,4 @@
+import { resolveTodoItems } from "./tool-meta.js";
 import type { ThreadInteractionMode, ThreadItemRecord, WorkspaceMode } from "./types.js";
 
 export interface PromptSuggestionContext {
@@ -42,22 +43,16 @@ export function predictNextPrompt(ctx: PromptSuggestionContext): string | undefi
   const text = ctx.assistantText.trim();
   if (!text) return undefined;
 
-  if (ctx.interactionMode === "plan") return "按上述方案开始实施";
-
   const turnItems = sliceLastTurnItems(ctx.items);
   let hasFailedShell = false;
   let hasEdit = false;
   let ranVerifyAfterEdit = false;
-  let hasPendingTodo = false;
+  const resolvedTodos = resolveTodoItems(turnItems);
+  const hasPendingTodo = Boolean(resolvedTodos?.todos.some((todo) => todo.status === "pending" || todo.status === "in_progress"));
 
   for (const item of turnItems) {
     if (item.kind !== "tool") continue;
     const category = String(item.data.category ?? "");
-    const name = String(item.data.name ?? "");
-    if (category === "todo" || /^TodoWrite\b/i.test(name)) {
-      const todos = Array.isArray(item.data.todos) ? item.data.todos as Array<{ status?: string }> : [];
-      hasPendingTodo = todos.some((todo) => todo.status === "pending" || todo.status === "in_progress");
-    }
     if (category === "edit") {
       hasEdit = true;
       ranVerifyAfterEdit = false;

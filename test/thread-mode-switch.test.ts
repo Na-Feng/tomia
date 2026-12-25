@@ -1,6 +1,6 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { AsyncQueue } from "../src/adapters/util.js";
 import { AntigravityAdapter, resolveAntigravityMode } from "../src/adapters/antigravity.js";
@@ -8,7 +8,7 @@ import { PiAdapter } from "../src/adapters/pi.js";
 import { loadConfig } from "../src/config.js";
 import { Logger } from "../src/log.js";
 import { ThreadManager } from "../src/threads.js";
-import { buildHotUpdatePatch, resolveNextModeReminder, resolveConfigureTarget } from "../src/thread-utils.js";
+import { buildHotUpdatePatch, normalizeThreadRecord, resolveConfigureTarget } from "../src/thread-utils.js";
 import type { EngineAdapter, EngineEvent, SessionSpec, ThreadRecord } from "../src/types.js";
 import { cleanup, commitConfig, makeOrchestrator, makeRepo, waitFor, writePipeline } from "./helpers.js";
 
@@ -52,54 +52,21 @@ async function setup(hot: boolean) {
   return { root, paths, db, prompts, specs, patches, createManager, setReject: (value: boolean) => { reject = value; } };
 }
 
-for (const hot of [true, false]) test(`plan to code restores access and reminder with hot update=${hot}`, async () => {
-  const ctx = await setup(hot);
+test("legacy persisted plan interaction_mode normalizes cleanly to code and hot-update skips unchanged routed models", async () => {
+  const ctx = await setup(true);
   const threads = ctx.createManager();
   try {
-    const thread = await threads.create({ engine: "claude-code", project_root: ctx.root, workspace_mode: "project", interaction_mode: "plan", model: "m1" });
-    rmSync(resolve(ctx.paths.runtime, "tmp"), { recursive: true, force: true });
-    await threads.send(thread.id, { text: "plan this" });
-    await waitFor(() => threads.get(thread.id).thread.status === "IDLE");
-    assert.match(ctx.prompts[0]!, /Mode: PLAN/);
-    assert.equal(existsSync(resolve(ctx.paths.runtime, "tmp")), false, "planning must skip Git snapshot capture");
-    const configured = await threads.configure(thread.id, { engine: "claude-code", interaction_mode: "code", model: "m1" });
-    assert.equal(configured.thread.pending_mode_reminder, "code");
-    assert.deepEqual(ctx.patches[0], { access: "write" });
-    await threads.send(thread.id, { text: "implement" });
-    await waitFor(() => threads.get(thread.id).thread.status === "IDLE");
-    assert.match(ctx.prompts[1]!, /Read-only PLAN mode has ended/);
-    assert.equal(threads.get(thread.id).thread.pending_mode_reminder, undefined);
-    if (!hot) assert.equal(ctx.specs.at(-1)?.access, "write");
-  } finally { await threads.shutdown(); ctx.db.close(); }
-});
+    const created = await threads.create({ engine: "claude-code", project_root: ctx.root, workspace_mode: "project", interaction_mode: "code", model: "m1" });
+    const legacy = { ...created, interaction_mode: "plan" } as unknown as ThreadRecord;
+    ctx.db.put("thread", created.id, legacy);
+    assert.equal(threads.get(created.id).thread.interaction_mode, "code");
+    assert.equal(normalizeThreadRecord(legacy, ctx.root).interaction_mode, "code");
+    assert.equal(existsSync(ctx.paths.state), true);
 
-test("mode reminder survives manager restart and rejected delivery", async () => {
-  const ctx = await setup(false);
-  let threads = ctx.createManager();
-  try {
-    const created = await threads.create({ engine: "claude-code", interaction_mode: "plan", project_root: ctx.root, workspace_mode: "project" });
-    await threads.send(created.id, { text: "plan" });
-    await waitFor(() => threads.get(created.id).thread.status === "IDLE");
-    await threads.configure(created.id, { engine: "claude-code", interaction_mode: "code" });
-    await threads.shutdown();
-    threads = ctx.createManager();
-    ctx.setReject(true);
-    await assert.rejects(threads.send(created.id, { text: "implement" }), /test rejection/);
-    assert.equal(threads.get(created.id).thread.pending_mode_reminder, "code");
-    ctx.setReject(false);
-    await threads.send(created.id, { text: "retry" });
-    await waitFor(() => threads.get(created.id).thread.status === "IDLE");
-    assert.match(ctx.prompts.at(-1)!, /Mode: CODE/);
-    assert.equal(threads.get(created.id).thread.pending_mode_reminder, undefined);
+    const thread = { engine: "pi", model: "provider/model", provider_source: "magpie", interaction_mode: "code", workspace_mode: "none" } as ThreadRecord;
+    const target = resolveConfigureTarget(thread, { engine: "pi", model: thread.model, provider_source: "magpie" }, "code");
+    assert.deepEqual(buildHotUpdatePatch(thread, target), { canHotUpdate: true, patch: {} });
   } finally { await threads.shutdown(); ctx.db.close(); }
-});
-
-test("unchanged routed models are omitted from access patch and unbound workspaces remain read-only", () => {
-  const thread = { engine: "pi", model: "provider/model", provider_source: "magpie", interaction_mode: "plan", workspace_mode: "none" } as ThreadRecord;
-  const target = resolveConfigureTarget(thread, { engine: "pi", model: thread.model, provider_source: "magpie" }, "code");
-  assert.deepEqual(buildHotUpdatePatch(thread, target), { canHotUpdate: true, patch: {} });
-  assert.equal(resolveNextModeReminder({ prevMode: "plan", nextMode: "code", hasPriorContext: false }), undefined);
-  assert.equal(resolveNextModeReminder({ prevMode: "plan", nextMode: "code", hasPriorContext: true }), "code");
 });
 
 test("Pi access transition with external MCP uses resume to register tools under the new access", async () => {

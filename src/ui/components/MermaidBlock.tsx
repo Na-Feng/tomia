@@ -1,12 +1,51 @@
-import { useCallback, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import mermaid from "mermaid";
 import { IconCheck, IconClose, IconCopy, IconExpand, IconImage, IconWarning } from "../icons";
 import { tokenizeCode } from "../codeHighlight";
+import { isMermaidErrorSvg } from "../markdown";
 import { useShikiLines } from "../shikiHighlight";
 import { Dialog, Tooltip } from "./Overlay";
 
 let lastThemeKey = "";
 let renderSeq = 0;
+let renderQueue: Promise<void> = Promise.resolve();
+const svgCache = new Map<string, string>();
+
+function cachedSvgGet(key: string): string | undefined {
+  const hit = svgCache.get(key);
+  if (hit === undefined) return undefined;
+  svgCache.delete(key);
+  svgCache.set(key, hit);
+  return hit;
+}
+
+function cachedSvgSet(key: string, value: string): void {
+  if (svgCache.size >= 100) svgCache.delete(svgCache.keys().next().value!);
+  svgCache.set(key, value);
+}
+
+function renderMermaidQueued(code: string): Promise<string> {
+  let resolveOut!: (svg: string) => void;
+  let rejectOut!: (err: unknown) => void;
+  const result = new Promise<string>((resolve, reject) => { resolveOut = resolve; rejectOut = reject; });
+  renderQueue = renderQueue.then(async () => {
+    const id = `tomia-mermaid-${++renderSeq}`;
+    try {
+      initMermaid();
+      const out = await mermaid.render(id, code);
+      if (isMermaidErrorSvg(out.svg)) {
+        rejectOut(new Error("图表语法有误，请检查 Mermaid 源码"));
+        return;
+      }
+      resolveOut(out.svg);
+    } catch (err) {
+      rejectOut(err);
+    } finally {
+      document.getElementById(id)?.remove();
+    }
+  });
+  return result;
+}
 
 function cssVar(name: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -84,33 +123,34 @@ export function MermaidBlock({ code, streaming }: { code: string; streaming?: bo
   const [zoom, setZoom] = useState(1);
   const [lightboxZoom, setLightboxZoom] = useState(1);
   const [fullscreen, setFullscreen] = useState(false);
-  const [svg, setSvg] = useState("");
+  const [svg, setSvg] = useState(() => (streaming ? "" : cachedSvgGet(`${themeKey}\0${code}`) ?? ""));
   const [failed, setFailed] = useState(false);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
   const seq = useRef(0);
-  const shikiSource = useShikiLines(code, "mermaid", streaming);
+  const shikiSource = useShikiLines(code, "mermaid", Boolean(streaming) || (view === "chart" && !failed));
 
-  const renderRef = useCallback((node: HTMLDivElement | null) => {
-    if (!node || streaming) return;
-    initMermaid();
+  useEffect(() => {
+    if (streaming) return;
+    const key = `${themeKey}\0${code}`;
+    const hit = cachedSvgGet(key);
+    if (hit) {
+      setSvg(hit);
+      setFailed(false);
+      setError("");
+      return;
+    }
     const ticket = ++seq.current;
-    const id = `tomia-mermaid-${++renderSeq}`;
-    void mermaid.render(id, code).then((out) => {
+    setFailed(false);
+    setError("");
+    void renderMermaidQueued(code).then((rendered) => {
+      cachedSvgSet(key, rendered);
       if (ticket !== seq.current) return;
-      if (out.svg.includes("error-text") || out.svg.includes("Syntax error in text")) {
-        document.getElementById(id)?.remove();
-        setSvg("");
-        setFailed(true);
-        setError("图表语法有误，请检查 Mermaid 源码");
-        return;
-      }
-      setSvg(out.svg);
+      setSvg(rendered);
       setFailed(false);
       setError("");
     }).catch((err: unknown) => {
       if (ticket !== seq.current) return;
-      document.getElementById(id)?.remove();
       setSvg("");
       setFailed(true);
       setError(err instanceof Error ? err.message : String(err));
@@ -197,7 +237,7 @@ export function MermaidBlock({ code, streaming }: { code: string; streaming?: bo
       {failed ? <div className="flex items-center gap-2 border-b border-[var(--border)] bg-[var(--warn-soft)] px-3 py-2 text-xs text-[var(--warn)]"><IconWarning size={14} /><span className="min-w-0 truncate">Mermaid 语法解析失败，已降级展示源码{error ? `：${error.split("\n")[0]}` : ""}</span></div> : null}
       {view === "chart" && !failed ? (
         <div className="overflow-auto p-4">
-          <div ref={renderRef} style={{ transform: `scale(${zoom})`, transformOrigin: "top center" }} dangerouslySetInnerHTML={{ __html: svg }} />
+          <div style={{ transform: `scale(${zoom})`, transformOrigin: "top center" }} dangerouslySetInnerHTML={{ __html: svg }} />
         </div>
       ) : (
         <pre className="overflow-x-auto p-4 text-ui leading-6"><code>{sourceBody}</code></pre>

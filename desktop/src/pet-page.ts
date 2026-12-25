@@ -431,7 +431,7 @@ export function renderPetPage(assets: PetPageAssets): string {
     if (moved) {
       api.dragEnd();
     } else {
-      api.focusTarget(current && current.targetThreadId);
+      api.focusTarget(current && current.targetThreadId, current && current.targetSourceId);
     }
   });
 
@@ -448,7 +448,7 @@ export function renderPetPage(assets: PetPageAssets): string {
   });
 
   bubble.addEventListener("click", () => {
-    api.focusTarget(current && current.targetThreadId);
+    api.focusTarget(current && current.targetThreadId, current && current.targetSourceId);
   });
 
   window.addEventListener("contextmenu", (event) => {

@@ -1,5 +1,5 @@
 import { TurnSnapshotBar, type TurnSnapshotSummary } from "./TurnSnapshotBar";
-import { Suspense, lazy, useCallback, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { IconGlobe,
   IconArrowDown, IconBranch, IconCheck, IconClose, IconCopy, IconFile, IconMention, IconRefresh, IconEdit, IconWarning,
 } from "../icons";
@@ -9,7 +9,7 @@ import { dispatchComposerCommand } from "../composerBridge";
 import { openArtifactInInspector, forkThread } from "../threadActions";
 import { shallowEqual, store, useWorkbenchSelector } from "../store";
 import { pushToast } from "../toast";
-import { extractTurnFileChanges } from "../turnInsights";
+import { extractLatestTodos, extractTurnFileChanges } from "../turnInsights";
 import { MarkdownView, type OpenSandboxHandler } from "./MarkdownView";
 import { buildConversationTurns, shouldShowOutline, type TurnSection } from "../outline";
 import { formatUserMessageText, parseUserMessageText } from "../messageUtils";
@@ -18,10 +18,11 @@ import { formatSnippetMeta, parsePastedContentBlocks, stripPastedMarkersForPlain
 import { Dialog, Tooltip, hasOpenLayer } from "./Overlay";
 import { isTurnActive } from "./ComposerStatus";
 import { ExecutionTraceBox, groupExecutionTraces, type TurnTimelineBlock } from "./ToolTimeline";
-import { resolvePendingApprovalQueue, type PendingApprovalQueue } from "../timelineUtils";
-import { AssistantImageGallery, LiveAssistantTail, LiveExecutionTraceBox, LiveTodoDock, LiveTurnFooter, PlanExecuteBar, TurnChangesStrip } from "./TurnInsightsBar";
+import { isTodoTool, resolvePendingApprovalQueue, type PendingApprovalQueue } from "../timelineUtils";
+import { AssistantImageGallery, LiveAssistantTail, LiveExecutionTraceBox, LiveTurnFooter, TurnChangesStrip, TurnChecklistCard } from "./TurnInsightsBar";
 import { NoticeRow } from "./ConversationNotices";
 import { AssistantReplyCardForItem } from "./AssistantReplyCard";
+import { turnMeasureKey, useConversationVirtualizer } from "../virtualTurns";
 const QuestionCard = lazy(() => import("./QuestionCard").then((m) => ({ default: m.QuestionCard })));
 const ApprovalCard = lazy(() => import("./ApprovalCard").then((m) => ({ default: m.ApprovalCard })));
 const ConversationOutline = lazy(() => import("./ConversationOutline").then((m) => ({ default: m.ConversationOutline })));
@@ -118,10 +119,24 @@ export function ConversationPane({
   const [scrolledUp, setScrolledUp] = useState(false);
   const [selectedQuote, setSelectedQuote] = useState<string>("");
   const baselineSeq = useRef<{ thread?: string; seq?: number }>({});
+  const spyRefreshRef = useRef<(() => void) | null>(null);
+  const turnActiveNow = isTurnActive(thread);
+  const turnActiveRef = useRef(turnActiveNow);
+  turnActiveRef.current = turnActiveNow;
 
   const structure = useMemo(() => buildConversationTurns(items), [items]);
   const { leading, turns } = structure;
   const pendingQueue = useMemo(() => resolvePendingApprovalQueue(items), [items]);
+  const virtual = useConversationVirtualizer({
+    threadId: thread?.id,
+    turns,
+    collapsedTurns,
+    initialScrollTop: thread?.id ? savedScrollTop.get(thread.id) : undefined,
+    scrollRef,
+    autoFollowRef,
+  });
+  const virtualHandleScrollRef = useRef(virtual.handleScroll);
+  virtualHandleScrollRef.current = virtual.handleScroll;
 
   if (thread && baselineSeq.current.thread !== thread.id) baselineSeq.current = { thread: thread.id };
   if (thread && state.loadedItems && baselineSeq.current.seq === undefined) {
@@ -134,6 +149,7 @@ export function ConversationPane({
     if (turns.length > prevTurnCount) {
       autoFollowRef.current = true;
       if (scrolledUp) setScrolledUp(false);
+      virtual.scrollToBottom();
     }
     setPrevTurnCount(turns.length);
   }
@@ -160,16 +176,24 @@ export function ConversationPane({
     }
     autoFollowRef.current = false;
     setScrolledUp(true);
-    window.requestAnimationFrame(() => {
-      document.getElementById(anchorId)?.scrollIntoView({ behavior: "smooth", block: "start" });
-    });
+    const alreadyMounted = Boolean(document.getElementById(anchorId));
+    if (!alreadyMounted && turnSeq !== undefined) {
+      const idx = latestRef.current.turns.findIndex((t) => t.seq === turnSeq);
+      if (idx >= 0) virtual.scrollToTurnIndex(idx);
+    }
+    const scrollAndFlash = () => {
+      const target = document.getElementById(anchorId);
+      if (!target) return;
+      target.scrollIntoView({ behavior: alreadyMounted ? "smooth" : "auto", block: "start" });
+      flashTargetRef.current = target;
+      target.classList.add("flash-anchor");
+    };
     flashTargetRef.current?.classList.remove("flash-anchor");
     if (flashFrameRef.current !== undefined) window.cancelAnimationFrame(flashFrameRef.current);
     if (flashTimerRef.current !== undefined) window.clearTimeout(flashTimerRef.current);
     flashFrameRef.current = window.requestAnimationFrame(() => {
-      const target = document.getElementById(anchorId);
-      flashTargetRef.current = target;
-      target?.classList.add("flash-anchor");
+      if (alreadyMounted) scrollAndFlash();
+      else flashFrameRef.current = window.requestAnimationFrame(scrollAndFlash);
     });
     flashTimerRef.current = window.setTimeout(() => {
       flashTargetRef.current?.classList.remove("flash-anchor");
@@ -189,8 +213,17 @@ export function ConversationPane({
   function scrollToBottom() {
     autoFollowRef.current = true;
     setScrolledUp(false);
+    const jumpInstant = virtual.window.virtualized && virtual.window.endIndex < turns.length - 1;
+    virtual.scrollToBottom();
     const el = scrollRef.current;
-    if (el) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+    if (el) {
+      el.scrollTo({ top: el.scrollHeight, behavior: jumpInstant ? "auto" : "smooth" });
+      if (jumpInstant) {
+        window.requestAnimationFrame(() => {
+          if (autoFollowRef.current && scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+        });
+      }
+    }
   }
 
   function unlockAutoFollow() {
@@ -213,6 +246,7 @@ export function ConversationPane({
       autoFollowRef.current = false;
       setScrolledUp(true);
     }
+    virtual.handleScroll(el.scrollTop, el.clientHeight);
     setShowSticky(el.scrollTop > 48);
   }
 
@@ -229,6 +263,7 @@ export function ConversationPane({
     }
 
     let wasZeroHeight = node.clientHeight === 0;
+    if (node.clientHeight > 0) virtualHandleScrollRef.current(node.scrollTop, node.clientHeight);
     const containerObserver = new ResizeObserver(() => {
       if (wasZeroHeight && node.clientHeight > 0 && tid) {
         const top = savedScrollTop.get(tid);
@@ -237,6 +272,7 @@ export function ConversationPane({
           node.scrollTop = top;
         }
       }
+      if (node.clientHeight > 0) virtualHandleScrollRef.current(node.scrollTop, node.clientHeight);
       wasZeroHeight = node.clientHeight === 0;
     });
     containerObserver.observe(node);
@@ -247,10 +283,6 @@ export function ConversationPane({
       followFrame = window.requestAnimationFrame(() => {
         followFrame = undefined;
         if (autoFollowRef.current) node.scrollTop = node.scrollHeight;
-        const seq = latestRef.current.activeTurnSeq;
-        const section = seq === undefined ? null : contentRef.current?.querySelector(`[data-turn-seq="${seq}"]`);
-        const tall = section instanceof HTMLElement ? section.offsetHeight > node.clientHeight * 1.25 : false;
-        setActiveTurnTall((prev) => prev === tall ? prev : tall);
       });
     });
     if (contentRef.current) contentObserver.observe(contentRef.current);
@@ -341,9 +373,10 @@ export function ConversationPane({
       }
     };
     observeSpyTargets();
+    spyRefreshRef.current = observeSpyTargets;
     let spyFrame: number | undefined;
     const mutationObserver = new MutationObserver((mutations) => {
-      if (spyFrame !== undefined) return;
+      if (turnActiveRef.current || spyFrame !== undefined) return;
       if (mutations.some((m) => m.addedNodes.length > 0 || m.removedNodes.length > 0)) {
         spyFrame = window.requestAnimationFrame(() => {
           spyFrame = undefined;
@@ -376,6 +409,7 @@ export function ConversationPane({
       sentinelObserver.disconnect();
       spyObserver.disconnect();
       mutationObserver.disconnect();
+      spyRefreshRef.current = null;
       window.removeEventListener("keydown", onKeyDown);
       if (flashFrameRef.current !== undefined) window.cancelAnimationFrame(flashFrameRef.current);
       if (flashTimerRef.current !== undefined) window.clearTimeout(flashTimerRef.current);
@@ -384,6 +418,10 @@ export function ConversationPane({
       scrollRef.current = null;
     };
   }, [thread?.id]);
+
+  useEffect(() => {
+    if (!turnActiveNow) spyRefreshRef.current?.();
+  }, [turnActiveNow, turns.length, virtual.window.startIndex, virtual.window.endIndex]);
 
   if (!thread) return null;
 
@@ -486,67 +524,89 @@ export function ConversationPane({
         }}
         onTouchEnd={() => { touchYRef.current = undefined; }}
         style={{ overflowAnchor: "auto" }}
-        className="flex-1 overflow-y-auto px-6 md:px-12 pt-8 pb-12"
+        className="relative flex-1 overflow-y-auto px-6 md:px-12 pt-8 pb-12"
       >
         <div ref={contentRef} className="mx-auto flex w-full min-w-0 max-w-3xl flex-col gap-8">
           {groupExecutionTraces(leading.filter((item) => !pendingQueue.queuedSeqs.has(item.seq))).map((block, idx) => renderBlock(block, idx, false, false, undefined))}
-          {turns.map((turn, turnIndex) => {
-            const collapsed = collapsedTurns.has(turn.seq);
-            const fresh = turn.seq > baseline ? "animate-item-in" : "";
-            const isLastTurn = turnIndex === turns.length - 1;
-            const blocks = groupExecutionTraces(turn.bodyItems.filter((item) => !pendingQueue.queuedSeqs.has(item.seq)));
-            return (
-              <section key={turn.anchorId} id={turn.anchorId} data-turn-seq={turn.seq} className={`min-w-0 max-w-full scroll-mt-12 flex flex-col gap-5 not-first:mt-6 not-first:pt-6 not-first:border-t not-first:border-[var(--border)]/60 ${fresh}`}>
-                <TranscriptRow
-                  item={turn.userItem}
-                  threadId={thread.id}
-                  thread={thread}
-                  onPreviewImage={setLightbox}
-                  onOpenSandbox={openSandboxStable}
-                  onEditUserMessage={onEditUserMessage}
-                />
-                {collapsed ? (
-                  <div className="flex h-8 items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--panel-alt)]/70 px-3 text-xs text-[var(--muted)] surface-card">
-                    <span className="min-w-0 flex-1 truncate">
-                      已收起本轮回复{turn.toolCount > 0 ? ` · ${turn.toolCount} 步` : ""}{turn.headings.length > 0 ? ` · ${turn.headings.length} 节` : ""}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => toggleTurnCollapse(turn.seq)}
-                      className="shrink-0 rounded-md px-2 font-medium transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
+          {turns.length > 0 && (
+            <div ref={virtual.turnsWrapperRef} className="flex flex-col">
+              {virtual.window.topSpacerPx > 0 && <div aria-hidden="true" style={{ height: virtual.window.topSpacerPx }} />}
+              {turns.slice(virtual.window.startIndex, virtual.window.endIndex + 1).map((turn, sliceOffset) => {
+                const turnIndex = virtual.window.startIndex + sliceOffset;
+                const collapsed = collapsedTurns.has(turn.seq);
+                const measureKey = turnMeasureKey(turn.seq, collapsed);
+                const fresh = turn.seq > baseline ? "animate-item-in" : "";
+                const isLastTurn = turnIndex === turns.length - 1;
+                const turnTodos = extractLatestTodos(turn.bodyItems);
+                const blocks = groupExecutionTraces(turn.bodyItems.filter((item) => !pendingQueue.queuedSeqs.has(item.seq) && !isTodoTool(item)));
+                return (
+                  <div
+                    key={turn.anchorId}
+                    ref={virtual.window.virtualized ? (el) => virtual.measureTurn(turnIndex, measureKey, el) : undefined}
+                    className={turnIndex > 0 ? "pt-14" : undefined}
+                  >
+                    <section
+                      id={turn.anchorId}
+                      data-turn-seq={turn.seq}
+                      className={`min-w-0 max-w-full scroll-mt-12 flex flex-col gap-5 ${turnIndex > 0 ? "pt-6 border-t border-[var(--border)]/60" : ""} ${!virtual.window.virtualized && !isLastTurn && !collapsed ? "turn-section-history" : ""} ${fresh}`}
                     >
-                      展开本轮
-                    </button>
-                  </div>
-                ) : (
-                  <>
-                    {blocks.map((block, blockIndex) => renderBlock(block, blockIndex, isLastTurn, blockIndex === blocks.length - 1, turn))}
-                    {isLastTurn && turnActive && blocks.at(-1)?.type !== "trace" && (
-                      <LiveExecutionTraceBox items={[]} cwd={thread.cwd} threadId={thread.id} includeLiveThinking live onOpenFile={openFileInInspectorStable} />
-                    )}
-                    {isLastTurn && <LiveAssistantTail threadId={thread.id} onOpenFile={openFilePreviewStable} onPreviewImage={setLightbox} onOpenSandbox={openSandboxStable} />}
-                    {(!isLastTurn || !turnActive) && (
-                      <TurnChangesStrip
-                        files={extractTurnFileChanges(turn.bodyItems, thread.cwd)}
-                        onOpenFile={openFileInInspectorStable}
-                        onOpenDiff={() => store.showInspectorDiff()}
+                      <TranscriptRow
+                        item={turn.userItem}
+                        threadId={thread.id}
+                        thread={thread}
+                        onPreviewImage={setLightbox}
+                        onOpenSandbox={openSandboxStable}
+                        onEditUserMessage={onEditUserMessage}
                       />
-                    )}
-                    {isLastTurn && !turnActive && thread.interaction_mode === "plan" && !turn.hasError && turn.bodyItems.some((row) => row.kind === "assistant" && String(row.data.text ?? "").trim()) && (
-                      <PlanExecuteBar thread={thread} />
-                    )}
-                  </>
-                )}
-              </section>
-            );
-          })}
+                      {collapsed ? (
+                        <div className="flex h-8 items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--panel-alt)]/70 px-3 text-xs text-[var(--muted)] surface-card">
+                          <span className="min-w-0 flex-1 truncate">
+                            已收起本轮回复{turn.toolCount > 0 ? ` · ${turn.toolCount} 步` : ""}{turn.headings.length > 0 ? ` · ${turn.headings.length} 节` : ""}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => toggleTurnCollapse(turn.seq)}
+                            className="shrink-0 rounded-md px-2 font-medium transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
+                          >
+                            展开本轮
+                          </button>
+                        </div>
+                      ) : (
+                        <>
+                          {turnTodos && (
+                            <TurnChecklistCard
+                              snapshot={turnTodos}
+                              active={isLastTurn && turnActive}
+                              defaultOpen={isLastTurn || turnTodos.done < turnTodos.total}
+                            />
+                          )}
+                          {blocks.map((block, blockIndex) => renderBlock(block, blockIndex, isLastTurn, blockIndex === blocks.length - 1, turn))}
+                          {isLastTurn && turnActive && blocks.at(-1)?.type !== "trace" && (
+                            <LiveExecutionTraceBox items={[]} cwd={thread.cwd} threadId={thread.id} includeLiveThinking live onOpenFile={openFileInInspectorStable} />
+                          )}
+                          {isLastTurn && <LiveAssistantTail threadId={thread.id} onOpenFile={openFilePreviewStable} onPreviewImage={setLightbox} onOpenSandbox={openSandboxStable} />}
+                          {(!isLastTurn || !turnActive) && (
+                            <TurnChangesStrip
+                              files={extractTurnFileChanges(turn.bodyItems, thread.cwd)}
+                              onOpenFile={openFileInInspectorStable}
+                              onOpenDiff={() => store.showInspectorDiff()}
+                            />
+                          )}
+                        </>
+                      )}
+                    </section>
+                  </div>
+                );
+              })}
+              {virtual.window.bottomSpacerPx > 0 && <div aria-hidden="true" style={{ height: virtual.window.bottomSpacerPx }} />}
+            </div>
+          )}
 
           {turns.length === 0 && turnActive && (
             <LiveExecutionTraceBox items={[]} cwd={thread.cwd} threadId={thread.id} includeLiveThinking live onOpenFile={openFileInInspectorStable} />
           )}
           {turns.length === 0 && <LiveAssistantTail threadId={thread.id} onOpenFile={openFilePreviewStable} onPreviewImage={setLightbox} onOpenSandbox={openSandboxStable} />}
 
-          {turnActive && <LiveTodoDock items={turns.at(-1)?.bodyItems ?? items} />}
           {(turnActive || state.livePhase?.phase === "starting" || state.livePhase?.phase === "compacting") && <LiveTurnFooter thread={thread} items={items} />}
 
           <div ref={sentinelRef} className="h-px w-full shrink-0" aria-hidden="true" />

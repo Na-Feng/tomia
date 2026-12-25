@@ -81,6 +81,8 @@ export class SqliteConnection {
     this.onListenerError = options.onListenerError;
     this.path = path;
     this.raw = new DatabaseSync(path);
+    const pages = Number((this.raw.prepare("PRAGMA page_count").get() as { page_count?: number } | undefined)?.page_count ?? 0);
+    if (pages === 0) this.raw.exec("PRAGMA auto_vacuum = INCREMENTAL;");
     this.raw.exec("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;");
     this.currentSchemaVersion = this.migrate();
   }

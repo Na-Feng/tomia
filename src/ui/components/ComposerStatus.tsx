@@ -5,8 +5,7 @@ import { formatCacheUsageSummary as formatCacheUsageSummaryBase } from "../compo
 import { pathBaseName } from "../directoryPickerUtils";
 import { formatTokenCount } from "../formatUtils";
 import { shallowEqual, store, useWorkbenchSelector } from "../store";
-import { Collapse, Menu, Popover, Tooltip } from "./Overlay";
-import { TomiaMascot } from "./TomiaMascot";
+import { Collapse, Menu, Tooltip } from "./Overlay";
 
 const DirectoryPickerModal = lazy(() => import("./DirectoryPickerModal").then((m) => ({ default: m.DirectoryPickerModal })));
 
@@ -110,13 +109,14 @@ export function QueuedBar({ messages, onCancel, onPromote, idle, onResume }: {
   );
 }
 
-export function ModePermissionControls({ thread, onError, onSelected }: { thread: ThreadRecord | undefined; onError?: (message: string) => void; onSelected?: () => void }) {
+export function PermissionModeButton({ thread, onError }: { thread: ThreadRecord | undefined; onError?: (message: string) => void }) {
   const state = useWorkbenchSelector((s) => ({ draftInteractionMode: s.draftInteractionMode, draftPermissionMode: s.draftPermissionMode }), shallowEqual);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
   const interactionMode = thread ? (thread.interaction_mode ?? "code") : state.draftInteractionMode;
   const permissionMode: ThreadPermissionMode = thread ? (thread.permission_mode ?? "ask") : state.draftPermissionMode;
 
   function choose(mode: ThreadPermissionMode) {
-    onSelected?.();
     if (!thread) {
       store.setDraftPermissionMode(mode);
       return;
@@ -128,47 +128,7 @@ export function ModePermissionControls({ thread, onError, onSelected }: { thread
     });
   }
 
-  if (interactionMode === "plan" || interactionMode === "collab") return null;
-
-  return (
-    <div className="px-1 py-1">
-      <div className="px-2 pb-1 text-xs text-[var(--muted)]">执行权限</div>
-      <div className="space-y-1">
-        <button
-          type="button"
-          aria-pressed={permissionMode === "ask"}
-          onClick={() => choose("ask")}
-          className={`flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-xs font-medium transition-colors cursor-pointer ${permissionMode === "ask" ? "bg-[var(--panel-alt)] text-[var(--text)]" : "text-[var(--text-secondary)] hover:bg-[var(--hover)] hover:text-[var(--text)]"}`}
-        >
-          <TomiaMascot name="waiting" size={18} />
-          <span>询问</span>
-          <span className="ml-auto text-2xs font-mono tabular-nums text-[var(--muted)]">命令需确认</span>
-          {permissionMode === "ask" && <IconCheck size={12} className="shrink-0 text-[var(--accent)]" />}
-        </button>
-        <button
-          type="button"
-          aria-pressed={permissionMode === "auto"}
-          onClick={() => choose("auto")}
-          className={`flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-xs font-medium transition-colors cursor-pointer ${permissionMode === "auto" ? "bg-[var(--panel-alt)] text-[var(--text)]" : "text-[var(--text-secondary)] hover:bg-[var(--hover)] hover:text-[var(--text)]"}`}
-        >
-          <TomiaMascot name="shield" size={18} />
-          <span>自动</span>
-          <span className="ml-auto text-2xs font-mono tabular-nums text-[var(--muted)]">安全项免审</span>
-          {permissionMode === "auto" && <IconCheck size={12} className="shrink-0 text-[var(--accent)]" />}
-        </button>
-      </div>
-    </div>
-  );
-}
-
-export function PermissionModeButton({ thread, onError }: { thread: ThreadRecord | undefined; onError?: (message: string) => void }) {
-  const state = useWorkbenchSelector((s) => ({ draftInteractionMode: s.draftInteractionMode, draftPermissionMode: s.draftPermissionMode }), shallowEqual);
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const [open, setOpen] = useState(false);
-  const interactionMode = thread ? (thread.interaction_mode ?? "code") : state.draftInteractionMode;
-  const permissionMode: ThreadPermissionMode = thread ? (thread.permission_mode ?? "ask") : state.draftPermissionMode;
-
-  if (interactionMode === "plan" || interactionMode === "collab") return null;
+  if (interactionMode === "collab") return null;
 
   return (
     <>
@@ -187,9 +147,17 @@ export function PermissionModeButton({ thread, onError }: { thread: ThreadRecord
           <IconChevronDown size={12} className="shrink-0 text-[var(--muted)]" />
         </button>
       </Tooltip>
-      <Popover open={open} onClose={() => setOpen(false)} anchorRef={triggerRef} side="top" className="w-56 p-1">
-        <ModePermissionControls thread={thread} onError={onError} onSelected={() => setOpen(false)} />
-      </Popover>
+      <Menu
+        open={open}
+        onClose={() => setOpen(false)}
+        anchorRef={triggerRef}
+        side="top"
+        className="w-36"
+        items={[
+          { key: "ask", label: "询问", icon: <IconShieldAsk size={14} />, checked: permissionMode === "ask", onSelect: () => choose("ask") },
+          { key: "auto", label: "自动", icon: <IconShieldCheck size={14} className="text-[var(--ok)]" />, checked: permissionMode === "auto", onSelect: () => choose("auto") },
+        ]}
+      />
     </>
   );
 }
@@ -314,12 +282,12 @@ export function ComposerWorkspaceControls({ thread }: { thread: ThreadRecord | u
         onClose={() => setMenuOpen(false)}
         anchorRef={triggerRef}
         side="top"
-        className="w-52"
+        className="w-44"
         items={[
-          { key: "none", label: "自由对话", hint: "不绑定目录", icon: <IconChat size={14} />, checked: mode === "none", onSelect: () => store.setDraftMode("none") },
+          { key: "none", label: "自由对话", icon: <IconChat size={14} />, checked: mode === "none", onSelect: () => store.setDraftMode("none") },
           { key: "dir", label: ws ? "更换目录…" : "选择目录…", icon: <IconFolder size={14} />, onSelect: () => setPicking(true) },
-          { key: "project", label: "本地", hint: "直接修改目录", checked: mode === "project", onSelect: () => { if (ws) store.setDraftMode("project"); else setPicking(true); } },
-          { key: "worktree", label: "Worktree", hint: isCollab ? "Ensemble 模式严格串行原地执行，不创建 Worktree" : "独立分支隔离", icon: <IconBranch size={14} />, checked: mode === "worktree", disabled: !ws || !isGit || isCollab, onSelect: () => store.setDraftMode("worktree") },
+          { key: "project", label: "本地", checked: mode === "project", onSelect: () => { if (ws) store.setDraftMode("project"); else setPicking(true); } },
+          { key: "worktree", label: "Worktree", icon: <IconBranch size={14} />, checked: mode === "worktree", disabled: !ws || !isGit || isCollab, onSelect: () => store.setDraftMode("worktree") },
         ]}
       />
       {picking && (

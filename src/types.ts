@@ -339,6 +339,7 @@ export interface ThreadUsage {
 }
 
 import type { ImageGenerationToolHandlers } from "./image-service.js";
+import type { ExternalMcpServer } from "./discovery-types.js";
 export type { ImageGenerationToolHandlers } from "./image-service.js";
 
 export interface SessionSpec {
@@ -400,7 +401,7 @@ export type ThreadStatus = "IDLE" | "RUNNING" | "WAITING_APPROVAL" | "WAITING_IN
 
 export type ProviderSource = "native" | "magpie" | "custom";
 export type ProviderProtocol = "anthropic-messages" | "openai-responses" | "openai-chat";
-export type ThreadInteractionMode = "code" | "plan" | "fusion" | "collab";
+export type ThreadInteractionMode = "code" | "fusion" | "collab";
 export type ThreadPermissionMode = "ask" | "auto";
 export type WorkspaceMode = "project" | "worktree" | "none";
 
@@ -693,7 +694,6 @@ export interface ThreadRecord {
   worker_id: string;
   interaction_mode?: ThreadInteractionMode;
   permission_mode?: ThreadPermissionMode;
-  pending_mode_reminder?: "code" | "plan";
   engine_session_ref?: string;
   needs_context_handoff?: boolean;
   handoff_artifact_uri?: string;
@@ -777,59 +777,18 @@ export interface EngineSettingsRecord {
   default_image_model?: DefaultImageModelConfig;
 }
 
-export interface DiscoveredModel {
-  id: string;
-  label: string;
-  provider_id: string;
-  provider_label?: string;
-  is_routing_group?: boolean;
-  source: ProviderSource;
-  reasoning: boolean;
-  reasoning_levels: string[];
-  supports_image: boolean;
-  outputs_image?: boolean;
-  native_endpoints?: string[];
-  context_window?: number;
-  protocol?: ProviderProtocol;
-  compatible_engines?: EngineName[];
-}
-
-export interface EngineInstallHint {
-  command: string;
-  upgrade_command?: string;
-  docs_url: string;
-}
-
-export interface DiscoveredEngine {
-  engine: EngineName;
-  installed: boolean;
-  version?: string;
-  resolved_path?: string;
-  min_version?: string;
-  version_compatible?: boolean;
-  install_hint?: EngineInstallHint;
-  native_authenticated: boolean;
-  native_default_model?: string;
-  native_models?: DiscoveredModel[];
-  subscription_tier?: string;
-  auth_hint?: string;
-  capabilities: Record<string, unknown>;
-}
-
-export interface DiscoverySnapshot {
-  magpie: {
-    status: "online" | "offline_configured" | "not_found";
-    base_url: string;
-    version?: string;
-    configured_providers: Array<{ id: string; name: string; preset?: string }>;
-    models: DiscoveredModel[];
-  };
-  engines: DiscoveredEngine[];
-  detected_at: string;
-  partial?: boolean;
-  custom_providers?: SafeCustomProvider[];
-  engine_settings?: EngineSettingsRecord;
-}
+export type {
+  DiscoveredEngine,
+  DiscoveredMcpServer,
+  DiscoveredModel,
+  DiscoveredSkill,
+  DiscoveredSkillOrigin,
+  DiscoveredSkillSummary,
+  DiscoverySnapshot,
+  EngineInstallHint,
+  ExternalMcpOrigin,
+  ExternalMcpServer,
+} from "./discovery-types.js";
 
 export interface QueuedMessageSummary {
   id: string;
@@ -971,26 +930,6 @@ export interface ThreadExportResult {
   content: string;
 }
 
-export interface ExternalMcpServer {
-  name: string;
-  transport: "stdio" | "http" | "sse";
-  command?: string;
-  args?: string[];
-  env?: Record<string, string>;
-  cwd?: string;
-  url?: string;
-  headers?: Record<string, string>;
-  bearer_token_env_var?: string;
-  timeout_sec?: number;
-  source: string;
-}
 
-export interface DiscoveredSkill {
-  name: string;
-  description: string;
-  path: string;
-  source: ".tomia" | ".agents" | ".claude" | ".codex" | ".pi" | "global";
-  body: string;
-}
 
 

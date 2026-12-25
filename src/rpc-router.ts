@@ -37,6 +37,7 @@ import { TOMIA_VERSION } from "./version.js";
 import { validateRpcParams } from "./rpc-schema.js";
 import { processSupervisor } from "./process-supervisor.js";
 import type { CommandLog } from "./persistence/command-log.js";
+import { inspectStorageUsage, runStorageMaintenance } from "./persistence/maintenance.js";
 import type { DiscoverySnapshot } from "./types.js";
 import type { ContextAttachment, ApprovalRuleMatchKind, ApprovalRuleScope, CollabConfig, CustomModelConfig, EngineAdapter, EngineName, EngineSettingsRecord, FusionConfig, FusionOverrides, ImageAttachment, ProviderProtocol, ProviderSource, PipelineSpec, RememberRuleInput, RoleSpec, TaskBrief, ThreadInteractionMode, ThreadPermissionMode, CollabOverrides } from "./types.js";
 
@@ -49,7 +50,7 @@ const IDEMPOTENT_METHODS = new Set([
   "workspace.stash_push", "workspace.stash_apply", "workspace.stash_pop", "workspace.stash_drop", "workspace.worktree_prune", "thread.rewind_turn_changes",
   "workspace.recent.remove", "providers.save", "settings.engines.save", "collab.start",
   "thread.archive", "thread.archive_batch", "thread.restore", "thread.restore_batch",
-  "thread.delete", "thread.delete_batch", "thread.purge_archived", "diagnostics.log_level.set",
+  "thread.delete", "thread.delete_batch", "thread.purge_archived", "diagnostics.log_level.set", "storage.cleanup",
   "lan.enable", "lan.disable", "lan.pair_code.cancel", "lan.devices.revoke",
 ]);
 
@@ -350,7 +351,7 @@ export class RpcRouter {
         ...(maybeString(params.project_root) ? { project_root: maybeString(params.project_root) } : {}),
         workspace_mode: params.workspace_mode === "worktree" ? "worktree" : params.workspace_mode === "none" ? "none" : "project",
         ...(maybeString(params.title) ? { title: maybeString(params.title) } : {}),
-        ...(params.interaction_mode === "plan" || params.interaction_mode === "code" || params.interaction_mode === "collab" || params.interaction_mode === "fusion" ? { interaction_mode: params.interaction_mode as ThreadInteractionMode } : {}),
+        ...(params.interaction_mode === "code" || params.interaction_mode === "collab" || params.interaction_mode === "fusion" ? { interaction_mode: params.interaction_mode as ThreadInteractionMode } : {}),
         ...(params.permission_mode === "auto" || params.permission_mode === "ask" ? { permission_mode: params.permission_mode as ThreadPermissionMode } : {}),
         ...(params.collab_overrides && typeof params.collab_overrides === "object" ? { collab_overrides: params.collab_overrides as CollabOverrides } : {}),
         ...(params.fusion_overrides && typeof params.fusion_overrides === "object" ? { fusion_overrides: params.fusion_overrides as FusionOverrides } : {}),
@@ -368,7 +369,7 @@ export class RpcRouter {
         ...(maybeString(params.magpie_base_url) ? { magpie_base_url: maybeString(params.magpie_base_url) } : {}),
         ...(maybeString(params.model) ? { model: maybeString(params.model) } : {}),
         ...(maybeString(params.effort) ? { effort: maybeString(params.effort) } : {}),
-        ...(params.interaction_mode === "plan" || params.interaction_mode === "code" || params.interaction_mode === "collab" || params.interaction_mode === "fusion" ? { interaction_mode: params.interaction_mode as ThreadInteractionMode } : {}),
+        ...(params.interaction_mode === "code" || params.interaction_mode === "collab" || params.interaction_mode === "fusion" ? { interaction_mode: params.interaction_mode as ThreadInteractionMode } : {}),
         ...(params.permission_mode === "auto" || params.permission_mode === "ask" ? { permission_mode: params.permission_mode as ThreadPermissionMode } : {}),
         ...(params.collab_overrides && typeof params.collab_overrides === "object" ? { collab_overrides: params.collab_overrides as CollabOverrides } : {}),
         ...(params.fusion_overrides && typeof params.fusion_overrides === "object" ? { fusion_overrides: params.fusion_overrides as FusionOverrides } : {}),
@@ -452,7 +453,7 @@ export class RpcRouter {
         ...(maybeString(params.magpie_base_url) ? { magpie_base_url: maybeString(params.magpie_base_url) } : {}),
         ...(maybeString(params.model) ? { model: maybeString(params.model) } : {}),
         ...(maybeString(params.effort) ? { effort: maybeString(params.effort) } : {}),
-        ...(params.interaction_mode === "plan" || params.interaction_mode === "code" || params.interaction_mode === "collab" || params.interaction_mode === "fusion" ? { interaction_mode: params.interaction_mode as ThreadInteractionMode } : {}),
+        ...(params.interaction_mode === "code" || params.interaction_mode === "collab" || params.interaction_mode === "fusion" ? { interaction_mode: params.interaction_mode as ThreadInteractionMode } : {}),
         ...(params.permission_mode === "auto" || params.permission_mode === "ask" ? { permission_mode: params.permission_mode as ThreadPermissionMode } : {}),
       });
     }
@@ -468,7 +469,7 @@ export class RpcRouter {
       const { thread } = ctx.threads.get(threadId);
       const attachments = Array.isArray(params.attachments) ? params.attachments as ContextAttachment[] : [];
       const assistants = Array.isArray(params.assistants) ? params.assistants.filter((id): id is string => typeof id === "string" && id.length > 0) : [];
-      if (assistants.length > 0 && (thread.interaction_mode ?? "code") === "collab") throw new Error("Ensemble 模式不支持唤起助手，请切换到编码、规划或 Tandem 模式");
+      if (assistants.length > 0 && (thread.interaction_mode ?? "code") === "collab") throw new Error("Ensemble 模式不支持唤起助手，请切换到编码或 Tandem 模式");
       const input = {
         text: typeof params.text === "string" ? params.text : "",
         ...(Array.isArray(params.images) ? { images: params.images as ImageAttachment[] } : {}),
@@ -627,6 +628,60 @@ export class RpcRouter {
         logLevel: ctx.log.getLevel(),
         doctor,
       });
+    }
+    if (method === "storage.summary") {
+      const hasBusy = ctx.threads.list().some((t) => t.status === "RUNNING" || t.status === "WAITING_APPROVAL" || t.status === "WAITING_INPUT");
+      return inspectStorageUsage({
+        db: ctx.db,
+        runtimeDir: ctx.paths.runtime,
+        artifactsDir: ctx.paths.artifacts,
+        logsDir: ctx.paths.logs,
+        statePath: ctx.paths.state,
+        keepEvents: 2000,
+        artifactGraceMs: 60 * 60 * 1000,
+        tempGraceMs: hasBusy ? 24 * 60 * 60 * 1000 : 60 * 60 * 1000,
+      });
+    }
+    if (method === "storage.cleanup") {
+      const hasBusy = ctx.threads.list().some((t) => t.status === "RUNNING" || t.status === "WAITING_APPROVAL" || t.status === "WAITING_INPUT");
+      const tempGraceMs = hasBusy ? 24 * 60 * 60 * 1000 : 60 * 60 * 1000;
+      const inspectOpts = {
+        db: ctx.db,
+        runtimeDir: ctx.paths.runtime,
+        artifactsDir: ctx.paths.artifacts,
+        logsDir: ctx.paths.logs,
+        statePath: ctx.paths.state,
+        keepEvents: 2000,
+        artifactGraceMs: 60 * 60 * 1000,
+        tempGraceMs,
+      };
+      const before = inspectStorageUsage(inspectOpts);
+      const report = runStorageMaintenance({
+        db: ctx.db,
+        runtimeDir: ctx.paths.runtime,
+        artifactsDir: ctx.paths.artifacts,
+        log: ctx.log,
+        keepEvents: 2000,
+        dedupMaxAgeMs: 60 * 60 * 1000,
+        artifactGraceMs: 60 * 60 * 1000,
+        tempMaxAgeMs: tempGraceMs,
+        forceCompact: true,
+      });
+      const after = inspectStorageUsage(inspectOpts);
+      const freedTotalBytes = Math.max(0, before.total_bytes - after.total_bytes);
+      ctx.log.info("storage.cleanup.manual", {
+        before_bytes: before.total_bytes,
+        after_bytes: after.total_bytes,
+        freed_total_bytes: freedTotalBytes,
+        ...report,
+      });
+      return {
+        report,
+        before_bytes: before.total_bytes,
+        after_bytes: after.total_bytes,
+        freed_total_bytes: freedTotalBytes,
+        summary: after,
+      };
     }
     throw new Error(`Unknown RPC method: ${method}`);
   }

@@ -1,7 +1,7 @@
 import type { ThreadItemRecord, ThreadRecord } from "../types.js";
-import { toRelativeWorkspacePath, type TodoItem } from "../tool-meta.js";
+import { resolveTodoItems, toRelativeWorkspacePath, type TodoItem } from "../tool-meta.js";
 import type { TurnSection } from "./outline.js";
-import { isTodoTool, toolCategory } from "./timelineUtils.js";
+import { toolCategory } from "./timelineUtils.js";
 
 export interface TurnFileSummary {
   path: string;
@@ -57,16 +57,11 @@ export function extractTurnFileChanges(items: ThreadItemRecord[], cwd?: string):
 }
 
 export function extractLatestTodos(items: ThreadItemRecord[]): LatestTodoSnapshot | null {
-  for (let i = items.length - 1; i >= 0; i--) {
-    const item = items[i]!;
-    if (!isTodoTool(item)) continue;
-    const todos = (Array.isArray(item.data.todos) ? item.data.todos : []) as TodoItem[];
-    if (todos.length === 0) return null;
-    const done = todos.filter((todo) => todo.status === "completed").length;
-    const current = todos.find((todo) => todo.status === "in_progress") ?? todos.find((todo) => todo.status === "pending");
-    return { todos, done, total: todos.length, ...(current ? { current } : {}), running: item.data.status === "running" };
-  }
-  return null;
+  const resolved = resolveTodoItems(items);
+  if (!resolved) return null;
+  const done = resolved.todos.filter((todo) => todo.status === "completed").length;
+  const current = resolved.todos.find((todo) => todo.status === "in_progress") ?? resolved.todos.find((todo) => todo.status === "pending");
+  return { todos: resolved.todos, done, total: resolved.todos.length, ...(current ? { current } : {}), running: resolved.running };
 }
 
 function itemSearchText(item: ThreadItemRecord): string {

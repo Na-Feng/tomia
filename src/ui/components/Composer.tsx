@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useRef, useState } from "react";
 import { AssistantAvatar } from "./AssistantAvatar";
 import { AssistantPickerButton } from "./AssistantPickerPopover";
 import { AssistantStatusStrip } from "./AssistantStatusStrip";
-import { IconAdd, IconChevronDown, IconCheck, IconCollab, IconFile, IconFusion, IconImage, IconMention, IconModeCode, IconModePlan, IconDesktop, IconQueue, IconSend, IconSpinner, IconSteer, IconStop, IconThinking, iconForBrand } from "../icons";
+import { IconAdd, IconChevronDown, IconCheck, IconCollab, IconFile, IconFusion, IconMention, IconModeCode, IconDesktop, IconQueue, IconSend, IconSpinner, IconSteer, IconStop, IconThinking, iconForBrand } from "../icons";
 import { engineBrandSlug, modelBrandSlug } from "../../brands";
 import type { ImageAttachment, ThreadInteractionMode } from "../../types";
 import { uploadFileAttachment, uploadImage } from "../api";
@@ -372,7 +372,8 @@ export function Composer({
   }
 
   function cycleMode() {
-    const order: ThreadInteractionMode[] = isStandalone ? ["code", "plan"] : thread?.workspace_mode === "worktree" ? ["code", "plan", "fusion"] : ["code", "plan", "fusion", "collab"];
+    const order: ThreadInteractionMode[] = isStandalone ? ["code"] : thread?.workspace_mode === "worktree" ? ["code", "fusion"] : ["code", "fusion", "collab"];
+    if (order.length <= 1) return;
     const index = order.indexOf(interactionMode);
     selectMode(order[(index + 1) % order.length] ?? "code");
   }
@@ -510,14 +511,13 @@ export function Composer({
     if (thread) void store.interruptThread(thread.id);
   }
 
-  const ModeIcon = interactionMode === "collab" ? IconCollab : interactionMode === "fusion" ? IconFusion : interactionMode === "plan" ? IconModePlan : IconModeCode;
+  const ModeIcon = interactionMode === "collab" ? IconCollab : interactionMode === "fusion" ? IconFusion : IconModeCode;
   const modeOptions = [
-    { key: "code" as const, label: "编码", hint: "读写执行", icon: IconModeCode },
-    { key: "plan" as const, label: "规划", hint: "只读分析", icon: IconModePlan },
-    { key: "fusion" as const, label: "Tandem", hint: "主控 + 副手", icon: IconFusion, disabled: isStandalone },
-    { key: "collab" as const, label: "Ensemble", hint: "四角色全自动", icon: IconCollab, disabled: isStandalone || thread?.workspace_mode === "worktree" },
+    { key: "code" as const, label: "编码", hint: "", icon: IconModeCode },
+    { key: "fusion" as const, label: "Tandem", hint: "主副协同", icon: IconFusion, disabled: isStandalone },
+    { key: "collab" as const, label: "Ensemble", hint: "多角色", icon: IconCollab, disabled: isStandalone || thread?.workspace_mode === "worktree" },
   ];
-  const composerModeLabel = interactionMode === "collab" ? "Ensemble" : interactionMode === "fusion" ? "Tandem" : interactionMode === "plan" ? "规划" : "编码";
+  const composerModeLabel = interactionMode === "collab" ? "Ensemble" : interactionMode === "fusion" ? "Tandem" : "编码";
   const slashEntries = slashQuery !== null ? buildSlashEntries(slashQuery, slashSkills, Boolean(thread)) : [];
 
   return (
@@ -588,7 +588,7 @@ export function Composer({
                   >
                     <OptionIcon size={14} className="shrink-0 text-[var(--muted)]" />
                     <span className="min-w-0 flex-1 truncate">{option.label}</span>
-                    <span className="shrink-0 text-xs text-[var(--muted)]">{option.hint}</span>
+                    {option.hint && <span className="shrink-0 text-xs text-[var(--muted)]">{option.hint}</span>}
                     {interactionMode === option.key && <IconCheck size={14} className="shrink-0" />}
                   </button>
                 );
@@ -784,11 +784,10 @@ export function Composer({
                   onClose={() => setAttachMenu(false)}
                   anchorRef={attachButtonRef}
                   side="top"
-                  className="w-48"
+                  className="w-44"
                   items={[
-                    { key: "image", label: "上传图片", hint: imageUnsupported ? "不支持" : "粘贴/拖拽", icon: <IconImage size={14} />, disabled: imageUnsupported, onSelect: () => fileInputRef.current?.click() },
-                    { key: "upload", label: "上传文件（PDF/日志/文本）", hint: "≤10MB", icon: <IconFile size={14} />, onSelect: () => fileInputRef.current?.click() },
-                    { key: "file", label: "引用项目文件", hint: isStandalone ? "需绑定目录" : "@", icon: <IconMention size={14} />, disabled: isStandalone, onSelect: startMention },
+                    { key: "upload", label: imageUnsupported ? "上传文件" : "上传文件或图片", icon: <IconFile size={14} />, onSelect: () => fileInputRef.current?.click() },
+                    { key: "file", label: "引用项目文件", ...(isStandalone ? {} : { hint: "@" }), icon: <IconMention size={14} />, disabled: isStandalone, onSelect: startMention },
                   ]}
                 />
 
@@ -938,20 +937,22 @@ export function Composer({
           <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 px-3 py-2">
             <div className="flex min-w-0 flex-wrap items-center gap-1">
               <ComposerWorkspaceControls thread={thread} />
-              <Tooltip content={isRunning ? "回合进行中无法切换模式" : interactionMode === "collab" ? "Ensemble 模式 · 四角色全自动" : interactionMode === "fusion" ? "Tandem 模式 · 主控 Lead + 副手 Sidekick" : interactionMode === "plan" ? "规划模式 · 只读分析" : "编码模式 · 读写执行"} shortcut="⇧Tab">
-                <button
-                  ref={modeButtonRef}
-                  type="button"
-                  aria-disabled={isRunning}
-                  aria-label="切换编码 / 规划 / Tandem / Ensemble 模式"
-                  onClick={() => { if (!isRunning) setModeMenu((v) => !v); }}
-                  className={`flex h-7 items-center gap-2 rounded-lg px-2 text-xs font-medium transition-colors cursor-pointer aria-disabled:opacity-45 aria-disabled:cursor-not-allowed ${interactionMode === "plan" || interactionMode === "collab" || interactionMode === "fusion" ? "bg-[var(--panel)] text-[var(--text)] ring-1 ring-[var(--border-strong)]" : "text-[var(--text-secondary)] hover:bg-[var(--hover)] hover:text-[var(--text)]"}`}
-                >
-                  <ModeIcon size={14} className="shrink-0" />
-                  <span>{composerModeLabel}</span>
-                  <IconChevronDown size={12} className="shrink-0 text-[var(--muted)]" />
-                </button>
-              </Tooltip>
+              {!isStandalone && (
+                <Tooltip content={isRunning ? "回合进行中无法切换模式" : interactionMode === "collab" ? "Ensemble 模式 · 四角色全自动" : interactionMode === "fusion" ? "Tandem 模式 · 主控 Lead + 副手 Sidekick" : "编码模式 · 读写执行"} shortcut="⇧Tab">
+                  <button
+                    ref={modeButtonRef}
+                    type="button"
+                    aria-disabled={isRunning}
+                    aria-label="切换编码 / Tandem / Ensemble 模式"
+                    onClick={() => { if (!isRunning) setModeMenu((v) => !v); }}
+                    className={`flex h-7 items-center gap-2 rounded-lg px-2 text-xs font-medium transition-colors cursor-pointer aria-disabled:opacity-45 aria-disabled:cursor-not-allowed ${interactionMode === "collab" || interactionMode === "fusion" ? "bg-[var(--panel)] text-[var(--text)] ring-1 ring-[var(--border-strong)]" : "text-[var(--text-secondary)] hover:bg-[var(--hover)] hover:text-[var(--text)]"}`}
+                  >
+                    <ModeIcon size={14} className="shrink-0" />
+                    <span>{composerModeLabel}</span>
+                    <IconChevronDown size={12} className="shrink-0 text-[var(--muted)]" />
+                  </button>
+                </Tooltip>
+              )}
               <PermissionModeButton thread={thread} onError={setError} />
             </div>
             <div className="flex shrink-0 items-center gap-2 pr-1">

@@ -27,7 +27,8 @@ export async function captureWorkspaceSnapshot(cwd: string, runtime: string): Pr
     const indexPath = resolve(dir, `idx-${randomUUID()}`);
     const env = { GIT_INDEX_FILE: indexPath };
     try {
-      await git(cwd, ["add", "-A", "--", ".", ":(exclude).tomia/runtime"], env);
+      await git(cwd, ["add", "-A", "--", "."], env);
+      await git(cwd, ["rm", "-rf", "--cached", "--ignore-unmatch", "--", ".tomia/runtime"], env);
       const tree = await git(cwd, ["write-tree"], env);
       return `git:${tree}`;
     } finally {

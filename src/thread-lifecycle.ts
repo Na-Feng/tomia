@@ -93,7 +93,7 @@ export class ThreadLifecycleService {
       ...(input.effort ?? source.effort ? { effort: input.effort ?? source.effort } : {}),
       ...(source.workspace_mode === "none" ? {} : { project_root: source.project_root || source.cwd }),
       workspace_mode: source.workspace_mode === "none" ? "none" : "project",
-      interaction_mode: source.interaction_mode === "plan" ? "plan" : source.interaction_mode === "fusion" ? "fusion" : "code",
+      interaction_mode: source.interaction_mode === "fusion" ? "fusion" : "code",
       permission_mode: source.permission_mode ?? "ask",
       ...(source.interaction_mode === "fusion" && source.fusion_overrides ? { fusion_overrides: source.fusion_overrides } : {}),
       title: input.title?.trim() || `${source.title} (分支)`,
@@ -174,6 +174,7 @@ export class ThreadLifecycleService {
     }
     this.options.db.transaction(() => {
       this.options.db.deleteThreadItems(threadId);
+      this.options.db.eventStore.deleteForThread(threadId);
       deleteThreadTurnSnapshots(this.options.db, threadId);
       this.options.db.clearThreadQueue(threadId);
       for (const approval of this.options.db.list<{ id: string; worker_id?: string }>("approval")) {
@@ -312,7 +313,7 @@ export class ThreadLifecycleService {
       ...(input.effort ?? source.effort ? { effort: input.effort ?? source.effort } : {}),
       ...(source.workspace_mode === "none" ? {} : { project_root: source.project_root || source.cwd }),
       workspace_mode: source.workspace_mode === "none" ? "none" : "project",
-      interaction_mode: source.interaction_mode === "plan" ? "plan" : source.interaction_mode === "fusion" ? "fusion" : "code",
+      interaction_mode: source.interaction_mode === "fusion" ? "fusion" : "code",
       permission_mode: source.permission_mode ?? "ask",
       ...(source.interaction_mode === "fusion" && source.fusion_overrides ? { fusion_overrides: source.fusion_overrides } : {}),
       title: input.title?.trim() || `${source.title} (交接)`,

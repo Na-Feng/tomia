@@ -234,6 +234,14 @@ export function looksLikeMermaid(code: string): boolean {
   return MERMAID_HEADER_RE.test(firstLine);
 }
 
+export function isMermaidErrorSvg(svg: string): boolean {
+  if (!svg || !svg.includes("<svg")) return true;
+  const body = svg.replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, "");
+  return /aria-roledescription=["']error["']/i.test(body)
+    || /\bclass=["'][^"']*\berror-text\b[^"']*["']/i.test(body)
+    || body.includes("Syntax error in text");
+}
+
 export function isAsciiDiagram(code: string): boolean {
   const lines = code.split("\n");
   if (lines.length < 2) return false;

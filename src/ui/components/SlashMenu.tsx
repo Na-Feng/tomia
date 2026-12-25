@@ -1,4 +1,4 @@
-import { IconBranch, IconFile, IconModeCode, IconModePlan, IconCollab, IconNewThread, IconRetry, IconSearch, IconCheck } from "../icons";
+import { IconBranch, IconFile, IconFusion, IconModeCode, IconCollab, IconNewThread, IconRetry, IconSearch, IconCheck } from "../icons";
 import type { SlashEntry } from "../slashUtils";
 
 function entryIcon(entry: SlashEntry): React.ReactNode {
@@ -8,7 +8,7 @@ function entryIcon(entry: SlashEntry): React.ReactNode {
     case "handoff": return <IconBranch size={14} />;
     case "fork": return <IconBranch size={14} />;
     case "export": return <IconFile size={14} />;
-    case "mode": return entry.payload.mode === "plan" ? <IconModePlan size={14} /> : entry.payload.mode === "collab" ? <IconCollab size={14} /> : <IconModeCode size={14} />;
+    case "mode": return entry.payload.mode === "collab" ? <IconCollab size={14} /> : entry.payload.mode === "fusion" ? <IconFusion size={14} /> : <IconModeCode size={14} />;
     case "perm": return <IconCheck size={14} />;
     case "new": return <IconNewThread size={14} />;
     default: return <IconSearch size={14} />;

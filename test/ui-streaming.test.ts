@@ -221,6 +221,12 @@ test("subscribeNowTick shares buckets advances time and fully unsubscribes", asy
 
 
 import { groupExecutionTraces, summarizeTraceHeader, truncateParamPreview } from "../src/ui/timelineUtils.js";
+import { buildTurnLayout, computeVirtualWindow, turnMeasureKey } from "../src/ui/virtualTurns.js";
+import { mergeLoadedThreadItems } from "../src/ui/storeEvents.js";
+import {
+  closeIdleThreadTabs, closeOtherThreadTabs, closeThreadTab, openThreadTab, pruneThreadTabs, togglePinThreadTab,
+} from "../src/ui/threadTabs.js";
+import type { ThreadRecord } from "../src/types.js";
 
 test("groupExecutionTraces folds process steps but keeps interactive items outside", () => {
   const items: ThreadItemRecord[] = [];
@@ -285,6 +291,11 @@ test("summarizeTraceHeader computes counts duration running and clamped summary"
   assert.equal(approval.latestSummary, "已拒绝操作");
   const shell = summarizeTraceHeader([{ seq: 2, thread_id: "t", kind: "tool", data: { name: "Bash", command: "x".repeat(500), status: "done" }, created_at: "" }]);
   assert.ok(shell.latestSummary.length <= 120);
+  const spanned = summarizeTraceHeader([
+    { seq: 1, thread_id: "t", kind: "thinking", data: { text: "check", duration_ms: 4000 }, created_at: "2026-01-01T00:00:04.000Z" },
+    { seq: 2, thread_id: "t", kind: "tool", data: { name: "Bash", command: "npm test", status: "done", started_at: "2026-01-01T00:00:10.500Z", duration_ms: 1500 }, created_at: "2026-01-01T00:00:10.500Z" },
+  ]);
+  assert.equal(spanned.totalDurationMs, 12000);
 });
 
 test("truncateParamPreview clamps long spaceless strings within budget", () => {
@@ -295,6 +306,98 @@ test("truncateParamPreview clamps long spaceless strings within budget", () => {
   assert.equal(truncateParamPreview(long, 120).length, 120);
   assert.equal(truncateParamPreview("  a   b\n\nc  "), "a b c");
   assert.equal(truncateParamPreview("short"), "short");
+});
+
+test("conversation virtualizer skips short threads and maintains exact spacer geometry on long threads", () => {
+  const makeItems = (turnCount: number): ThreadItemRecord[] => {
+    const out: ThreadItemRecord[] = [];
+    for (let i = 0; i < turnCount; i++) {
+      out.push({ seq: i * 2 + 1, thread_id: "t", kind: "user", data: { text: `Question ${i}` }, created_at: "" });
+      out.push({ seq: i * 2 + 2, thread_id: "t", kind: "assistant", data: { text: `Answer ${i}\n`.repeat(10), completed: true }, created_at: "" });
+    }
+    return out;
+  };
+  const shortTurns = buildConversationTurns(makeItems(6)).turns;
+  const shortLayout = buildTurnLayout(shortTurns, new Map(), new Set());
+  const shortWin = computeVirtualWindow({ layout: shortLayout, scrollTop: 0, viewportHeight: 800 });
+  assert.equal(shortWin.virtualized, false);
+  assert.equal(shortWin.startIndex, 0);
+  assert.equal(shortWin.endIndex, 5);
+
+  const longTurns = buildConversationTurns(makeItems(80)).turns;
+  const measured = new Map<string, number>([
+    [turnMeasureKey(longTurns[0]!.seq, false), 420],
+    [turnMeasureKey(longTurns[1]!.seq, true), 92],
+  ]);
+  const collapsed = new Set<number>([longTurns[1]!.seq]);
+  const layout = buildTurnLayout(longTurns, measured, collapsed);
+  assert.equal(layout.heights[0], 420);
+  assert.equal(layout.heights[1], 92);
+
+  for (const scrollTop of [0, Math.floor(layout.totalHeight / 2), Number.POSITIVE_INFINITY]) {
+    const win = computeVirtualWindow({ layout, scrollTop, viewportHeight: 800, overscanPx: 600 });
+    assert.equal(win.virtualized, true);
+    assert.ok(win.endIndex - win.startIndex + 1 < longTurns.length, "must mount only a bounded window");
+    const renderedHeight = layout.heights.slice(win.startIndex, win.endIndex + 1).reduce((a, b) => a + b, 0);
+    assert.equal(win.topSpacerPx + renderedHeight + win.bottomSpacerPx, layout.totalHeight);
+    if (!Number.isFinite(scrollTop)) assert.equal(win.endIndex, longTurns.length - 1);
+  }
+});
+
+test("mergeLoadedThreadItems preserves newer in-flight SSE items and key updates on stale thread.get", () => {
+  const serverItems: ThreadItemRecord[] = [
+    { seq: 1, thread_id: "t", kind: "user", data: { text: "hi" }, created_at: "" },
+    { seq: 2, thread_id: "t", kind: "tool", item_key: "tool:1", data: { status: "running" }, created_at: "" },
+  ];
+  const inflight: ThreadItemRecord[] = [
+    { seq: 2, thread_id: "t", kind: "tool", item_key: "tool:1", data: { status: "done" }, created_at: "" },
+    { seq: 3, thread_id: "t", kind: "assistant", item_key: "turn:1:seg:0", data: { text: "latest reply", completed: true }, created_at: "" },
+  ];
+  const merged = mergeLoadedThreadItems(serverItems, inflight);
+  assert.equal(merged.length, 3);
+  assert.equal(merged[1]?.data.status, "done");
+  assert.equal(merged[2]?.data.text, "latest reply");
+});
+
+test("thread tabs preserve order, evict oldest idle beyond cap, protect pinned/busy, and switch to neighbor on close", () => {
+  const mkThread = (id: string, status: ThreadRecord["status"] = "IDLE"): ThreadRecord => ({
+    id, title: id, engine: "codex", status, cwd: "/repo", base_commit: "HEAD", workspace_mode: "project", worker_id: `w-${id}`,
+    created_at: "", updated_at: "",
+  });
+  const threads = [
+    mkThread("t1", "IDLE"),
+    mkThread("t2", "RUNNING"),
+    mkThread("t3", "IDLE"),
+    mkThread("t4", "IDLE"),
+    mkThread("t5", "ARCHIVED"),
+  ];
+  let tabs = openThreadTab([], "t1", threads, 100, 3);
+  tabs = openThreadTab(tabs, "t2", threads, 200, 3);
+  tabs = openThreadTab(tabs, "t3", threads, 300, 3);
+  tabs = togglePinThreadTab(tabs, "t1");
+  assert.equal(tabs[0]?.id, "t1");
+  assert.equal(tabs[0]?.pinned, true);
+
+  // Opening t4 exceeds cap=3: t1 is pinned, t2 is RUNNING, so t3 (oldest idle) must be evicted.
+  tabs = openThreadTab(tabs, "t4", threads, 400, 3);
+  assert.deepEqual(tabs.map((t) => t.id), ["t1", "t2", "t4"]);
+
+  // Re-opening t1 updates timestamp without changing visual order.
+  tabs = openThreadTab(tabs, "t1", threads, 500, 3);
+  assert.deepEqual(tabs.map((t) => t.id), ["t1", "t2", "t4"]);
+
+  // Closing active t2 moves focus to right neighbor t4.
+  const closed = closeThreadTab(tabs, "t2", "t2");
+  assert.deepEqual(closed.tabs.map((t) => t.id), ["t1", "t4"]);
+  assert.equal(closed.nextActiveId, "t4");
+
+  // Pruning removes archived/deleted threads.
+  assert.deepEqual(pruneThreadTabs([...closed.tabs, { id: "t5", lastActiveAt: 600 }], threads).map((t) => t.id), ["t1", "t4"]);
+
+  // Close others keeps target + pinned; close idle keeps active + pinned + busy.
+  const withAll = openThreadTab(openThreadTab(closed.tabs, "t2", threads, 700, 5), "t3", threads, 800, 5);
+  assert.deepEqual(closeOtherThreadTabs(withAll, "t3").map((t) => t.id), ["t1", "t3"]);
+  assert.deepEqual(closeIdleThreadTabs(withAll, threads, "t4").map((t) => t.id), ["t1", "t4", "t2"]);
 });
 
 

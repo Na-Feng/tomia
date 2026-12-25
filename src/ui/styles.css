@@ -479,6 +479,11 @@ kbd {
   background: var(--bg);
 }
 
+.turn-section-history {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 320px;
+}
+
 .welcome-stage-bg:has([data-composer-input]:focus) .hero-idle,
 .hero-banner:hover .hero-idle { opacity: 0; }
 .welcome-stage-bg:has([data-composer-input]:focus) .hero-typing,
@@ -990,8 +995,18 @@ kbd {
 .desktop-drag-region textarea,
 .desktop-drag-region select,
 .desktop-drag-region a,
-.desktop-drag-region [role="button"] {
+.desktop-drag-region [role="button"],
+.desktop-drag-region [role="tab"],
+.desktop-no-drag {
   -webkit-app-region: no-drag;
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 .dialog-layer,

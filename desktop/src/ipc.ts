@@ -6,6 +6,8 @@ import type {
 
 export interface DesktopIpcContext {
   connectionForSender(sender: WebContents): WindowConnectionMeta | undefined;
+  windowForSender?(sender: WebContents): BrowserWindow | undefined;
+  focusSender?(sender: WebContents): void;
   openConnectionManager(): void;
   switchConnection(id: string, newWindow?: boolean): void | Promise<void>;
   getUpdateState?: () => DesktopUpdateState | undefined;
@@ -15,7 +17,7 @@ export interface DesktopIpcContext {
   setUpdateAutoDownload?: (enabled: boolean) => DesktopUpdateState | void;
   setTheme?: (theme: DesktopThemeMode) => void;
   requestAttention?: (sender: WebContents, level: DesktopAttentionLevel) => boolean;
-  setBadge?: (count: number) => boolean;
+  setBadge?: (sender: WebContents, count: number) => boolean;
   openNotificationSettings?: () => Promise<boolean> | boolean;
   openLogsDir?: () => Promise<boolean> | boolean;
   exportDiagnostics?: (sender: WebContents, input?: DesktopExportDiagnosticsInput) => Promise<DesktopExportDiagnosticsResult>;
@@ -30,7 +32,7 @@ export function registerDesktopIpc(context: DesktopIpcContext): void {
       properties: ["openDirectory"] as ["openDirectory"],
       ...(typeof defaultPath === "string" && defaultPath ? { defaultPath } : {}),
     };
-    const window = BrowserWindow.fromWebContents(event.sender);
+    const window = context.windowForSender?.(event.sender) ?? BrowserWindow.fromWebContents(event.sender);
     const result = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options);
     return result.canceled ? null : result.filePaths[0] ?? null;
   });
@@ -51,54 +53,60 @@ export function registerDesktopIpc(context: DesktopIpcContext): void {
   });
 
   ipcMain.handle("desktop:notify", (event, payload) => {
+    requireConnection(event, context);
     if (!isNotifyPayload(payload)) throw new Error("notification payload requires title and body");
     if (!Notification.isSupported()) return false;
     const sender = event.sender;
     const notification = new Notification({ title: payload.title, body: payload.body });
     notification.on("click", () => {
-      const window = BrowserWindow.fromWebContents(sender);
+      const window = context.windowForSender?.(sender) ?? BrowserWindow.fromWebContents(sender);
       if (!window || window.isDestroyed()) return;
       if (window.isMinimized()) window.restore();
       window.show();
       window.focus();
+      context.focusSender?.(sender);
       const target: DesktopFocusTarget = {
         ...(payload.threadId ? { threadId: payload.threadId } : {}),
         ...(payload.runId ? { runId: payload.runId } : {}),
         ...(payload.taskId ? { taskId: payload.taskId } : {}),
       };
       if (target.threadId || target.runId || target.taskId) {
-        window.webContents.send("desktop:focus-target", target);
+        sender.send("desktop:focus-target", target);
       }
-      if (payload.threadId) window.webContents.send("desktop:focus-thread", payload.threadId);
+      if (payload.threadId) sender.send("desktop:focus-thread", payload.threadId);
     });
     notification.show();
     return true;
   });
 
   ipcMain.handle("desktop:request-attention", (event, level) => {
+    requireConnection(event, context);
     if (level !== null && level !== "informational" && level !== "critical") {
       throw new Error(`Invalid attention level: ${String(level)}`);
     }
     return context.requestAttention?.(event.sender, level) ?? false;
   });
 
-  ipcMain.handle("desktop:set-badge", (_event, count) => {
+  ipcMain.handle("desktop:set-badge", (event, count) => {
+    requireConnection(event, context);
     if (typeof count !== "number" || !Number.isFinite(count) || count < 0) {
       throw new Error(`Invalid badge count: ${String(count)}`);
     }
-    return context.setBadge?.(Math.min(999, Math.trunc(count))) ?? false;
+    return context.setBadge?.(event.sender, Math.min(999, Math.trunc(count))) ?? false;
   });
 
   ipcMain.handle("desktop:open-notification-settings", async () => {
     return await context.openNotificationSettings?.() ?? false;
   });
 
-  ipcMain.handle("desktop:open-connection-manager", () => {
+  ipcMain.handle("desktop:open-connection-manager", (event) => {
+    requireConnection(event, context);
     context.openConnectionManager();
     return true;
   });
 
-  ipcMain.handle("desktop:switch-connection", async (_event, id, newWindow) => {
+  ipcMain.handle("desktop:switch-connection", async (event, id, newWindow) => {
+    requireConnection(event, context);
     if (typeof id !== "string" || !id.trim()) throw new Error("connection id must be a non-empty string");
     await context.switchConnection(id, newWindow === true);
     return true;
@@ -161,9 +169,15 @@ function isExportInput(value: unknown): value is DesktopExportDiagnosticsInput {
 }
 
 function requireLocalConnection(event: IpcMainInvokeEvent, context: DesktopIpcContext): WindowConnectionMeta {
+  const meta = requireConnection(event, context);
+  if (meta.kind !== "local") throw new Error("Native file manager actions are only available for local connections");
+  return meta;
+}
+
+function requireConnection(event: IpcMainInvokeEvent, context: DesktopIpcContext): WindowConnectionMeta {
+  if (event.senderFrame !== event.sender.mainFrame) throw new Error("Desktop IPC is only available to the main frame");
   const meta = context.connectionForSender(event.sender);
   if (!meta) throw new Error("Unknown desktop window connection");
-  if (meta.kind !== "local") throw new Error("Native file manager actions are only available for local connections");
   return meta;
 }
 

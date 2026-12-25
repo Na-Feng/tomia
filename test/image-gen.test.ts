@@ -468,10 +468,10 @@ test("Permissions, Pi tools, Claude preTool, prompts, and tool metadata support 
     const deniedHook = await preTool(claudeState, { hook_event_name: "PreToolUse", tool_name: "mcp__tomia__generate_image", tool_input: { prompt: "cat", save_path: "cat.png" } });
     assert.equal((deniedHook as { hookSpecificOutput?: { permissionDecision?: { behavior?: string } } }).hookSpecificOutput?.permissionDecision?.behavior, "deny");
 
-    // 4. Pi tool selection & hot-swap preserves image tools when configured
-    assert.deepEqual(selectPiToolNames("interactive", false, true), ["artifact_get", "ask_user", "list_image_models", "generate_image"]);
-    assert.deepEqual(selectPiToolNames("fusion:lead", true, true), ["artifact_get", "ask_user", "sidekick_run", "list_image_models", "generate_image"]);
-    assert.deepEqual(selectPiToolNames("assistant", false, true), ["artifact_get", "ask_user", "list_image_models", "generate_image"]);
+    // 4. Pi tool selection & hot-swap preserves image tools and update_plan when configured
+    assert.deepEqual(selectPiToolNames("interactive", false, true), ["artifact_get", "ask_user", "update_plan", "list_image_models", "generate_image"]);
+    assert.deepEqual(selectPiToolNames("fusion:lead", true, true), ["artifact_get", "ask_user", "update_plan", "sidekick_run", "list_image_models", "generate_image"]);
+    assert.deepEqual(selectPiToolNames("assistant", false, true), ["artifact_get", "ask_user", "update_plan", "list_image_models", "generate_image"]);
 
     const pi = new PiAdapter();
     const toolSets: string[][] = [];

@@ -114,8 +114,12 @@ export class Database {
     });
   }
 
-  listThreadItems(threadId: string, sinceSeq = 0, limit = 500): ThreadItemRecord[] {
+  listThreadItems(threadId: string, sinceSeq = 0, limit?: number): ThreadItemRecord[] {
     return this.threadStore.list(threadId, sinceSeq, limit);
+  }
+
+  getThreadItemByKey(threadId: string, itemKey: string): ThreadItemRecord | undefined {
+    return this.threadStore.getByKey(threadId, itemKey);
   }
 
   listThreadQueue(threadId: string): PersistedQueueItem[] {

@@ -8,7 +8,9 @@ import { client, methods, ndJsonStream } from "@agentclientprotocol/sdk";
 import { resolveAgyBinary } from "./adapters/acp-shared.js";
 import { ENGINE_MIN_VERSIONS, engineInstallHint, findSystemBinary, isVersionCompatible } from "./adapters/engine-binaries.js";
 import { isKnownImageModelId } from "./image-gen.js";
+import { discoverSafeExternalMcpServers } from "./external-mcp.js";
 import { prepareSpawnCommand } from "./platform.js";
+import { discoverGlobalSkills } from "./skills.js";
 import { TOMIA_VERSION } from "./version.js";
 import type { DiscoveredEngine, DiscoveredModel, DiscoverySnapshot, EngineAdapter, EngineName, EngineSettingsRecord, SafeCustomProvider } from "./types.js";
 
@@ -33,9 +35,25 @@ export async function discoverEnvironment(options: DiscoverOptions): Promise<Dis
     probeMagpie(baseUrl, magpieDir),
     probeEngines(options.adapters, home, options.engineSettings, options.runtimeDir, options.forceRefresh),
   ]);
+  const mcp_servers = discoverSafeExternalMcpServers({
+    home,
+    ...(options.xdgConfigHome ? { xdgConfigHome: options.xdgConfigHome } : {}),
+  });
+  const skills = discoverGlobalSkills({
+    force: Boolean(options.forceRefresh),
+    home,
+    ...(options.xdgConfigHome ? { xdgConfigHome: options.xdgConfigHome } : {}),
+  }).map((skill) => ({
+    name: skill.name,
+    description: skill.description,
+    path: skill.path,
+    ...(skill.origin ? { origin: skill.origin } : {}),
+  }));
   return {
     magpie,
     engines,
+    mcp_servers,
+    skills,
     detected_at: new Date().toISOString(),
     ...(options.customProviders ? { custom_providers: options.customProviders } : {}),
     ...(options.engineSettings ? { engine_settings: options.engineSettings } : {}),

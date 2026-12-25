@@ -294,6 +294,20 @@ export function applyCodexNotification(state: { turnId?: string; retryAttempt?: 
       } else if (isToolItem(item)) {
         state.events.push({ type: "tool.completed", name: String(item.type), output: item, ...(item.id ? { toolCallId: String(item.id) } : {}) });
       }
+    } else if (method === "turn/plan/updated") {
+      const rawPlan = Array.isArray(value.plan) ? value.plan : [];
+      const plan = rawPlan
+        .filter((entry): entry is RecordValue => Boolean(entry && typeof entry === "object"))
+        .map((entry) => ({
+          step: String(entry.step ?? entry.content ?? entry.title ?? "").trim(),
+          status: String(entry.status ?? "pending"),
+        }))
+        .filter((entry) => entry.step.length > 0);
+      if (plan.length > 0) {
+        const explanation = typeof value.explanation === "string" && value.explanation.trim() ? value.explanation.trim() : undefined;
+        state.events.push({ type: "tool.started", name: "update_plan", toolCallId: "plan", input: { plan, ...(explanation ? { explanation } : {}) } });
+        state.events.push({ type: "tool.completed", name: "update_plan", toolCallId: "plan", output: { ok: true } });
+      }
     } else if (method === "thread/compacted") {
       state.events.push({ type: "context.compacted" });
     } else if (method === "thread/tokenUsage/updated") {
@@ -450,8 +464,8 @@ export function buildCodexThreadParams(spec: SessionSpec): RecordValue {
     model: spec.model ?? null,
     approvalPolicy: spec.access === "read_only" ? "never" : "on-request",
     sandbox: spec.access === "read_only" ? "read-only" : "workspace-write",
-    baseInstructions: spec.systemPrompt,
-    developerInstructions: null,
+    baseInstructions: null,
+    developerInstructions: spec.systemPrompt || null,
     ...(mcpServers ? { config: { mcp_servers: mcpServers } } : {}),
   };
 }

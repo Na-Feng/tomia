@@ -575,7 +575,7 @@ export class AssistantManager {
     if (event.type === "tool.completed") {
       const key = (event.toolCallId && run.openToolsById.get(event.toolCallId)) || `assistant:${run.record.id}:tool:${++run.toolSeq}`;
       if (event.toolCallId) run.openToolsById.delete(event.toolCallId);
-      const existing = this.options.db.listThreadItems(thread.id).find((row) => row.item_key === key);
+      const existing = this.options.db.getThreadItemByKey(thread.id, key);
       this.options.db.upsertThreadItemWithEvent(thread.id, key, "tool", {
         ...(existing?.data ?? { name: event.name, summary: event.name }),
         ...extractToolCompleteMeta(event.name, event.output, existing?.data ?? {}, thread.cwd),
@@ -636,7 +636,7 @@ export class AssistantManager {
   }
 
   private isReadOnly(thread: ThreadRecord, assistant: AssistantRecord): boolean {
-    return assistant.access === "read_only" || (thread.interaction_mode ?? "code") === "plan" || thread.workspace_mode === "none";
+    return assistant.access === "read_only" || thread.workspace_mode === "none";
   }
 
   private accumulateUsage(run: ActiveRun, usage: Usage): void {

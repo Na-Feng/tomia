@@ -44,4 +44,13 @@ export class EventStore {
     const row = this.connection.raw.prepare("SELECT COALESCE(MAX(seq),0) AS seq FROM events").get() as { seq: number };
     return Number(row.seq);
   }
+
+  deleteForThread(threadId: string): number {
+    const maxSeq = this.latestSeq();
+    if (maxSeq <= 0) return 0;
+    const res = this.connection.raw
+      .prepare("DELETE FROM events WHERE seq < ? AND type LIKE 'thread.%' AND json_extract(payload, '$.thread_id') = ?")
+      .run(maxSeq, threadId);
+    return Number(res.changes ?? 0);
+  }
 }

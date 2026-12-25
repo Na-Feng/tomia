@@ -637,7 +637,7 @@ export class FusionManager {
     turn: ActiveTurn,
     opts: { status: "running" | "done" | "blocked" | "interrupted" | "error"; reused?: boolean; result?: FusionDelegationResult; durationMs?: number; error?: string },
   ): void {
-    const existing = this.options.db.listThreadItems(thread.id).find((row) => row.item_key === turn.itemKey);
+    const existing = this.options.db.getThreadItemByKey(thread.id, turn.itemKey);
     const reused = existing?.data.reused_session !== undefined ? Boolean(existing.data.reused_session) : Boolean(opts.reused);
     const briefLine = turn.brief.replace(/\s+/g, " ").trim().slice(0, 140);
     this.options.db.upsertThreadItemWithEvent(thread.id, turn.itemKey, "notice", {

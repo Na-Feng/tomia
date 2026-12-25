@@ -1,4 +1,4 @@
-import type { BrowserWindow, Session } from "electron";
+import type { Session, WebContents } from "electron";
 import type { ConnectionStore } from "./connections.js";
 import { verifyHttpsConnection } from "./https-client.js";
 import { fingerprintsMatch, mergeLanRoutes, pairLanHost, parseLanPairUri, resolveBestLanRoute, sha256Hex } from "./lan-client.js";
@@ -82,8 +82,8 @@ export function bindPinnedCertificateVerifier(
   });
 }
 
-export async function applyPreparedTargetToWindow(window: BrowserWindow, target: PreparedWindowTarget): Promise<void> {
-  const ses = window.webContents.session;
+export async function applyPreparedTargetToContents(contents: WebContents, target: PreparedWindowTarget): Promise<void> {
+  const ses = contents.session;
   if (target.pinnedLan) bindPinnedCertificateVerifier(ses, target.pinnedLan);
   if (target.injectToken) {
     await ses.cookies.set({

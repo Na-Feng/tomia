@@ -81,26 +81,25 @@ export function Sidebar({ onCloseMobile, onOpenSettings, onPreloadSettings, onOp
   const [connList, setConnList] = useState<DesktopConnectionSummary[]>([]);
   const connBtnRef = useRef<HTMLButtonElement | null>(null);
   const [showAllRuns, setShowAllRuns] = useState(false);
-  const [threadFilter, setThreadFilter] = useState<"all" | "active">("all");
   const desktop = getDesktopBridge();
   const unreadSet = useMemo(() => new Set(state.unreadCompletedThreadIds), [state.unreadCompletedThreadIds]);
+  const currentThreadId = state.activeKind === "thread" ? state.activeThreadId : null;
   const attention = useMemo(() => summarizeThreadAttention(state.threads), [state.threads]);
-  const hasAttention = attention.waiting.length > 0 || attention.running.length > 0;
-  const effectiveFilter = hasAttention ? threadFilter : "all";
+  const backgroundRunning = useMemo(
+    () => attention.running.filter((t) => t.id !== currentThreadId),
+    [attention.running, currentThreadId],
+  );
 
   const groupedThreads = useMemo(() => {
-    const source = effectiveFilter === "active"
-      ? state.threads.filter((t) => t.status === "RUNNING" || t.status === "WAITING_APPROVAL" || t.status === "WAITING_INPUT")
-      : state.threads;
     const groups = new Map<string, ThreadRecord[]>();
-    for (const thread of source) {
+    for (const thread of state.threads) {
       const key = threadGroupKey(thread, state.project);
       const list = groups.get(key) ?? [];
       list.push(thread);
       groups.set(key, list);
     }
     return [...groups.entries()];
-  }, [state.threads, state.project, effectiveFilter]);
+  }, [state.threads, state.project]);
 
   const workspaceLabels = useMemo(
     () => disambiguateWorkspaceLabels(groupedThreads.map(([dirPath]) => dirPath).filter((p) => p !== "__standalone__" && p !== "默认目录")),
@@ -178,8 +177,18 @@ export function Sidebar({ onCloseMobile, onOpenSettings, onPreloadSettings, onOp
 
   function jumpToNextWaiting() {
     if (attention.waiting.length === 0) return;
-    const idx = attention.waiting.findIndex((t) => t.id === state.activeThreadId);
+    const idx = attention.waiting.findIndex((t) => t.id === currentThreadId);
     const next = attention.waiting[(idx + 1) % attention.waiting.length] ?? attention.waiting[0];
+    if (next) {
+      void store.selectThread(next.id);
+      onCloseMobile?.();
+    }
+  }
+
+  function jumpToNextRunning() {
+    if (attention.running.length === 0) return;
+    const idx = attention.running.findIndex((t) => t.id === currentThreadId);
+    const next = attention.running[(idx + 1) % attention.running.length] ?? attention.running[0];
     if (next) {
       void store.selectThread(next.id);
       onCloseMobile?.();
@@ -199,7 +208,7 @@ export function Sidebar({ onCloseMobile, onOpenSettings, onPreloadSettings, onOp
 
   return (
     <aside className="flex h-full w-68 shrink-0 flex-col border-r border-[var(--border)] bg-[var(--sidebar)] select-none" aria-label="Tomia 工作区侧栏">
-      <div className={`shrink-0 space-y-1 border-b border-[var(--border)] px-3 pb-3 desktop-drag-region ${desktop?.platform === "darwin" ? "pt-10" : "pt-3"}`}>
+      <div className={`shrink-0 space-y-1 border-b border-[var(--border)] px-3 pb-3 desktop-drag-region ${desktop?.platform === "darwin" && !desktop.workspaceTab ? "pt-10" : "pt-3"}`}>
         <div className="mb-2 flex h-8 items-center gap-2 px-1">
           <TomiaBrandMark size={20} />
           <span className="text-ui font-semibold tracking-tight text-[var(--text)]">Tomia</span>
@@ -416,35 +425,34 @@ export function Sidebar({ onCloseMobile, onOpenSettings, onPreloadSettings, onOp
       </div>
 
       <div className="shrink-0 space-y-1 border-t border-[var(--border)] px-3 py-3">
-        {hasAttention && (
-          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--panel)] px-3 py-2 mb-1">
-            {attention.waiting.length > 0 && (
-              <Tooltip content="跳至下一个待审批/待回答会话 (Alt+A)">
-                <button
-                  type="button"
-                  onClick={jumpToNextWaiting}
-                  className="flex h-6 items-center gap-2 rounded-full bg-[var(--warn-soft)] px-2 text-xs font-medium text-[var(--warn)] transition-opacity hover:opacity-85 cursor-pointer"
-                >
-                  <span className="h-1.5 w-1.5 rounded-full bg-[var(--warn)] animate-pulse" />
-                  <span>待处理 {attention.waiting.length}</span>
-                </button>
-              </Tooltip>
-            )}
-            {attention.running.length > 0 && (
-              <span className="flex h-6 items-center gap-1 rounded-full bg-[var(--link-soft)] px-2 text-xs font-medium text-[var(--link)]">
-                <RunningDots />
-                <span>运行 {attention.running.length}</span>
-              </span>
-            )}
+        {attention.waiting.length > 0 ? (
+          <Tooltip content="跳至下一个待审批/待回答会话 (Alt+A)">
             <button
               type="button"
-              onClick={() => setThreadFilter((v) => v === "all" ? "active" : "all")}
-              className={`ml-auto flex h-6 items-center rounded-md px-2 text-xs transition-colors cursor-pointer ${effectiveFilter === "active" ? "bg-[var(--panel-alt)] font-medium text-[var(--text)]" : "text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--text)]"}`}
+              onClick={jumpToNextWaiting}
+              className="flex h-8 w-full min-w-0 items-center gap-2 rounded-lg bg-[var(--warn-soft)] px-2 text-xs font-medium text-[var(--warn)] transition-opacity hover:opacity-90 cursor-pointer"
             >
-              {effectiveFilter === "active" ? "全部" : "仅看活跃"}
+              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--warn)] animate-pulse" />
+              <span className="min-w-0 truncate">
+                待确认 {attention.waiting.length}
+                {backgroundRunning.length > 0 ? ` · 后台运行 ${backgroundRunning.length}` : ""}
+              </span>
+              <span className="ml-auto shrink-0 text-2xs opacity-80">查看</span>
             </button>
-          </div>
-        )}
+          </Tooltip>
+        ) : backgroundRunning.length > 0 ? (
+          <Tooltip content="切换至后台运行中的会话 (Alt+A)">
+            <button
+              type="button"
+              onClick={jumpToNextRunning}
+              className="flex h-8 w-full min-w-0 items-center gap-2 rounded-lg bg-[var(--panel-alt)]/70 px-2 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
+            >
+              <RunningDots />
+              <span className="min-w-0 truncate">后台运行 {backgroundRunning.length}</span>
+              <span className="ml-auto shrink-0 text-2xs text-[var(--muted)]">切换</span>
+            </button>
+          </Tooltip>
+        ) : null}
         <SidebarUpdatePill fallbackVersion={state.appVersion ?? undefined} />
         <div className="flex h-8 items-center gap-1">
           {desktop ? (

@@ -1,5 +1,6 @@
 import type { ArtifactStore } from "./artifacts.js";
 import type { Database } from "./db.js";
+import { resolveTodoItems } from "./tool-meta.js";
 import { listWorkspaceChanges } from "./workspace.js";
 import type { CollabRunRecord, EngineAdapter, SessionHandle, ThreadItemRecord, ThreadRecord, WorkspaceFileChange } from "./types.js";
 
@@ -34,15 +35,7 @@ function formatEntry(entry: { role: "User" | "Assistant"; text: string }): strin
 }
 
 function latestTodos(items: ThreadItemRecord[]): TodoLine[] {
-  const source = [...items].reverse().find((item) => item.kind === "tool" && Array.isArray(item.data.todos));
-  if (!source) return [];
-  return (source.data.todos as unknown[]).map((raw) => {
-    if (typeof raw !== "object" || raw === null) return undefined;
-    const row = raw as Record<string, unknown>;
-    const content = [row.content, row.step, row.task, row.title].find((value): value is string => typeof value === "string" && value.trim().length > 0);
-    if (!content) return undefined;
-    return { content: content.trim(), status: String(row.status ?? "pending") };
-  }).filter((item): item is TodoLine => Boolean(item));
+  return resolveTodoItems(items)?.todos ?? [];
 }
 
 function collabSection(db: Database, thread: ThreadRecord, artifacts: ArtifactStore): string {

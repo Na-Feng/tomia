@@ -2,7 +2,7 @@ const { contextBridge, ipcRenderer } = require("electron");
 
 contextBridge.exposeInMainWorld("tomiaPet", {
   getState: () => ipcRenderer.invoke("pet:state"),
-  focusTarget: (threadId?: string) => ipcRenderer.invoke("pet:focus-target", threadId),
+  focusTarget: (threadId?: string, sourceId?: number) => ipcRenderer.invoke("pet:focus-target", threadId, sourceId),
   moveBy: (dx: number, dy: number) => ipcRenderer.send("pet:move-by", dx, dy),
   dragEnd: () => ipcRenderer.send("pet:drag-end"),
   openContextMenu: () => ipcRenderer.send("pet:context-menu"),
