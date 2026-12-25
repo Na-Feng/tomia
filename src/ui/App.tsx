@@ -48,12 +48,8 @@ export function DraftWelcomeStage({
 }) {
   return (
     <div className="welcome-stage-bg flex min-h-0 flex-1 overflow-y-auto px-6 py-12">
-      <div className="m-auto flex w-full max-w-3xl flex-col gap-8">
+      <div className="m-auto flex w-full max-w-3xl flex-col gap-6">
         <TomiaHeroBanner />
-        <div className="space-y-2 text-center">
-          <h1 className="text-xl font-semibold tracking-tight">开始一个新的开发会话</h1>
-          <p className="text-ui text-[var(--muted)]">选择目录或切换自由对话，输入需求或粘贴截图开始</p>
-        </div>
         <Composer variant="centered" externalDraft={externalDraft} onConsumedDraft={onConsumedDraft} />
       </div>
     </div>

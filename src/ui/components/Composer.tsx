@@ -85,6 +85,7 @@ export function Composer({
   const [dragging, setDragging] = useState(false);
   const [switching, setSwitching] = useState(false);
   const [configuring, setConfiguring] = useState(false);
+  const [compacting, setCompacting] = useState(false);
   const [effortMenu, setEffortMenu] = useState(false);
   const [modeMenu, setModeMenu] = useState(false);
   const [attachMenu, setAttachMenu] = useState(false);
@@ -144,6 +145,7 @@ export function Composer({
     setHistoryStash("");
     setSwitching(false);
     setConfiguring(false);
+    setCompacting(false);
     setEffortMenu(false);
     setModeMenu(false);
     setSelectedAssistants([]);
@@ -466,6 +468,19 @@ export function Composer({
     window.setTimeout(() => resizeTextarea(textareaRef.current), 0);
   }
 
+  async function handleCompact(focus?: string) {
+    if (!thread || isRunning || compacting) return;
+    setError(null);
+    setCompacting(true);
+    try {
+      await compactThread(thread.id, focus);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setCompacting(false);
+    }
+  }
+
   async function executeSlashEntry(entry: SlashEntry) {
     setSlashQuery(null);
     setError(null);
@@ -476,7 +491,11 @@ export function Composer({
         window.setTimeout(() => { resizeTextarea(textareaRef.current); textareaRef.current?.focus(); }, 0);
         return;
       }
-      if (payload.type === "clear") { clearComposerText(); return; }
+      if (payload.type === "clear") {
+        clearComposerText();
+        if (thread) store.startNewThreadDraft();
+        return;
+      }
       if (payload.type === "new") { store.startNewThreadDraft(); clearComposerText(); return; }
       if (payload.type === "mode") { await selectMode(payload.mode); clearComposerText(); return; }
       if (payload.type === "perm") {
@@ -486,9 +505,10 @@ export function Composer({
         return;
       }
       if (!thread) return;
+      const args = slashArgs() || undefined;
       clearComposerText();
-      if (payload.type === "compact") await compactThread(thread.id, slashArgs() || undefined);
-      else if (payload.type === "handoff") await handoffThread({ thread_id: thread.id, ...(slashArgs() ? { focus: slashArgs() } : {}) });
+      if (payload.type === "compact") await handleCompact(args);
+      else if (payload.type === "handoff") await handoffThread({ thread_id: thread.id, ...(args ? { focus: args } : {}) });
       else if (payload.type === "fork") await forkThread({ thread_id: thread.id });
       else if (payload.type === "export") await exportThreadDownload(thread.id, "markdown");
     } catch (err) {
@@ -599,7 +619,7 @@ export function Composer({
             </div>
           </Popover>
 
-          <Popover open={slashQuery !== null} onClose={() => setSlashQuery(null)} anchorRef={cardRef} side="top" matchWidth autoFocus={false} className="max-h-64 overflow-y-auto p-1">
+          <Popover open={slashQuery !== null} onClose={() => setSlashQuery(null)} anchorRef={cardRef} side="top" matchWidth autoFocus={false} maxHeight={280} className="overflow-y-auto p-1">
             {slashQuery !== null ? (
               <Suspense fallback={null}>
                 <SlashMenu entries={slashEntries} activeIndex={slashIndex} onSelect={(entry) => void executeSlashEntry(entry)} onHoverIndex={setSlashIndex} />
@@ -956,7 +976,14 @@ export function Composer({
               <PermissionModeButton thread={thread} onError={setError} />
             </div>
             <div className="flex shrink-0 items-center gap-2 pr-1">
-              <ContextUsage usage={thread?.usage} fallbackWindow={fallbackWindow} fusionUsage={thread?.fusion_usage} />
+              <ContextUsage
+                usage={thread?.usage}
+                fallbackWindow={fallbackWindow}
+                fusionUsage={thread?.fusion_usage}
+                onCompact={thread ? () => { void handleCompact(); } : undefined}
+                compacting={compacting}
+                compactDisabled={isRunning}
+              />
             </div>
           </div>
         </div>

@@ -523,33 +523,6 @@ kbd {
   animation: live-beam 1.6s ease-in-out infinite;
 }
 
-@keyframes running-dot {
-  0%, 80%, 100% { opacity: 0.28; transform: scale(0.75); }
-  40% { opacity: 1; transform: scale(1); }
-}
-
-.running-dots {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.running-dot {
-  width: 4px;
-  height: 4px;
-  border-radius: 9999px;
-  background: currentColor;
-  animation: running-dot 1.2s ease-in-out infinite;
-}
-
-.running-dot:nth-child(2) {
-  animation-delay: 0.16s;
-}
-
-.running-dot:nth-child(3) {
-  animation-delay: 0.32s;
-}
-
 .code-collapse-fade {
   background: var(--code-bg);
   opacity: 0.72;
@@ -781,6 +754,8 @@ kbd {
 .svg-anim .svg-pupil,
 .svg-anim .svg-shackle,
 .svg-anim .svg-prongs,
+.svg-anim .svg-magpie-wing,
+.svg-anim .svg-magpie-tail,
 .svg-anim .svg-person-front,
 .svg-anim .svg-person-back,
 .svg-anim .svg-divider-left,
@@ -806,6 +781,8 @@ kbd {
 .svg-anim .svg-bell-clapper { transform-origin: 50% -20%; }
 .svg-anim .svg-hand { transform-origin: 15% 85%; }
 .svg-anim .svg-folder-flap { transform-origin: 0% 100%; }
+.svg-anim .svg-magpie-wing { transform-origin: 85% 75%; }
+.svg-anim .svg-magpie-tail { transform-origin: 95% 5%; }
 
 .svg-anim .svg-draw {
   stroke-dasharray: 1;
@@ -861,6 +838,19 @@ kbd {
 @keyframes svg-prongs-tap {
   0%, 100% { transform: translateY(0); }
   45% { transform: translateY(1.6px); }
+}
+
+@keyframes svg-wing-flap {
+  0%, 100% { transform: rotate(0deg); }
+  30% { transform: rotate(-16deg) translateY(-0.5px); }
+  62% { transform: rotate(9deg); }
+  82% { transform: rotate(-6deg); }
+}
+
+@keyframes svg-tail-flick {
+  0%, 100% { transform: rotate(0deg); }
+  35% { transform: rotate(10deg); }
+  70% { transform: rotate(-5deg); }
 }
 
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
@@ -936,6 +926,11 @@ kbd {
 
   :is(button, a, label, summary, [role="button"], [role="tab"], [role="menuitem"]):hover .svg-anim .svg-prongs,
   .svg-anim:hover .svg-prongs { animation: svg-prongs-tap 420ms ease-in-out; }
+
+  :is(button, a, label, summary, [role="button"], [role="tab"], [role="menuitem"]):hover .svg-anim .svg-magpie-wing,
+  .svg-anim:hover .svg-magpie-wing { animation: svg-wing-flap 520ms ease-in-out; }
+  :is(button, a, label, summary, [role="button"], [role="tab"], [role="menuitem"]):hover .svg-anim .svg-magpie-tail,
+  .svg-anim:hover .svg-magpie-tail { animation: svg-tail-flick 520ms ease-in-out; }
 
   :is(button, a, label, summary, [role="button"], [role="tab"], [role="menuitem"]):hover .svg-anim .svg-person-front,
   .svg-anim:hover .svg-person-front { transform: translateX(-0.8px); }

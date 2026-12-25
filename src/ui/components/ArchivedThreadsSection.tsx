@@ -150,7 +150,6 @@ export function ArchivedThreadsSection({ onCloseMobile }: { onCloseMobile?: () =
           <CollapseCaret open={open} />
           <IconArchive size={12} className="shrink-0" />
           <span className="truncate">已归档</span>
-          {effectiveCount > 0 && <span className="shrink-0 text-2xs tabular-nums opacity-70">{effectiveCount}</span>}
         </button>
         {effectiveCount > 0 && (
           <div className={`flex shrink-0 items-center gap-0.5 transition-opacity ${open || selecting ? "opacity-100" : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"}`}>

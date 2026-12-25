@@ -63,6 +63,8 @@ export class DesktopPetController {
   private doneTimer: NodeJS.Timeout | undefined;
   private lookTimer: NodeJS.Timeout | undefined;
   private lastLookAngle: number | null = null;
+  private lastCursorX: number | null = null;
+  private lastCursorY: number | null = null;
   private lookDeadzonePx = 64;
   private lookAngles = 16;
   private registered = false;
@@ -274,12 +276,17 @@ export class DesktopPetController {
   private startLookTracking(): void {
     this.stopLookTracking();
     this.lastLookAngle = null;
+    this.lastCursorX = null;
+    this.lastCursorY = null;
     this.lookTimer = setInterval(() => {
       if (!this.window || this.window.isDestroyed() || !this.window.isVisible()) return;
+      const cursor = screen.getCursorScreenPoint();
+      if (cursor.x === this.lastCursorX && cursor.y === this.lastCursorY) return;
+      this.lastCursorX = cursor.x;
+      this.lastCursorY = cursor.y;
       const bounds = this.window.getBounds();
       const cx = bounds.x + bounds.width / 2;
       const cy = bounds.y + bounds.height - 56;
-      const cursor = screen.getCursorScreenPoint();
       const dx = cursor.x - cx;
       const dy = cursor.y - cy;
       const dist = Math.hypot(dx, dy);
@@ -287,13 +294,21 @@ export class DesktopPetController {
       if (dist >= this.lookDeadzonePx) {
         const deg = ((Math.atan2(dx, -dy) * 180) / Math.PI + 360) % 360;
         const step = 360 / this.lookAngles;
-        nextAngle = Math.round(deg / step) % this.lookAngles;
+        const candidate = Math.round(deg / step) % this.lookAngles;
+        if (this.lastLookAngle !== null && candidate !== this.lastLookAngle) {
+          const prevCenter = this.lastLookAngle * step;
+          let diff = Math.abs(deg - prevCenter);
+          if (diff > 180) diff = 360 - diff;
+          nextAngle = diff > step * 0.62 ? candidate : this.lastLookAngle;
+        } else {
+          nextAngle = candidate;
+        }
       }
       if (nextAngle !== this.lastLookAngle) {
         this.lastLookAngle = nextAngle;
         this.window.webContents.send("pet:look-angle", nextAngle);
       }
-    }, 100);
+    }, 33);
   }
 
   private stopLookTracking(): void {
@@ -302,6 +317,8 @@ export class DesktopPetController {
       this.lookTimer = undefined;
     }
     this.lastLookAngle = null;
+    this.lastCursorX = null;
+    this.lastCursorY = null;
   }
 
   public destroy(): void {

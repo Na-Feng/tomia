@@ -358,6 +358,15 @@ export const IconPlug = icon(
   undefined,
   "svg-anim",
 );
+export const IconMagpie = icon(
+  stroke("M5.5 10.25C7.25 12 10.25 11.75 11.65 9.5C12.5 8.15 12.5 6.1 11.75 4.65C11.05 3.35 9.35 3.2 8.45 4.35L7.1 6.15")
+  + stroke("M12.15 5.15 14.1 5.65 12.25 6.45")
+  + `<circle cx="10.35" cy="5.35" r="0.65" fill="currentColor" stroke="none"/>`
+  + stroke("M5.5 10.25 2 13.25", "svg-magpie-tail")
+  + stroke("M8.25 7.5C6.5 5.85 4.35 4.5 2.4 4.1C3.35 6.5 5.1 8.45 7.6 9.15", "svg-magpie-wing"),
+  undefined,
+  "svg-anim",
+);
 export const IconShortcut = icon(stroke("M6.25 6.25a1.75 1.75 0 1 0-2 2.7h7.5a1.75 1.75 0 1 0-2-2.7M6.25 9.75a1.75 1.75 0 1 1-2-2.7h7.5a1.75 1.75 0 1 1 2 2.7", "svg-draw"), undefined, "svg-anim");
 export const IconBell = icon(
   stroke("M4 7a4 4 0 0 1 8 0c0 2.4.75 3.6 1.5 4.25H2.5C3.25 10.6 4 9.4 4 7z", "svg-bell-body")

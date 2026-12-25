@@ -171,7 +171,8 @@ export function renderPetPage(assets: PetPageAssets): string {
   }
   :root[data-theme="dark"] .ground-shadow { background: rgba(0, 0, 0, 0.48); }
   .stage:active { cursor: grabbing; }
-  [data-mood="offline"] .stage { opacity: 0.72; }
+  .stage.dragging .ground-shadow { opacity: 0.32; transform: translateX(-50%) scale(0.72); }
+  [data-mood="offline"] .stage { opacity: 0.78; }
   [data-renderer="static"][data-mood="idle"] .stage { opacity: 0.96; animation: breathe 3.6s ease-in-out infinite; }
   [data-renderer="static"][data-mood="running"] .stage { opacity: 1; animation: working-wiggle 1.4s ease-in-out infinite; }
   [data-renderer="static"][data-mood="waiting"] .stage { opacity: 1; animation: alert-hop 1.9s ease-in-out infinite; }
@@ -193,14 +194,33 @@ export function renderPetPage(assets: PetPageAssets): string {
   [data-mood="done"] .halo { opacity: 0.26; background: var(--ok); }
   [data-mood="error"] .halo { opacity: 0.28; background: var(--err); }
 
+  .cat-rig {
+    position: absolute; inset: 0;
+    width: ${displayW}px; height: ${displayH}px;
+    pointer-events: none;
+    transform-origin: center bottom;
+    will-change: transform;
+    filter: var(--cat-filter);
+  }
+  [data-renderer="sprite"] .cat-rig[data-anim="idle"],
+  [data-renderer="sprite"] .cat-rig[data-anim="look"] { animation: sprite-breathe 3.4s ease-in-out infinite; }
+  [data-renderer="sprite"] .cat-rig[data-anim="hover"] { animation: sprite-hover 1.6s ease-in-out infinite; }
+  [data-renderer="sprite"] .cat-rig[data-anim="running"] { animation: sprite-work 0.68s ease-in-out infinite; }
+  [data-renderer="sprite"] .cat-rig[data-anim="waiting"] { animation: sprite-wait 2.1s ease-in-out infinite; }
+  [data-renderer="sprite"] .cat-rig[data-anim="done"] { animation: sprite-done 0.85s ease-in-out infinite; }
+  [data-renderer="sprite"] .cat-rig[data-anim="error"] { animation: sprite-error 0.9s ease-in-out infinite; }
+  [data-renderer="sprite"] .cat-rig[data-anim="offline"] { animation: sprite-sleep 4.2s ease-in-out infinite; }
+  [data-renderer="sprite"] .cat-rig[data-anim="pet"] { animation: sprite-pet 0.92s ease-in-out infinite; }
+  [data-renderer="sprite"] .cat-rig[data-anim="drag"] { transform-origin: 50% 18%; }
+
   .cat-sprite {
     position: absolute; inset: 0;
     width: ${displayW}px; height: ${displayH}px;
     background-repeat: no-repeat;
     background-position: 0px 0px;
     pointer-events: none;
-    filter: var(--cat-filter);
     image-rendering: auto;
+    will-change: opacity;
   }
   .cat-img {
     position: absolute; inset: 0;
@@ -252,8 +272,16 @@ export function renderPetPage(assets: PetPageAssets): string {
   @keyframes pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.45; transform: scale(0.85); } }
   @keyframes halo-pulse { 0%, 100% { transform: scale(0.96); } 50% { transform: scale(1.06); } }
   @keyframes float-heart { 0% { opacity: 0; transform: translate(-50%, 0) scale(0.6); } 25% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -26px) scale(1.1); } }
+  @keyframes sprite-breathe { 0%, 100% { transform: translate3d(0, 0, 0) scale(1, 1); } 50% { transform: translate3d(0, -1px, 0) scale(1.012, 0.99); } }
+  @keyframes sprite-hover { 0%, 100% { transform: translate3d(0, -1px, 0) scale(1.015); } 50% { transform: translate3d(0, -2.5px, 0) scale(1.022); } }
+  @keyframes sprite-work { 0%, 100% { transform: translate3d(0, 0, 0) rotate(0deg); } 25% { transform: translate3d(0, -1.6px, 0) rotate(-0.8deg); } 75% { transform: translate3d(0, -1.6px, 0) rotate(0.8deg); } }
+  @keyframes sprite-wait { 0%, 68%, 100% { transform: translate3d(0, 0, 0) scale(1, 1); } 78% { transform: translate3d(0, -4px, 0) scale(0.985, 1.02); } 88% { transform: translate3d(0, 0, 0) scale(1.02, 0.98); } }
+  @keyframes sprite-done { 0%, 100% { transform: translate3d(0, 0, 0) scale(1, 1); } 45% { transform: translate3d(0, -3.5px, 0) scale(1.018, 1.018); } }
+  @keyframes sprite-error { 0%, 65%, 100% { transform: translate3d(0, 0, 0); } 75% { transform: translate3d(-1.5px, 0, 0); } 85% { transform: translate3d(1.5px, 0, 0); } }
+  @keyframes sprite-sleep { 0%, 100% { transform: translate3d(0, 0, 0) scale(1, 1); } 50% { transform: translate3d(0, 0.5px, 0) scale(1.018, 0.982); } }
+  @keyframes sprite-pet { 0%, 100% { transform: translate3d(0, 0, 0) scale(1, 1); } 35% { transform: translate3d(0, 1px, 0) scale(1.03, 0.97); } 70% { transform: translate3d(0, -1px, 0) scale(0.99, 1.015); } }
   @media (prefers-reduced-motion: reduce) {
-    .stage, .halo, .dot { animation: none !important; }
+    .stage, .cat-rig, .halo, .dot { animation: none !important; }
   }
 </style>
 </head>
@@ -267,7 +295,10 @@ export function renderPetPage(assets: PetPageAssets): string {
       <div class="ground-shadow"></div>
       <div class="halo"></div>
       ${useSprite
-        ? `<div id="cat-sprite" class="cat-sprite" style="background-image:url('${sprite!.url}');background-size:${sprite!.manifest.columns * displayW}px ${sprite!.manifest.rows * displayH}px"></div>`
+        ? `<div id="cat-rig" class="cat-rig" data-anim="idle">
+        <div id="cat-sprite-a" class="cat-sprite" style="background-image:url('${sprite!.url}');background-size:${sprite!.manifest.columns * displayW}px ${sprite!.manifest.rows * displayH}px;opacity:1;z-index:2"></div>
+        <div id="cat-sprite-b" class="cat-sprite" style="background-image:url('${sprite!.url}');background-size:${sprite!.manifest.columns * displayW}px ${sprite!.manifest.rows * displayH}px;opacity:0;z-index:1"></div>
+      </div>`
         : `<img id="cat-idle" class="cat-img cat-idle" src="${idleSrc}" alt="Tomia" draggable="false" />
       <img id="cat-typing" class="cat-img cat-typing" src="${typingSrc}" alt="" draggable="false" />
       <img id="cat-waiting" class="cat-img cat-waiting" src="${waitingSrc}" alt="" draggable="false" />
@@ -286,7 +317,10 @@ export function renderPetPage(assets: PetPageAssets): string {
   const bubbleTitle = document.getElementById("bubble-title");
   const bubbleDetail = document.getElementById("bubble-detail");
   const stage = document.getElementById("stage");
-  const catSprite = document.getElementById("cat-sprite");
+  const catRig = document.getElementById("cat-rig");
+  const spriteA = document.getElementById("cat-sprite-a");
+  const spriteB = document.getElementById("cat-sprite-b");
+  const catSprite = Boolean(catRig && spriteA && spriteB);
   const catIdle = document.getElementById("cat-idle");
   const catTyping = document.getElementById("cat-typing");
   const badge = document.getElementById("badge");
@@ -296,7 +330,12 @@ export function renderPetPage(assets: PetPageAssets): string {
   const reducedMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   let current = null;
   let activeAnimMood = "idle";
+  let activeLayer = 0;
+  let lastBgPos = "";
+  let fadeTimer = null;
   let hoverActive = false;
+  let petActive = false;
+  let petTimer = null;
   let lookAngleIndex = null;
   let frameIndex = 0;
   let frameTimer = null;
@@ -306,13 +345,77 @@ export function renderPetPage(assets: PetPageAssets): string {
   let startScreenY = 0;
   let lastScreenX = 0;
   let lastScreenY = 0;
+  let dragTilt = 0;
+  let dragTargetTilt = 0;
+  let dragRaf = null;
 
-  function drawSpriteFrame(mood, col) {
+  function setSpritePos(pos, instant) {
+    if (!catSprite || pos === lastBgPos) return;
+    lastBgPos = pos;
+    if (fadeTimer !== null) {
+      window.clearTimeout(fadeTimer);
+      fadeTimer = null;
+    }
+    const front = activeLayer === 0 ? spriteA : spriteB;
+    const back = activeLayer === 0 ? spriteB : spriteA;
+    if (reducedMotion || instant) {
+      front.style.transition = "none";
+      front.style.backgroundPosition = pos;
+      front.style.opacity = "1";
+      front.style.zIndex = "2";
+      back.style.transition = "none";
+      back.style.opacity = "0";
+      back.style.zIndex = "1";
+      return;
+    }
+    back.style.transition = "none";
+    back.style.backgroundPosition = pos;
+    back.style.opacity = "0";
+    back.style.zIndex = "3";
+    front.style.transition = "none";
+    front.style.opacity = "1";
+    front.style.zIndex = "2";
+    void back.offsetWidth;
+    back.style.transition = "opacity 55ms linear";
+    back.style.opacity = "1";
+    activeLayer = activeLayer === 0 ? 1 : 0;
+    fadeTimer = window.setTimeout(() => {
+      fadeTimer = null;
+      front.style.transition = "none";
+      front.style.opacity = "0";
+      front.style.zIndex = "1";
+      back.style.zIndex = "2";
+    }, 62);
+  }
+
+  function stepDragPhysics() {
+    if (!catRig) { dragRaf = null; return; }
+    dragTargetTilt *= 0.84;
+    dragTilt += (dragTargetTilt - dragTilt) * 0.24;
+    if (!dragging && Math.abs(dragTilt) < 0.08 && Math.abs(dragTargetTilt) < 0.08) {
+      dragTilt = 0;
+      dragTargetTilt = 0;
+      catRig.style.transform = "";
+      dragRaf = null;
+      return;
+    }
+    const lift = dragging && moved ? -4 : 0;
+    catRig.style.transform = "translate3d(0," + lift + "px,0) rotate(" + dragTilt.toFixed(2) + "deg)";
+    dragRaf = window.requestAnimationFrame(stepDragPhysics);
+  }
+
+  function kickDragPhysics(dx) {
+    if (!catRig || reducedMotion) return;
+    dragTargetTilt = Math.max(-14, Math.min(14, dragTargetTilt + dx * 0.55));
+    if (dragRaf === null) dragRaf = window.requestAnimationFrame(stepDragPhysics);
+  }
+
+  function drawSpriteFrame(mood, col, instant) {
     if (!catSprite || !spriteManifest || !spriteManifest.states) return;
     const spec = spriteManifest.states[mood] || spriteManifest.states.idle;
     if (!spec) return;
     const safeCol = col % Math.max(1, spec.frames);
-    catSprite.style.backgroundPosition = (-safeCol * cellDisplayW) + "px " + (-spec.row * cellDisplayH) + "px";
+    setSpritePos((-safeCol * cellDisplayW) + "px " + (-spec.row * cellDisplayH) + "px", Boolean(instant));
   }
 
   function drawLookFrame(angleIdx) {
@@ -322,7 +425,7 @@ export function renderPetPage(assets: PetPageAssets): string {
     const safeIdx = ((angleIdx % total) + total) % total;
     const row = spriteManifest.look.startRow + Math.floor(safeIdx / cols);
     const col = safeIdx % cols;
-    catSprite.style.backgroundPosition = (-col * cellDisplayW) + "px " + (-row * cellDisplayH) + "px";
+    setSpritePos((-col * cellDisplayW) + "px " + (-row * cellDisplayH) + "px", false);
     return true;
   }
 
@@ -335,20 +438,29 @@ export function renderPetPage(assets: PetPageAssets): string {
 
   function startSpriteLoop(mood) {
     if (!catSprite || !spriteManifest) return;
-    const targetMood = (hoverActive && mood === "idle" && spriteManifest.states.running) ? "running" : mood;
-    if (targetMood === "idle" && !hoverActive && !dragging && !reducedMotion && lookAngleIndex !== null && spriteManifest.look) {
+    let targetMood = mood;
+    if (dragging && moved && spriteManifest.states.drag) {
+      targetMood = "drag";
+    } else if (petActive && spriteManifest.states.pet) {
+      targetMood = "pet";
+    } else if (hoverActive && mood === "idle" && spriteManifest.states.hover) {
+      targetMood = "hover";
+    }
+    if (targetMood === "idle" && !hoverActive && !dragging && !petActive && !reducedMotion && lookAngleIndex !== null && spriteManifest.look) {
       stopSpriteTimer();
       activeAnimMood = "look";
+      if (catRig) catRig.dataset.anim = "look";
       drawLookFrame(lookAngleIndex);
       return;
     }
     if (activeAnimMood === targetMood && frameTimer !== null) return;
     activeAnimMood = targetMood;
+    if (catRig) catRig.dataset.anim = targetMood;
     frameIndex = 0;
     stopSpriteTimer();
     const spec = spriteManifest.states[targetMood] || spriteManifest.states.idle;
     if (!spec) return;
-    drawSpriteFrame(targetMood, 0);
+    drawSpriteFrame(targetMood, 0, false);
     if (reducedMotion || spec.frames <= 1) return;
     const tick = () => {
       const durations = spec.durations || [];
@@ -421,25 +533,50 @@ export function renderPetPage(assets: PetPageAssets): string {
     const dy = event.screenY - lastScreenY;
     lastScreenX = event.screenX;
     lastScreenY = event.screenY;
-    if (Math.hypot(event.screenX - startScreenX, event.screenY - startScreenY) > 4) moved = true;
-    if (moved && (dx || dy)) api.moveBy(dx, dy);
-  });
-  stage.addEventListener("pointerup", (event) => {
-    if (!dragging) return;
-    dragging = false;
-    try { stage.releasePointerCapture(event.pointerId); } catch {}
-    if (moved) {
-      api.dragEnd();
-    } else {
-      api.focusTarget(current && current.targetThreadId, current && current.targetSourceId);
+    if (!moved && Math.hypot(event.screenX - startScreenX, event.screenY - startScreenY) > 4) {
+      moved = true;
+      stage.classList.add("dragging");
+      if (catSprite) startSpriteLoop((current && current.mood) || "idle");
+    }
+    if (moved && (dx || dy)) {
+      api.moveBy(dx, dy);
+      kickDragPhysics(dx);
     }
   });
+  const endDrag = (event, cancelled) => {
+    if (!dragging) return;
+    const wasMoved = moved;
+    dragging = false;
+    moved = false;
+    stage.classList.remove("dragging");
+    try { stage.releasePointerCapture(event.pointerId); } catch {}
+    if (catSprite) startSpriteLoop((current && current.mood) || "idle");
+    if (wasMoved) {
+      api.dragEnd();
+    } else if (!cancelled) {
+      api.focusTarget(current && current.targetThreadId, current && current.targetSourceId);
+    }
+  };
+  stage.addEventListener("pointerup", (event) => endDrag(event, false));
+  stage.addEventListener("pointercancel", (event) => endDrag(event, true));
 
   stage.addEventListener("dblclick", (event) => {
     event.preventDefault();
     stage.classList.remove("petted");
     void stage.offsetWidth;
     stage.classList.add("petted");
+    if (catSprite && spriteManifest && spriteManifest.states && spriteManifest.states.pet) {
+      petActive = true;
+      if (petTimer !== null) window.clearTimeout(petTimer);
+      startSpriteLoop((current && current.mood) || "idle");
+      const petDurations = spriteManifest.states.pet.durations || [140, 280, 280, 220];
+      const totalMs = petDurations.reduce((sum, ms) => sum + ms, 0);
+      petTimer = window.setTimeout(() => {
+        petTimer = null;
+        petActive = false;
+        startSpriteLoop((current && current.mood) || "idle");
+      }, Math.max(900, totalMs));
+    }
     const heart = document.createElement("span");
     heart.className = "heart";
     heart.textContent = "✦";

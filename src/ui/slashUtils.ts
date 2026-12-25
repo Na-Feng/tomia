@@ -18,6 +18,7 @@ const REVIEW_PROMPT = "请审查当前工作区的全部改动：逐文件检查
 
 function builtinEntries(): SlashEntry[] {
   return [
+    { id: "builtin:clear", kind: "builtin", command: "/clear", label: "清空上下文开启新会话", hint: "保留当前工作区，开启全新对话", payload: { type: "clear" } },
     { id: "builtin:compact", kind: "builtin", command: "/compact", label: "压缩当前上下文", hint: "通过引擎原生压缩整理当前上下文", requiresThread: true, payload: { type: "compact" } },
     { id: "builtin:handoff", kind: "builtin", command: "/handoff", label: "总结并交接至新会话", hint: "由原模型生成交接摘要并开启干净的新会话", requiresThread: true, payload: { type: "handoff" } },
     { id: "builtin:fork", kind: "builtin", command: "/fork", label: "分叉当前会话", hint: "复制历史创建分支会话", requiresThread: true, payload: { type: "fork" } },

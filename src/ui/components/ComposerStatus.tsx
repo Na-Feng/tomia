@@ -1,5 +1,5 @@
 import { lazy, Suspense, useRef, useState } from "react";
-import { IconBranch, IconChevronDown, IconChat, IconCheck, IconFolder, IconShieldAsk, IconShieldCheck } from "../icons";
+import { IconBranch, IconChevronDown, IconChat, IconCheck, IconFolder, IconShieldAsk, IconShieldCheck, IconSpinner } from "../icons";
 import type { FusionUsage, QueuedMessageSummary, ThreadPermissionMode, ThreadRecord, ThreadUsage } from "../../types";
 import { formatCacheUsageSummary as formatCacheUsageSummaryBase } from "../composerStatusUtils";
 import { pathBaseName } from "../directoryPickerUtils";
@@ -23,7 +23,21 @@ export function contextWindowTooltip(value: number): string {
   return `最大上下文容量：约 ${value.toLocaleString("en-US")} tokens（单次对话可容纳的文本与代码量）`;
 }
 
-export function ContextUsage({ usage, fallbackWindow, fusionUsage }: { usage: ThreadUsage | undefined; fallbackWindow: number | undefined; fusionUsage?: FusionUsage }) {
+export function ContextUsage({
+  usage,
+  fallbackWindow,
+  fusionUsage,
+  onCompact,
+  compacting,
+  compactDisabled,
+}: {
+  usage: ThreadUsage | undefined;
+  fallbackWindow: number | undefined;
+  fusionUsage?: FusionUsage;
+  onCompact?: () => void;
+  compacting?: boolean;
+  compactDisabled?: boolean;
+}) {
   if (!usage) return null;
   const leadTotal = fusionUsage ? fusionUsage.lead.input_tokens + fusionUsage.lead.output_tokens : 0;
   const sidekickTotal = fusionUsage ? fusionUsage.sidekick.input_tokens + fusionUsage.sidekick.output_tokens : 0;
@@ -32,29 +46,70 @@ export function ContextUsage({ usage, fallbackWindow, fusionUsage }: { usage: Th
     : "";
   const cacheSummary = formatCacheUsageSummaryBase(usage, formatTokenCount);
   const totals = `本会话累计 输入 ${formatTokenCount(usage.input_tokens)} / 输出 ${formatTokenCount(usage.output_tokens)}${usage.cost_usd > 0 ? ` · $${usage.cost_usd.toFixed(2)}` : ""}${fusionNote}${cacheSummary ? ` · ${cacheSummary}` : ""}`;
+  const compactHint = !onCompact
+    ? ""
+    : compacting
+      ? " · 正在压缩上下文…"
+      : compactDisabled
+        ? " · 回合进行中暂不可压缩"
+        : " · 点击压缩上下文";
   if (usage.context_tokens === undefined) {
+    const label = compacting ? "压缩中…" : formatTokenCount(usage.input_tokens + usage.output_tokens);
     return (
-      <Tooltip content={totals}>
-        <span tabIndex={0} className="flex items-center gap-1 text-2xs tabular-nums text-[var(--muted)]">{formatTokenCount(usage.input_tokens + usage.output_tokens)}</span>
+      <Tooltip content={`${totals}${compactHint}`}>
+        {onCompact ? (
+          <button
+            type="button"
+            disabled={compactDisabled || compacting}
+            onClick={onCompact}
+            aria-label="压缩当前上下文"
+            className="flex h-6 items-center gap-1 rounded-md px-1.5 text-2xs tabular-nums text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] disabled:cursor-default disabled:hover:bg-transparent disabled:hover:text-[var(--muted)] cursor-pointer"
+          >
+            {compacting && <IconSpinner size={12} className="shrink-0 animate-spin" />}
+            <span>{label}</span>
+          </button>
+        ) : (
+          <span tabIndex={0} className="flex items-center gap-1 text-2xs tabular-nums text-[var(--muted)]">{label}</span>
+        )}
       </Tooltip>
     );
   }
   const window = usage.context_window ?? fallbackWindow;
   const ratio = window ? Math.min(1, usage.context_tokens / window) : undefined;
   const color = ratio === undefined || ratio < 0.8 ? "var(--muted)" : ratio < 0.95 ? "var(--warn)" : "var(--err)";
-  const tip = `上下文 ${formatTokenCount(usage.context_tokens)}${window ? ` / ${formatTokenCount(window)}` : ""} · ${totals}`;
+  const tip = `上下文 ${formatTokenCount(usage.context_tokens)}${window ? ` / ${formatTokenCount(window)}` : ""} · ${totals}${compactHint}`;
   const circumference = 2 * Math.PI * 6;
+  const inner = (
+    <>
+      {compacting ? (
+        <IconSpinner size={14} className="shrink-0 animate-spin" />
+      ) : ratio !== undefined ? (
+        <svg width="16" height="16" viewBox="0 0 16 16" className="-rotate-90">
+          <circle cx="8" cy="8" r="6" fill="none" stroke="var(--border-strong)" strokeWidth="1.5" />
+          <circle cx="8" cy="8" r="6" fill="none" stroke={color} strokeWidth="1.5" strokeLinecap="round" strokeDasharray={circumference} strokeDashoffset={circumference * (1 - ratio)} />
+        </svg>
+      ) : null}
+      <span>{compacting ? "压缩中…" : ratio !== undefined ? `${Math.round(ratio * 100)}%` : formatTokenCount(usage.context_tokens)}</span>
+    </>
+  );
   return (
     <Tooltip content={tip}>
-      <span tabIndex={0} className="flex items-center gap-1 text-2xs tabular-nums" style={{ color }}>
-        {ratio !== undefined && (
-          <svg width="16" height="16" viewBox="0 0 16 16" className="-rotate-90">
-            <circle cx="8" cy="8" r="6" fill="none" stroke="var(--border-strong)" strokeWidth="1.5" />
-            <circle cx="8" cy="8" r="6" fill="none" stroke={color} strokeWidth="1.5" strokeLinecap="round" strokeDasharray={circumference} strokeDashoffset={circumference * (1 - ratio)} />
-          </svg>
-        )}
-        <span>{ratio !== undefined ? `${Math.round(ratio * 100)}%` : formatTokenCount(usage.context_tokens)}</span>
-      </span>
+      {onCompact ? (
+        <button
+          type="button"
+          disabled={compactDisabled || compacting}
+          onClick={onCompact}
+          aria-label="压缩当前上下文"
+          className="flex h-6 items-center gap-1 rounded-md px-1.5 text-2xs tabular-nums transition-colors hover:bg-[var(--hover)] disabled:cursor-default disabled:hover:bg-transparent cursor-pointer"
+          style={{ color }}
+        >
+          {inner}
+        </button>
+      ) : (
+        <span tabIndex={0} className="flex items-center gap-1 text-2xs tabular-nums" style={{ color }}>
+          {inner}
+        </span>
+      )}
     </Tooltip>
   );
 }

@@ -4,7 +4,7 @@
   "cellWidth": 192,
   "cellHeight": 208,
   "columns": 4,
-  "rows": 10,
+  "rows": 13,
   "states": {
     "idle": {
       "row": 0,
@@ -64,6 +64,36 @@
         480,
         520,
         480
+      ]
+    },
+    "drag": {
+      "row": 10,
+      "frames": 4,
+      "durations": [
+        170,
+        150,
+        170,
+        150
+      ]
+    },
+    "pet": {
+      "row": 11,
+      "frames": 4,
+      "durations": [
+        140,
+        280,
+        280,
+        220
+      ]
+    },
+    "hover": {
+      "row": 12,
+      "frames": 4,
+      "durations": [
+        220,
+        180,
+        280,
+        200
       ]
     }
   },

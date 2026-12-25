@@ -320,13 +320,12 @@ export function TomiaBrandMark({ size = 20, className = "" }: { size?: number; c
 
 export function TomiaHeroBanner({ className = "" }: { className?: string }) {
   return (
-    <div className={`hero-banner mx-auto flex w-full max-w-[300px] flex-col items-center gap-2 ${className}`.trim()}>
-      <div className="hero-stage relative h-[120px] w-[192px] animate-mascot-float cursor-pointer" aria-hidden="true">
-        <img src={illustration("hero-idle")} width={192} height={120} alt="" className="hero-idle transition-opacity duration-300" />
-        <img src={illustration("hero-typing")} width={192} height={120} alt="" className="hero-typing absolute inset-0 opacity-0 transition-opacity duration-300" />
+    <div className={`hero-banner mx-auto flex w-full max-w-[320px] flex-col items-center gap-3 ${className}`.trim()}>
+      <div className="hero-stage relative h-[180px] w-[288px] animate-mascot-float cursor-pointer" aria-hidden="true">
+        <img src={illustration("hero-idle")} width={288} height={180} alt="" className="hero-idle h-full w-full object-contain transition-opacity duration-300" />
+        <img src={illustration("hero-typing")} width={288} height={180} alt="" className="hero-typing absolute inset-0 h-full w-full object-contain opacity-0 transition-opacity duration-300" />
       </div>
-      <div className="text-sm font-semibold tracking-wide text-[var(--text)]">Tomia</div>
-      <div className="text-xs text-[var(--muted)]">想聊什么，直接说就好</div>
+      <h1 className="text-lg font-medium tracking-tight text-[var(--text)]">想聊什么，直接说就好</h1>
     </div>
   );
 }

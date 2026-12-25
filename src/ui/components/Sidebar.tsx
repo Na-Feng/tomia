@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  IconAdd, IconArchive, IconChat, IconChevronDown, IconCopy, IconDone, IconFailed, IconFile, IconFolder, IconBranch, IconMore, IconNewThread, IconPause, IconPlay, IconEdit, IconWorkflow, IconSearch, IconSettings, IconStop, IconTrash,
+  IconAdd, IconArchive, IconChat, IconChevronDown, IconCopy, IconDone, IconFailed, IconFile, IconFolder, IconBranch, IconMore, IconNewThread, IconPause, IconPlay, IconEdit, IconWorkflow, IconSearch, IconSettings, IconSpinner, IconStop, IconTrash, type IconSize,
 } from "../icons";
 import type { CollabSummary, RunRecord, TaskRecord, ThreadRecord } from "../../types";
 import { shallowEqual, store, useWorkbenchSelector } from "../store";
@@ -315,7 +315,7 @@ export function Sidebar({ onCloseMobile, onOpenSettings, onPreloadSettings, onOp
               className="flex h-7 items-center gap-1 text-xs font-medium text-[var(--muted)] transition-colors hover:text-[var(--text)] cursor-pointer"
             >
               <CollapseCaret open={runsOpen} />
-              <span>流水线运行 ({state.runs.length})</span>
+              <span>流水线运行</span>
             </button>
             <Tooltip content="新建或配置流水线运行">
               <button
@@ -396,7 +396,7 @@ export function Sidebar({ onCloseMobile, onOpenSettings, onPreloadSettings, onOp
                                 <span className="shrink-0 font-mono text-2xs tabular-nums text-[var(--muted)]">
                                   {task.status === "DONE" ? <IconDone size={12} /> : (
                                     <span className="flex items-center gap-1">
-                                      {task.status === "RUNNING" && <RunningDots />}
+                                      {task.status === "RUNNING" && <RunningSpinner />}
                                       {task.stage}
                                     </span>
                                   )}
@@ -447,7 +447,7 @@ export function Sidebar({ onCloseMobile, onOpenSettings, onPreloadSettings, onOp
               onClick={jumpToNextRunning}
               className="flex h-8 w-full min-w-0 items-center gap-2 rounded-lg bg-[var(--panel-alt)]/70 px-2 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text)] cursor-pointer"
             >
-              <RunningDots />
+              <RunningSpinner />
               <span className="min-w-0 truncate">后台运行 {backgroundRunning.length}</span>
               <span className="ml-auto shrink-0 text-2xs text-[var(--muted)]">切换</span>
             </button>
@@ -684,7 +684,6 @@ function WorkspaceGroupHeader({
         {isStandalone ? <IconChat size={14} className="shrink-0" /> : <IconFolder size={14} className="shrink-0" />}
         <span className="truncate" title={isStandalone ? "自由对话（未绑定目录）" : dirPath}>{label}</span>
       </button>
-      <span className="shrink-0 text-2xs tabular-nums opacity-70">{threads.length}</span>
       <Tooltip content="工作区操作">
         <button
           ref={moreRef}
@@ -705,7 +704,7 @@ function WorkspaceGroupHeader({
           type="button"
           aria-label={isStandalone ? "新建自由对话" : `在 ${label} 新建会话`}
           onClick={onNewThread}
-          className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-[var(--muted)] opacity-70 transition group-hover:opacity-100 group-focus-within:opacity-100 hover:bg-[var(--panel-alt)] hover:text-[var(--text)] cursor-pointer"
+          className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-[var(--muted)] transition hover:bg-[var(--panel-alt)] hover:text-[var(--text)] cursor-pointer ${menuOpen ? "opacity-100" : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"}`}
         >
           <IconAdd size={12} />
         </button>
@@ -724,18 +723,16 @@ function WorkspaceGroupHeader({
 }
 
 
-function RunningDots({ className = "text-[var(--link)]" }: { className?: string }) {
+function RunningSpinner({ size = 12, className = "text-[var(--link)]" }: { size?: IconSize; className?: string }) {
   return (
-    <span className={`running-dots shrink-0 ${className}`} aria-label="运行中" role="status">
-      <span className="running-dot" />
-      <span className="running-dot" />
-      <span className="running-dot" />
+    <span className={`inline-flex shrink-0 items-center justify-center ${className}`} aria-label="运行中" role="status">
+      <IconSpinner size={size} className="animate-spin" />
     </span>
   );
 }
 
 function RunStatusGlyph({ status }: { status: RunRecord["status"] }) {
-  if (status === "RUNNING") return <RunningDots />;
+  if (status === "RUNNING") return <RunningSpinner />;
   if (status === "DONE") return <IconDone size={12} className="shrink-0 text-[var(--ok)]" />;
   if (status === "PAUSED") return <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--warn)]" />;
   return <IconFailed size={12} className="shrink-0 text-[var(--muted)]" />;
@@ -906,7 +903,7 @@ function CollabSubtitle({ summary }: { summary?: CollabSummary }) {
 }
 
 function ThreadStatusIcon({ status, collabSummary, unread }: { status: ThreadRecord["status"]; collabSummary?: CollabSummary; unread?: boolean }) {
-  if (status === "RUNNING") return <RunningDots />;
+  if (status === "RUNNING") return <RunningSpinner />;
   if (status === "WAITING_APPROVAL" || status === "WAITING_INPUT") {
     return <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--warn)] animate-pulse" />;
   }

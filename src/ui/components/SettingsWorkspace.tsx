@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import {
-  IconArchive, IconBell, IconShieldLock, IconArrowLeft, IconCheck, IconCollab, IconCopy, IconFusion, IconPlug, IconRefresh, IconWorkflow, IconSearch, IconSettings, IconShortcut, IconSpinner,
+  IconArchive, IconBell, IconShieldLock, IconArrowLeft, IconCheck, IconCollab, IconCopy, IconFusion, IconMagpie, IconRefresh, IconWorkflow, IconSearch, IconSettings, IconShortcut, IconSpinner,
   IconMoon, IconSun, IconDesktop, IconTools, IconMention, IconTrace, iconForBrand, type Icon,
 } from "../icons";
 import { engineBrandSlug } from "../../brands";
@@ -43,7 +43,7 @@ const NAV_GROUPS: Array<{ label: string; items: Array<{ id: SettingsTab; label: 
   {
     label: "模型与智能体",
     items: [
-      { id: "providers", label: "Magpie 与模型", icon: IconPlug, keywords: "magpie 模型 供应商 生图 网关 路由 自动发现 mcp skill 技能 dbx models provider" },
+      { id: "providers", label: "Magpie 与模型", icon: IconMagpie, keywords: "magpie 模型 供应商 生图 网关 路由 自动发现 mcp skill 技能 dbx models provider" },
       { id: "engines", label: "引擎", icon: IconTools, keywords: "引擎 claude codex pi acp 二进制 命令 环境变量 探测" },
       { id: "fusion", label: "Tandem 配对", icon: IconFusion, keywords: "Tandem fusion lead sidekick 主控 副手 配对 省钱 日常 委派" },
       { id: "collab", label: "Ensemble 角色", icon: IconCollab, keywords: "Ensemble collab 协作 角色 需求确认者 执行者 审查者 交付者 返工 打回 编排" },

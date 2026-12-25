@@ -7,6 +7,7 @@ import { defaultEnvironment } from "../src/config.js";
 import { discoverExternalMcpServers, discoverSafeExternalMcpServers, parseCodexTomlMcpServers, parseJsonMcpServers, parseMagpieLibraryMcpServers, toAcpMcpServers, toClaudeMcpServers, toCodexMcpServers, toPiMcpConfig } from "../src/external-mcp.js";
 import { buildRoutedSessionSpec } from "../src/session-routing.js";
 import { collectSessionSkillDirs, discoverGlobalSkills, discoverWorkspaceSkills, syncSkillLinks } from "../src/skills.js";
+import { resolvePopoverPlacement } from "../src/ui/popoverPlacement.js";
 import { buildSlashEntries } from "../src/ui/slashUtils.js";
 import { makeRepo, cleanup, testRoot } from "./helpers.js";
 
@@ -47,6 +48,7 @@ test("discoverWorkspaceSkills finds skills, prefers .tomia on duplicates, parses
 test("buildSlashEntries filters builtins and skills", () => {
   const skills = [{ name: "review", description: "审查改动", path: ".tomia/skills/review/SKILL.md", source: ".tomia" as const, body: "审查步骤" }];
   const all = buildSlashEntries("", skills, true);
+  assert.ok(all.some((entry) => entry.id === "builtin:clear"));
   assert.ok(all.some((entry) => entry.id === "builtin:compact"));
   assert.ok(all.some((entry) => entry.id === "builtin:handoff"));
   assert.ok(all.some((entry) => entry.id === "skill:review"));
@@ -56,8 +58,23 @@ test("buildSlashEntries filters builtins and skills", () => {
   assert.ok(!filtered.some((entry) => entry.id === "builtin:handoff"));
 
   const noThread = buildSlashEntries("", skills, false);
+  assert.ok(noThread.some((entry) => entry.id === "builtin:clear"), "/clear stays available without active thread");
   assert.ok(!noThread.some((entry) => entry.id === "builtin:compact"), "thread-scoped entries hidden without active thread");
   assert.ok(noThread.some((entry) => entry.id === "builtin:new"));
+
+  const placed = resolvePopoverPlacement({
+    anchor: { left: 100, right: 700, top: 720, bottom: 820, width: 600 },
+    panel: { width: 600, height: 1200 },
+    viewport: { width: 1280, height: 900 },
+    side: "top",
+    align: "start",
+    offset: 6,
+    matchWidth: true,
+    maxHeight: 280,
+  });
+  assert.equal(placed.side, "top");
+  assert.equal(placed.maxHeight, 280);
+  assert.equal(placed.top, 720 - 6 - 280);
 });
 
 test("global skills discovery, engine-home skill link syncing, and Pi DefaultResourceLoader integration", async () => {

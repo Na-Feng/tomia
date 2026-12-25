@@ -79,7 +79,7 @@ export interface AnchorPoint {
 
 function usePlacement(
   active: boolean, anchorRef: RefObject<HTMLElement | null> | undefined, anchorPoint: AnchorPoint | null | undefined, panelRef: RefObject<HTMLElement | null>,
-  side: Side, align: Align, offset: number, matchWidth = false,
+  side: Side, align: Align, offset: number, matchWidth = false, maxHeight?: number,
 ): { style: CSSProperties; side: Side } {
   const [place, setPlace] = useState<{ top: number; left: number; width?: number; side: Side; maxHeight: number } | null>(null);
   const pointX = anchorPoint?.x;
@@ -106,6 +106,7 @@ function usePlacement(
         align,
         offset,
         matchWidth,
+        ...(maxHeight !== undefined ? { maxHeight } : {}),
       }));
     };
     update();
@@ -118,7 +119,7 @@ function usePlacement(
       window.removeEventListener("resize", update);
       window.removeEventListener("scroll", update, true);
     };
-  }, [active, anchorRef, pointX, pointY, panelRef, side, align, offset, matchWidth]);
+  }, [active, anchorRef, pointX, pointY, panelRef, side, align, offset, matchWidth, maxHeight]);
   const finalSide = place?.side ?? side;
   return {
     side: finalSide,
@@ -141,7 +142,7 @@ function focusInto(panel: HTMLElement | null): void {
 }
 
 export function Popover({
-  open, onClose, anchorRef, anchorPoint, children, side = "bottom", align = "start", offset = 6, matchWidth = false, autoFocus = true, className = "",
+  open, onClose, anchorRef, anchorPoint, children, side = "bottom", align = "start", offset = 6, matchWidth = false, autoFocus = true, maxHeight, className = "",
 }: {
   open: boolean;
   onClose: () => void;
@@ -153,11 +154,12 @@ export function Popover({
   offset?: number;
   matchWidth?: boolean;
   autoFocus?: boolean;
+  maxHeight?: number;
   className?: string;
 }) {
   const { mounted, closing } = usePresence(open, 120);
   const panelRef = useRef<HTMLDivElement>(null);
-  const placement = usePlacement(mounted, anchorRef, anchorPoint, panelRef, side, align, offset, matchWidth);
+  const placement = usePlacement(mounted, anchorRef, anchorPoint, panelRef, side, align, offset, matchWidth, maxHeight);
   useLayer(open, onClose);
   useOutsidePointer(open, !anchorPoint && anchorRef ? [panelRef, anchorRef] : [panelRef], onClose);
 

@@ -9,6 +9,7 @@ export interface PopoverPlacementInput {
   align: PopoverAlign;
   offset: number;
   matchWidth?: boolean;
+  maxHeight?: number;
 }
 
 export interface PopoverPlacement {
@@ -24,14 +25,16 @@ export function resolvePopoverPlacement(input: PopoverPlacementInput): PopoverPl
   const width = input.matchWidth ? anchor.width : panel.width;
   const topSpace = anchor.top - offset - 8;
   const bottomSpace = viewport.height - anchor.bottom - offset - 8;
-  const fitsTop = panel.height <= topSpace;
-  const fitsBottom = panel.height <= bottomSpace;
+  const desiredHeight = input.maxHeight !== undefined ? Math.min(panel.height, input.maxHeight) : panel.height;
+  const fitsTop = desiredHeight <= topSpace;
+  const fitsBottom = desiredHeight <= bottomSpace;
   let finalSide = side;
   if (side === "top" && !fitsTop && (fitsBottom || bottomSpace > topSpace)) finalSide = "bottom";
   if (side === "bottom" && !fitsBottom && (fitsTop || topSpace > bottomSpace)) finalSide = "top";
 
   const sideSpace = finalSide === "top" ? topSpace : bottomSpace;
-  const maxHeight = Math.max(0, Math.min(Math.floor(sideSpace), viewport.height - 16));
+  const viewportMaxHeight = Math.max(0, Math.min(Math.floor(sideSpace), viewport.height - 16));
+  const maxHeight = input.maxHeight !== undefined ? Math.min(viewportMaxHeight, input.maxHeight) : viewportMaxHeight;
   const effectiveHeight = Math.min(panel.height, maxHeight);
   const rawTop = finalSide === "top" ? anchor.top - offset - effectiveHeight : anchor.bottom + offset;
   const maxTop = Math.max(8, viewport.height - effectiveHeight - 8);

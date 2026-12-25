@@ -172,7 +172,7 @@ export function MentionPopover({
 }) {
   const rowCls = (active: boolean) => `flex h-8 w-full items-center gap-2 rounded-lg px-3 text-left transition-colors cursor-pointer ${active ? "surface-selected font-medium" : "text-[var(--text-secondary)] hover:bg-[var(--hover)] hover:text-[var(--text)]"}`;
   return (
-    <Popover open={open} onClose={onClose} anchorRef={anchorRef} side="top" matchWidth autoFocus={false} className="max-h-56 overflow-y-auto p-1">
+    <Popover open={open} onClose={onClose} anchorRef={anchorRef} side="top" matchWidth autoFocus={false} maxHeight={224} className="overflow-y-auto p-1">
       <div className="flex items-center gap-1 px-2 pb-1 pt-1">
         {(["file", "git", "url"] as const).map((item) => (
           <button
