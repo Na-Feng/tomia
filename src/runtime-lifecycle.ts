@@ -1,4 +1,4 @@
-import type { Logger } from "./log.js";
+import { errorMessage, type Logger } from "./log.js";
 import type { Database } from "./db.js";
 import type { McpGateway } from "./mcp.js";
 import type { WebConsole } from "./web.js";
@@ -83,7 +83,7 @@ export class RuntimeLifecycle {
         this.loopPromise = this.loop().finally(() => { this.loopPromise = undefined; });
       }, 250);
       h.log.info("daemon.started", { project: h.project, socket: h.socketPath, mcp: url, web });
-      if (process.env.TOMIA_DISABLE_STARTUP_WARMUP !== "1" && h.warmup) void h.warmup().catch(() => undefined);
+      if (process.env.TOMIA_DISABLE_STARTUP_WARMUP !== "1" && h.warmup) void h.warmup().catch((error) => h.log.warn("daemon.warmup.failed", { error: errorMessage(error) }));
     } catch (error) {
       this.state = "failed";
       throw error;
@@ -122,13 +122,21 @@ export class RuntimeLifecycle {
       const now = Date.now();
       if (now - this.lastIdleReapAt >= 60_000) {
         this.lastIdleReapAt = now;
-        await h.threads.reapIdleSessions(now).catch(() => 0);
-        await h.fusion.reapIdleSessions(now).catch(() => 0);
-        await h.assistants.reapIdleSessions(now).catch(() => 0);
-        await h.reapPools?.(now).catch(() => undefined);
+        await this.reap("threads", h.threads.reapIdleSessions(now));
+        await this.reap("fusion", h.fusion.reapIdleSessions(now));
+        await this.reap("assistants", h.assistants.reapIdleSessions(now));
+        await this.reap("pools", h.reapPools?.(now));
       }
     } catch (error) {
       h.log.error("daemon.loop.failed", { error: error instanceof Error ? error.message : String(error) });
+    }
+  }
+
+  private async reap(step: string, operation: Promise<unknown> | undefined): Promise<void> {
+    try {
+      await operation;
+    } catch (error) {
+      this.hooks.log.warn("daemon.reap.failed", { step, error: errorMessage(error) });
     }
   }
 }

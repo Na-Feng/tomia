@@ -90,7 +90,7 @@ export class PiAdapter implements EngineAdapter {
   async respond(handle: SessionHandle, requestId: string, decision: unknown): Promise<void> {
     const state = this.require(handle);
     const resolveDecision = state.approvals.get(requestId);
-    if (!resolveDecision) throw new Error(`Approval not found: ${requestId}`);
+    if (!resolveDecision) return;
     state.approvals.delete(requestId);
     resolveDecision(decision);
   }

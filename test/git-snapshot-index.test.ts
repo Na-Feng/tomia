@@ -30,3 +30,24 @@ test("seeded snapshot index captures current files, excludes tracked runtime, an
   assert.equal(readFileSync(resolve(runtime, "state.txt"), "utf8"), "runtime");
   assert.deepEqual(readdirSync(resolve(runtime, "tmp")), []);
 });
+
+test("snapshot index is captured when .tomia/runtime is gitignored and untracked, as in projects Tomia initializes", async () => {
+  const root = await makeRepo("snapshot-index-ignored");
+  const runtime = resolve(root, ".tomia/runtime");
+  mkdirSync(runtime, { recursive: true });
+  writeFileSync(resolve(root, ".tomia/.gitignore"), "runtime/\n");
+  writeFileSync(resolve(root, "tracked.txt"), "staged");
+  await runGit(root, ["add", "-A"]);
+  const index = resolve(root, ".git/index");
+  const before = readFileSync(index);
+  writeFileSync(resolve(root, "tracked.txt"), "working tree");
+  writeFileSync(resolve(root, "untracked.txt"), "new");
+  writeFileSync(resolve(runtime, "state.txt"), "runtime");
+  const tree = await captureWorkingTreeOid(root, runtime);
+  assert.ok(tree);
+  assert.deepEqual(readFileSync(index), before);
+  const listing = await runGit(root, ["ls-tree", "-r", "--name-only", tree!]);
+  assert.match(listing.stdout, /untracked.txt/);
+  assert.doesNotMatch(listing.stdout, /runtime/);
+  assert.equal((await runGit(root, ["show", `${tree}:tracked.txt`])).stdout, "working tree");
+});

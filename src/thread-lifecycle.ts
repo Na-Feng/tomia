@@ -151,8 +151,8 @@ export class ThreadLifecycleService {
     return thread;
   }
 
-  private isBusy(thread: ThreadRecord): boolean {
-    return ["RUNNING", "WAITING_APPROVAL", "WAITING_INPUT"].includes(thread.status) || this.options.isCollabRunning(thread.id);
+  isBusy(thread: ThreadRecord): boolean {
+    return ["RUNNING", "WAITING_APPROVAL", "WAITING_INPUT"].includes(thread.status) || this.options.isCollabRunning(thread.id) || this.options.threads.isStarting(thread.id);
   }
 
   async deleteThread(threadId: string): Promise<{ ok: true; id: string }> {
@@ -254,7 +254,7 @@ export class ThreadLifecycleService {
     const existing = this.options.db.get<ThreadRecord>("thread", input.thread_id);
     if (!existing) throw new Error(`Thread not found: ${input.thread_id}`);
     if (existing.status === "ARCHIVED") throw new Error("已归档会话不能压缩上下文");
-    if (["RUNNING", "WAITING_APPROVAL", "WAITING_INPUT"].includes(existing.status) || this.options.isCollabRunning(existing.id)) {
+    if (this.isBusy(existing)) {
       throw new Error("当前回合正在执行或等待确认，请停止后再压缩上下文");
     }
     const { thread, summary } = await this.options.threads.nativeCompact(input.thread_id, input.focus);
@@ -285,8 +285,8 @@ export class ThreadLifecycleService {
   }): Promise<{ thread: ThreadRecord; artifact_uri: string; summary: string }> {
     const source = this.options.db.get<ThreadRecord>("thread", input.thread_id);
     if (!source) throw new Error(`Thread not found: ${input.thread_id}`);
-    if (["RUNNING", "WAITING_APPROVAL", "WAITING_INPUT"].includes(source.status) || this.options.isCollabRunning(source.id)) {
-      throw new Error("当前回合正在执行或等待确认，请停止后再交接");
+    if (this.isBusy(source)) {
+      throw new Error("当前回合正在执行或等待确认，请先停止后再交接");
     }
     const hot = await this.options.threads.generateHotHandoffSummary(source.id, { ...(input.focus?.trim() ? { focus: input.focus.trim() } : {}), explicit: true });
     let summaryMarkdown: string;

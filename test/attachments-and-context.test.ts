@@ -124,11 +124,27 @@ test("validateSafeFetchUrl blocks private/loopback/credential targets", async ()
   assert.equal(isPrivateIpAddress("::1"), true);
   assert.equal(isPrivateIpAddress("fe80::1"), true);
   assert.equal(isPrivateIpAddress("8.8.8.8"), false);
+  assert.equal(isPrivateIpAddress("::ffff:127.0.0.1"), true);
+  assert.equal(isPrivateIpAddress("::ffff:7f00:1"), true);
+  assert.equal(isPrivateIpAddress("::7f00:1"), true);
+  assert.equal(isPrivateIpAddress("64:ff9b::a9fe:a9fe"), true);
+  assert.equal(isPrivateIpAddress("2002:c0a8:101::"), true);
+  assert.equal(isPrivateIpAddress("fd00::1"), true);
+  assert.equal(isPrivateIpAddress("fe80::1%eth0"), true);
+  assert.equal(isPrivateIpAddress("::ffff:808:808"), false);
+  assert.equal(isPrivateIpAddress("64:ff9b::808:808"), false);
+  assert.equal(isPrivateIpAddress("2606:4700:4700::1111"), false);
+  assert.equal(isPrivateIpAddress("not-an-ip"), false);
 
   await assert.rejects(() => validateSafeFetchUrl("http://localhost/x"), /内网|本地/);
   await assert.rejects(() => validateSafeFetchUrl("http://127.0.0.1/"), /内网/);
   await assert.rejects(() => validateSafeFetchUrl("http://169.254.169.254/latest"), /内网/);
   await assert.rejects(() => validateSafeFetchUrl("http://[::1]/"), /内网/);
+  await assert.rejects(() => validateSafeFetchUrl("http://[::ffff:7f00:1]/"), /内网/);
+  await assert.rejects(() => validateSafeFetchUrl("http://[::ffff:a9fe:a9fe]/latest/meta-data/"), /内网/);
+  await assert.rejects(() => validateSafeFetchUrl("http://[64:ff9b::7f00:1]/"), /内网/);
+  await assert.rejects(() => validateSafeFetchUrl("http://[2002:7f00:1::]/"), /内网/);
+  assert.equal((await validateSafeFetchUrl("http://[::ffff:808:808]/")).hostname, "[::ffff:808:808]");
   await assert.rejects(() => validateSafeFetchUrl("ftp://example.com/"), /http/);
   await assert.rejects(() => validateSafeFetchUrl("http://user:pass@example.com/"), /凭据/);
   await assert.rejects(() => validateSafeFetchUrl("http://host.internal/"), /内网|本地/);

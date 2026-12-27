@@ -330,12 +330,14 @@ export class Orchestrator {
     const worker = this.requireWorker(workerId);
     const active = this.activeTurns.get(workerId);
     if (active) active.skipFinalize = true;
+    this.approvals.cancelPendingForWorker(workerId, "Turn interrupted");
     const handle = this.activeTasks.get(workerId)?.handle;
     if (handle) await this.adapter(worker.engine).interrupt(handle);
   }
 
   async archiveWorker(workerId: string): Promise<void> {
     const worker = this.requireWorker(workerId);
+    this.approvals.cancelPendingForWorker(workerId, "Worker archived");
     const active = this.activeTasks.get(workerId);
     if (active) await this.adapter(worker.engine).close(active.handle);
     this.activeTasks.delete(workerId);
@@ -418,8 +420,8 @@ export class Orchestrator {
         this.options.db.commit("task", task.id, task, "task.restart_uncertain", { step_id: step.id }, { run_id: task.run_id, task_id: task.id });
       }
     }
-    for (const worker of this.workers()) if (worker.pgid && looksLikeEngineProcess(worker.pgid, worker.engine)) {
-      terminateProcessTree(worker.pgid, "SIGTERM");
+    for (const worker of this.workers()) {
+      if (worker.status !== "ARCHIVED" && worker.pgid && looksLikeEngineProcess(worker.pgid, worker.engine)) terminateProcessTree(worker.pgid, "SIGTERM");
     }
     this.leases.reap();
     this.options.log.info("daemon.recovered", { uncertain_steps: scheduled.length });
@@ -666,6 +668,7 @@ export class Orchestrator {
   private async onTurnFailed(worker: WorkerRecord, kind: string, message: string): Promise<void> {
     const turn = this.activeTurns.get(worker.id);
     if (turn) this.queue.consumed(turn.messageId);
+    this.approvals.cancelPendingForWorker(worker.id, "Turn failed");
     this.queue.consumeDelivered(worker.id);
     this.activeTurns.delete(worker.id);
     if (kind === "rate_limited" || kind === "quota_exhausted") {

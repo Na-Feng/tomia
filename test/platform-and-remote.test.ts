@@ -10,6 +10,7 @@ import { Logger } from "../src/log.js";
 import { isWithinDirectory, relativeWithinDirectory, shellCommand, socketAddress, isNamedPipe } from "../src/platform.js";
 import { runtimePaths } from "../src/paths.js";
 import { TomiaClient } from "../src/rpc-client.js";
+import { RpcServer } from "../src/rpc-server.js";
 import { WebConsole } from "../src/web.js";
 import { expandHomePath, isForbiddenWorkspacePath } from "../src/workspace.js";
 import { cleanup, testRoot, writePipeline } from "./helpers.js";
@@ -29,6 +30,14 @@ test("platform path helpers contain posix and windows paths correctly", () => {
   assert.equal(isWithinDirectory("C:\\Work\\App", "C:\\Work\\App2\\a.ts", "win32"), false);
   assert.equal(isWithinDirectory("C:\\Work\\App", "D:\\Work\\App\\a.ts", "win32"), false);
   assert.equal(relativeWithinDirectory("C:\\Work\\App", "C:\\Work\\App\\src\\a.ts", "win32"), "src/a.ts");
+});
+
+test("RpcServer.close resolves even when the server never listened", async () => {
+  const server = new RpcServer(async () => undefined, () => undefined);
+  let closed = false;
+  void server.close("never-listened").then(() => { closed = true; });
+  for (let attempt = 0; attempt < 50 && !closed; attempt++) await new Promise((resolveWait) => setTimeout(resolveWait, 10));
+  assert.equal(closed, true);
 });
 
 test("platform socket and shell commands use posix or windows forms", () => {

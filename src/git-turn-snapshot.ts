@@ -22,16 +22,18 @@ export async function captureWorkingTreeOid(cwd: string, runtimeDir: string): Pr
   const env = { GIT_INDEX_FILE: tmpIndex };
   const realIndex = resolve(gitDir, "index");
   const seeded = existsSync(realIndex);
+  // runtime 被忽略时不能在路径参数里排除它，否则 git add 以退出码 1 结束（被忽略的文件本来就不会被加入）
+  const runtimeIgnored = (await runGit(root, ["check-ignore", "-q", "--", ".tomia/runtime"], { timeoutMs: 15_000 })).code === 0;
   try {
     if (seeded) copyFileSync(realIndex, tmpIndex);
     if (seeded) {
       const removeRes = await runGit(root, ["rm", "-r", "--cached", "--ignore-unmatch", "--", ".tomia/runtime"], { env, timeoutMs: 15_000 });
       if (removeRes.code !== 0) throw new Error(`Cannot exclude runtime from snapshot index: ${removeRes.stderr}`);
     }
-    const addRes = await runGit(root, ["add", "-A", "--", ".", ":!.tomia/runtime"], { env, timeoutMs: 30_000 });
-    if (addRes.code !== 0) return undefined;
+    const addRes = await runGit(root, ["add", "-A", "--", ".", ...(runtimeIgnored ? [] : [":!.tomia/runtime"])], { env, timeoutMs: 30_000 });
+    if (addRes.code !== 0) throw new Error(`Cannot stage working tree for snapshot index: ${addRes.stderr}`);
     const treeRes = await runGit(root, ["write-tree"], { env, timeoutMs: 15_000 });
-    if (treeRes.code !== 0) return undefined;
+    if (treeRes.code !== 0) throw new Error(`Cannot write snapshot tree: ${treeRes.stderr}`);
     const oid = treeRes.stdout.trim();
     return /^[0-9a-fA-F]{40,64}$/.test(oid) ? oid : undefined;
   } finally {

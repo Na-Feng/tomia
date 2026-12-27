@@ -211,7 +211,7 @@ export class ProcessSupervisor {
   }
 }
 
-function readProcessCommandLine(pid: number): string {
+export function readProcessCommandLine(pid: number): string {
   if (process.platform === "win32") {
     return execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").CommandLine`], { encoding: "utf8", timeout: 5000, windowsHide: true });
   }

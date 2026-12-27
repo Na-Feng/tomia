@@ -5,8 +5,8 @@ import type { EngineAdapter, EngineEvent, SessionHandle, SessionSpec, TurnInput,
 import { processSupervisor } from "../process-supervisor.js";
 import { errorMessage } from "../log.js";
 import { TOMIA_VERSION } from "../version.js";
-import { AsyncQueue } from "./util.js";
-import { ACP_CLIENT_CAPABILITIES, applyAcpSessionUpdate, handleAcpElicitation, buildAcpMcpServers, buildAcpPrompt, mapAcpPromptUsage, selectAcpPermissionOutcome, type RecordValue } from "./acp-shared.js";
+import { AsyncQueue, withTimeout } from "./util.js";
+import { ACP_CLIENT_CAPABILITIES, ACP_CONNECT_TIMEOUT_MS, applyAcpSessionUpdate, handleAcpElicitation, buildAcpMcpServers, buildAcpPrompt, mapAcpPromptUsage, selectAcpPermissionOutcome, type RecordValue } from "./acp-shared.js";
 
 export { mapAcpUsage } from "./acp-shared.js";
 
@@ -31,6 +31,8 @@ function failSession(): never {
 export class AcpAdapter implements EngineAdapter {
   readonly engine = "acp" as const;
   private readonly states = new Map<string, AcpState>();
+
+  constructor(private readonly connectTimeoutMs = ACP_CONNECT_TIMEOUT_MS) {}
 
   async capabilities(): Promise<Record<string, unknown>> {
     return { resume: true, interrupt: true, steer: "none", permissionCallback: true, compactionEvent: true, structuredOutput: false, nativeSandbox: false, imageInput: true, usageReporting: "cost", tested_version: "2.12.0" };
@@ -80,7 +82,7 @@ export class AcpAdapter implements EngineAdapter {
 
   async respond(handle: SessionHandle, requestId: string, decision: unknown): Promise<void> {
     const resolve = this.require(handle).approvals.get(requestId);
-    if (!resolve) throw new Error(`Approval not found: ${requestId}`);
+    if (!resolve) return;
     this.require(handle).approvals.delete(requestId);
     resolve(decision);
   }
@@ -146,6 +148,21 @@ export class AcpAdapter implements EngineAdapter {
     const stream = ndJsonStream(Writable.toWeb(child.stdin) as WritableStream<Uint8Array>, Readable.toWeb(child.stdout) as ReadableStream<Uint8Array>);
     const connection = app.connect(stream);
     state.connection = connection;
+    try {
+      await withTimeout(this.connectTimeoutMs, "ACP agent handshake", () => this.handshake(connection, state));
+    } catch (error) {
+      state.closing = true;
+      connection.close();
+      await processSupervisor.terminate(child, "acp_lifecycle").catch(() => undefined);
+      state.connection = undefined;
+      state.child = undefined;
+      state.sessionId = undefined;
+      state.closing = false;
+      throw error;
+    }
+  }
+
+  private async handshake(connection: ClientConnection, state: AcpState): Promise<void> {
     await connection.agent.request(methods.agent.initialize, { protocolVersion: 1, clientCapabilities: ACP_CLIENT_CAPABILITIES, clientInfo: { name: "tomia", version: TOMIA_VERSION } });
     const mcpServers = buildAcpMcpServers(state.spec);
     if (state.spec.engineSessionRef) {

@@ -393,10 +393,15 @@ test("schema version migrates, backs up legacy databases and preserves data", ()
   raw.prepare("INSERT INTO entities(kind,id,data,updated_at) VALUES(?,?,?,?)").run("x", "1", JSON.stringify({ v: 1 }), new Date().toISOString());
   raw.close();
 
+  const staleBackups = Array.from({ length: 6 }, (_, index) => resolve(testRoot, `${basename(legacyPath)}.bak-2000-01-01T00-00-00-000Z-${index}`));
+  for (const file of staleBackups) writeFileSync(file, "stale");
+
   const migrated = new Database(legacyPath);
   assert.equal(migrated.schemaVersion(), 1);
   assert.deepEqual(migrated.get("x", "1"), { v: 1 });
   migrated.close();
-  const backups = readdirSync(dirname(legacyPath)).filter((name) => name.startsWith(`${basename(legacyPath)}.bak-`));
-  assert.ok(backups.length > 0, "legacy database is backed up before migration");
+  const staleNames = new Set(staleBackups.map((file) => basename(file)));
+  const backups = readdirSync(dirname(legacyPath)).filter((name) => name.startsWith(`${basename(legacyPath)}.bak-`) && !name.endsWith("-wal") && !name.endsWith("-shm"));
+  assert.ok(backups.some((name) => !staleNames.has(name)), "legacy database is backed up before migration");
+  assert.equal(backups.length, 5, "migration backups are pruned to the retention limit");
 });

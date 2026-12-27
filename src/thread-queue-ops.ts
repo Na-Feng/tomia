@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { MAX_ATTACHMENTS_PER_MESSAGE } from "./attachments.js";
-import { loadPersistedThreadQueue, persistThreadQueue, queueSummaries } from "./thread-utils.js";
+import { loadPersistedThreadQueue, persistThreadQueue, queueSummaries, type TurnStartupGate } from "./thread-utils.js";
 import type { ThreadHostOps } from "./thread-session-ops.js";
 import type { ActiveThread, PendingMessage } from "./thread-utils.js";
 import type { ContextAttachment, ImageAttachment, QueuedMessageSummary, ResolvedImageAttachment, ThreadRecord } from "./types.js";
@@ -8,6 +8,7 @@ import type { ContextAttachment, ImageAttachment, QueuedMessageSummary, Resolved
 export interface ThreadQueueHost extends ThreadHostOps {
   imageAborts: Map<string, AbortController>;
   imageQueues: Map<string, PendingMessage[]>;
+  startup: TurnStartupGate;
   enqueue(active: ActiveThread, threadId: string, message: { text: string; images?: ResolvedImageAttachment[]; attachments?: ContextAttachment[]; assistants?: string[] }, front?: boolean): void;
   startTurn(thread: ThreadRecord, input: { text: string; images?: ResolvedImageAttachment[]; attachments?: ContextAttachment[]; assistants?: string[] }, queueRest?: PendingMessage[]): Promise<void>;
 }
@@ -17,6 +18,7 @@ export async function sendMessageOp(
   id: string,
   input: { text: string; images?: ImageAttachment[]; attachments?: ContextAttachment[]; assistants?: string[]; delivery?: "queue" | "steer" | "interrupt" },
 ): Promise<{ thread: ThreadRecord; item: import("./types.js").ThreadItemRecord; delivery: string; reason?: string }> {
+  await host.startup.wait(id);
   const thread = host.requireThread(id);
   if (thread.status === "ARCHIVED") throw new Error(`Thread is archived: ${id}`);
   const text = input.text.trim();
@@ -148,6 +150,7 @@ export async function promoteQueuedOp(host: ThreadQueueHost, id: string, message
 }
 
 export async function resumeQueueOp(host: ThreadQueueHost, id: string): Promise<{ started: boolean; queued_messages: QueuedMessageSummary[] }> {
+  await host.startup.wait(id);
   const thread = host.requireThread(id);
   if (thread.status === "ARCHIVED") throw new Error(`Thread is archived: ${id}`);
   const active = host.active.get(id);
@@ -162,4 +165,15 @@ export async function resumeQueueOp(host: ThreadQueueHost, id: string): Promise<
   host.options.log.info("thread.queue.resumed", { thread_id: id, remaining: queue.length });
   await host.startTurn(thread, first, queue);
   return { started: true, queued_messages: queueSummaries(queue) };
+}
+
+export async function interruptOp(host: ThreadQueueHost, id: string): Promise<void> {
+  host.imageAborts.get(id)?.abort();
+  await host.options.onFusionInterrupt?.(id);
+  await host.options.onAssistantInterrupt?.(id);
+  const active = host.active.get(id);
+  if (!active?.running) return;
+  const workerId = host.options.db.get<ThreadRecord>("thread", id)?.worker_id;
+  if (workerId) host.options.approvals.cancelPendingForWorker(workerId, "Turn interrupted");
+  await active.adapter.interrupt(active.handle);
 }

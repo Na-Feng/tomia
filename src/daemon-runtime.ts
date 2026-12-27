@@ -279,7 +279,7 @@ export class TomiaDaemon {
         await this.web.stopLan();
       },
       reapPools: async (now) => {
-        await this.threads.reapStalledTurns(now).catch(() => 0);
+        await this.threads.reapStalledTurns(now).catch((error) => this.log.warn("thread.reap_stalled.failed", { error: errorMessage(error) }));
         const codex = this.adapters.get("codex");
         if (codex instanceof CodexAdapter) await codex.reapIdlePool(now);
         if (now - this.lastMaintenanceAt >= 6 * 60 * 60 * 1000) this.runMaintenanceSafe(now);

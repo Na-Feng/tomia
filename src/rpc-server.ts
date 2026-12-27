@@ -42,7 +42,8 @@ export class RpcServer {
 
   async close(path: string): Promise<void> {
     for (const client of this.clients) client.destroy();
-    await new Promise<void>((resolve, reject) => this.server?.close((error) => error ? reject(error) : resolve()));
+    const server = this.server;
+    if (server?.listening) await new Promise<void>((resolveClose, reject) => server.close((error) => error ? reject(error) : resolveClose()));
     if (!isNamedPipe(path) && existsSync(path)) unlinkSync(path);
   }
 

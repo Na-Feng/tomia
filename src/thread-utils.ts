@@ -111,6 +111,26 @@ export interface ActiveThread {
 
 export const DEFAULT_IDLE_SUSPEND_MS = 20 * 60 * 1000;
 
+export class TurnStartupGate {
+  private readonly pending = new Map<string, Promise<void>>();
+
+  enter(threadId: string, turn: Promise<void>): Promise<void> {
+    const tracked: Promise<void> = turn.finally(() => {
+      if (this.pending.get(threadId) === tracked) this.pending.delete(threadId);
+    });
+    this.pending.set(threadId, tracked);
+    return tracked;
+  }
+
+  has(threadId: string): boolean {
+    return this.pending.has(threadId);
+  }
+
+  async wait(threadId: string): Promise<void> {
+    while (this.pending.has(threadId)) await this.pending.get(threadId)!.catch(() => undefined);
+  }
+}
+
 export function queueSummaries(queue: Array<{ id: string; text: string; created_at: string; images?: ImageAttachment[] }>): QueuedMessageSummary[] {
   return queue.map((item) => ({ id: item.id, text: item.text, image_count: item.images?.length ?? 0, created_at: item.created_at }));
 }

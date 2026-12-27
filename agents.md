@@ -2,7 +2,7 @@
 
 ## 验证与运行
 
-- 改完必须通过验证：`npm run check && npm run desktop:test && npm run build`。真实引擎调用不放进默认测试。
+- 改完必须通过验证：`npm run check && npm run build && npm run desktop:test`（desktop 测试会拉起真实守护进程，依赖构建产物）。真实引擎调用不放进默认测试。
 - 从 IDE/Agent 终端启动桌面客户端前先执行 `unset ELECTRON_RUN_AS_NODE`，否则 Electron 会以纯 Node.js 模式启动并报 `electron does not provide an export`。
 - 构建必须用 `npm run build`（先 server 后 ui）。前端构建会嵌入当时的守护进程构建哈希；若之后重编 server 而未重建 UI，前端会报“守护进程未重启”。
 

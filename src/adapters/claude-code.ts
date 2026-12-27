@@ -81,7 +81,7 @@ export class ClaudeCodeAdapter implements EngineAdapter {
   async respond(handle: SessionHandle, requestId: string, decision: unknown): Promise<void> {
     const state = this.require(handle);
     const resolve = state.approvals.get(requestId);
-    if (!resolve) throw new Error(`Approval not found: ${requestId}`);
+    if (!resolve) return;
     state.approvals.delete(requestId);
     resolve(decision);
   }

@@ -1,4 +1,3 @@
-import { execFileSync } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -7,6 +6,7 @@ import { hashToken, type Database } from "./db.js";
 import { redact } from "./policy.js";
 import type { PipelineSpec, ProjectConfig, RunRecord, SessionRecord, StageSpec, TaskBrief, TaskRecord, TurnReport, WorkerRecord } from "./types.js";
 import { pathsOverlap } from "./policy.js";
+import { readProcessCommandLine } from "./process-supervisor.js";
 
 export function taskStreamKey(runId: string, taskId: string): string {
   return `ptask:${runId}:${taskId}`;
@@ -60,14 +60,22 @@ export function ensureWorkerToken(db: Database, tokens: Map<string, string>, raw
   return token;
 }
 
+export function commandLineMatchesEngine(commandLine: string, engine: string): boolean {
+  const token = engine === "claude-code" ? "claude" : engine === "antigravity" ? "agy" : engine;
+  for (let at = commandLine.indexOf(token); at >= 0; at = commandLine.indexOf(token, at + token.length)) {
+    const before = at === 0 ? "" : commandLine[at - 1] ?? "";
+    const after = commandLine[at + token.length] ?? "";
+    if (!/[\w-]/.test(before) && !/\w/.test(after)) return true;
+  }
+  return false;
+}
+
 export function looksLikeEngineProcess(pid: number, engine: string): boolean {
   try {
-    const command = execFileSync("ps", ["-o", "command=", "-p", String(pid)], { encoding: "utf8" });
-    const token = engine === "claude-code" ? "claude" : engine === "antigravity" ? "agy" : engine;
-    return command.includes(token);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ESRCH") return false;
-    throw error;
+    process.kill(pid, 0);
+    return commandLineMatchesEngine(readProcessCommandLine(pid), engine);
+  } catch {
+    return false;
   }
 }
 

@@ -7,8 +7,8 @@ import type { EngineAdapter, EngineEvent, SessionHandle, SessionSpec, TurnInput,
 import { ProcessGroups } from "../isolation.js";
 import { errorMessage } from "../log.js";
 import { TOMIA_VERSION } from "../version.js";
-import { AsyncQueue } from "./util.js";
-import { ACP_CLIENT_CAPABILITIES, applyAcpSessionUpdate, handleAcpElicitation, buildAcpMcpServers, buildAcpPrompt, mapAcpPromptUsage, resolveAgyBinary, selectAcpPermissionOutcome, type RecordValue } from "./acp-shared.js";
+import { AsyncQueue, withTimeout } from "./util.js";
+import { ACP_CLIENT_CAPABILITIES, ACP_CONNECT_TIMEOUT_MS, applyAcpSessionUpdate, handleAcpElicitation, buildAcpMcpServers, buildAcpPrompt, mapAcpPromptUsage, resolveAgyBinary, selectAcpPermissionOutcome, type RecordValue } from "./acp-shared.js";
 
 export function buildAntigravityArgs(spec: SessionSpec): string[] {
   const args = ["acp", "--disable-telemetry"];
@@ -49,6 +49,8 @@ export class AntigravityAdapter implements EngineAdapter {
   readonly engine = "antigravity" as const;
   private readonly states = new Map<string, AgyState>();
   private readonly processes = new ProcessGroups();
+
+  constructor(private readonly connectTimeoutMs = ACP_CONNECT_TIMEOUT_MS) {}
 
   async capabilities(): Promise<Record<string, unknown>> {
     return { resume: true, interrupt: true, steer: "none", permissionCallback: true, compactionEvent: true, structuredOutput: false, nativeSandbox: true, imageInput: true, usageReporting: "tokens", tested_version: "1.5.18" };
@@ -100,7 +102,7 @@ export class AntigravityAdapter implements EngineAdapter {
   async respond(handle: SessionHandle, requestId: string, decision: unknown): Promise<void> {
     const state = this.require(handle);
     const resolveDecision = state.approvals.get(requestId);
-    if (!resolveDecision) throw new Error(`Approval not found: ${requestId}`);
+    if (!resolveDecision) return;
     state.approvals.delete(requestId);
     resolveDecision(decision);
   }
@@ -199,6 +201,20 @@ export class AntigravityAdapter implements EngineAdapter {
     const connection = app.connect(stream);
     state.connection = connection;
     try {
+      await withTimeout(this.connectTimeoutMs, "Antigravity handshake", () => this.handshake(connection, state));
+    } catch (error) {
+      state.closing = true;
+      connection.close();
+      await this.processes.terminate(state.spec.sessionId).catch(() => undefined);
+      state.connection = undefined;
+      state.child = undefined;
+      state.sessionId = undefined;
+      state.closing = false;
+      throw error;
+    }
+  }
+
+  private async handshake(connection: ClientConnection, state: AgyState): Promise<void> {
     await connection.agent.request(methods.agent.initialize, { protocolVersion: 1, clientCapabilities: ACP_CLIENT_CAPABILITIES, clientInfo: { name: "tomia", version: TOMIA_VERSION } });
     const mcpServers = buildAcpMcpServers(state.spec);
     const systemPrompt = state.spec.systemPrompt ? { type: "append" as const, text: state.spec.systemPrompt } : undefined;
@@ -248,16 +264,6 @@ export class AntigravityAdapter implements EngineAdapter {
     if (modeId) await connection.agent.request(methods.agent.session.setMode, { sessionId: state.sessionId, modeId });
     else if (state.spec.access === "read_only") throw new Error("Antigravity did not advertise a read-only planning mode");
     state.events.push({ type: "session.opened", ref: state.sessionId });
-    } catch (error) {
-      state.closing = true;
-      connection.close();
-      await this.processes.terminate(state.spec.sessionId).catch(() => undefined);
-      state.connection = undefined;
-      state.child = undefined;
-      state.sessionId = undefined;
-      state.closing = false;
-      throw error;
-    }
   }
 
   private async onPermission(state: AgyState, params: { sessionId: string; toolCall: { toolCallId: string; title?: string | null; rawInput?: unknown }; options: Array<{ optionId: string; kind: string }> }): Promise<{ outcome: { outcome: "selected"; optionId: string } | { outcome: "cancelled" } }> {

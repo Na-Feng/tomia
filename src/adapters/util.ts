@@ -27,3 +27,11 @@ export class AsyncQueue<T> implements AsyncIterable<T> {
     };
   }
 }
+
+export function withTimeout<T>(ms: number, label: string, run: () => Promise<T>): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms);
+  });
+  return Promise.race([run(), timeout]).finally(() => clearTimeout(timer));
+}

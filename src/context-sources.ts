@@ -53,26 +53,61 @@ export async function materializeGitContext(cwd: string, input: { kind: "unstage
   };
 }
 
+function ipv4Octets(ip: string): number[] | undefined {
+  const parts = ip.split(".");
+  if (parts.length !== 4 || parts.some((part) => !/^\d{1,3}$/.test(part) || Number(part) > 255)) return undefined;
+  return parts.map(Number);
+}
+
+function ipv6Groups(ip: string): number[] | undefined {
+  const halves = (ip.split("%")[0] ?? "").toLowerCase().split("::");
+  if (halves.length > 2) return undefined;
+  const expand = (half: string): number[] | undefined => {
+    const groups: number[] = [];
+    const pieces = half ? half.split(":") : [];
+    for (const [index, piece] of pieces.entries()) {
+      if (piece.includes(".")) {
+        const embedded = ipv4Octets(piece);
+        if (!embedded || index !== pieces.length - 1) return undefined;
+        groups.push(((embedded[0] ?? 0) << 8) | (embedded[1] ?? 0), ((embedded[2] ?? 0) << 8) | (embedded[3] ?? 0));
+      } else if (/^[0-9a-f]{1,4}$/.test(piece)) groups.push(parseInt(piece, 16));
+      else return undefined;
+    }
+    return groups;
+  };
+  const head = expand(halves[0] ?? "");
+  const tail = halves.length === 2 ? expand(halves[1] ?? "") : [];
+  if (!head || !tail) return undefined;
+  const fill = 8 - head.length - tail.length;
+  if (fill < 0 || (halves.length === 1 && fill !== 0)) return undefined;
+  return [...head, ...Array<number>(fill).fill(0), ...tail];
+}
+
 export function isPrivateIpAddress(ip: string): boolean {
-  const v6 = ip.toLowerCase();
-  if (v6.includes(":")) {
-    if (v6 === "::" || v6 === "::1") return true;
-    if (v6.startsWith("::ffff:")) return isPrivateIpAddress(v6.slice(7));
-    const first = parseInt(v6.split(":")[0] || "0", 16);
-    if ((first & 0xfe00) === 0xfc00) return true;
-    if ((first & 0xffc0) === 0xfe80) return true;
-    return false;
+  if (!ip.includes(":")) {
+    const octets = ipv4Octets(ip);
+    if (!octets) return false;
+    const [a = 0, b = 0] = octets;
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+    return a >= 224;
   }
-  const parts = ip.split(".").map((part) => parseInt(part, 10));
-  if (parts.length !== 4 || parts.some((part) => Number.isNaN(part) || part < 0 || part > 255)) return false;
-  const [a, b] = parts as [number, number, number, number];
-  if (a === 0 || a === 10 || a === 127) return true;
-  if (a === 169 && b === 254) return true;
-  if (a === 172 && b >= 16 && b <= 31) return true;
-  if (a === 192 && b === 168) return true;
-  if (a === 100 && b >= 64 && b <= 127) return true;
-  if (a >= 224) return true;
-  return false;
+  const groups = ipv6Groups(ip);
+  if (!groups) return false;
+  const leading = (count: number): boolean => groups.slice(0, count).every((value) => value === 0);
+  const embedded = (high: number, low: number): boolean => isPrivateIpAddress(`${high >> 8}.${high & 255}.${low >> 8}.${low & 255}`);
+  if (leading(6)) return embedded(groups[6] ?? 0, groups[7] ?? 0);
+  if (leading(5) && groups[5] === 0xffff) return embedded(groups[6] ?? 0, groups[7] ?? 0);
+  if (leading(4) && groups[4] === 0xffff && groups[5] === 0) return embedded(groups[6] ?? 0, groups[7] ?? 0);
+  if (groups[0] === 0x64 && groups[1] === 0xff9b && groups[2] === 0) return embedded(groups[6] ?? 0, groups[7] ?? 0);
+  if (groups[0] === 0x64 && groups[1] === 0xff9b && groups[2] === 1) return true;
+  if (groups[0] === 0x2002) return embedded(groups[1] ?? 0, groups[2] ?? 0);
+  if (groups[0] === 0x2001 && groups[1] === 0) return true;
+  const first = groups[0] ?? 0;
+  return (first & 0xfe00) === 0xfc00 || (first & 0xffc0) === 0xfe80 || (first & 0xffc0) === 0xfec0 || (first & 0xff00) === 0xff00;
 }
 
 function isIpLiteral(host: string): boolean {

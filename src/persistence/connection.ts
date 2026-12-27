@@ -1,4 +1,5 @@
 import { copyFileSync, existsSync, readdirSync, unlinkSync } from "node:fs";
+import { basename, dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { EventRecord } from "../types.js";
 
@@ -126,10 +127,8 @@ export class SqliteConnection {
   }
 
   private pruneBackups(): void {
-    const slash = this.path.lastIndexOf("/");
-    const directory = slash >= 0 ? this.path.slice(0, slash) || "/" : ".";
-    const basename = slash >= 0 ? this.path.slice(slash + 1) : this.path;
-    const prefix = `${basename}.bak-`;
+    const directory = dirname(this.path);
+    const prefix = `${basename(this.path)}.bak-`;
     const backups = readdirSync(directory).filter((name) => name.startsWith(prefix) && !name.endsWith("-wal") && !name.endsWith("-shm")).sort().reverse();
     for (const backup of backups.slice(BACKUP_RETENTION)) {
       for (const suffix of ["", "-wal", "-shm"]) {

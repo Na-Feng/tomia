@@ -1,10 +1,11 @@
 #!/usr/bin/env node
-import { execFileSync, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { TomiaClient } from "./rpc-client.js";
 import { runtimePaths } from "./paths.js";
+import { readProcessCommandLine } from "./process-supervisor.js";
 import { loadConfig, loadTasks } from "./config.js";
 import { createAdapters } from "./adapters/registry.js";
 import { planRequirement, writePlannedTasks } from "./planner.js";
@@ -133,7 +134,7 @@ async function daemonCommand(subcommand?: string): Promise<void> {
     if (!existsSync(pidFile)) throw new Error("Daemon is not running");
     const pid = Number(readFileSync(pidFile, "utf8"));
     if (!Number.isInteger(pid) || pid <= 1) throw new Error(`Invalid pid file: ${pidFile}`);
-    const command = execFileSync("ps", ["-o", "command=", "-p", String(pid)], { encoding: "utf8" });
+    const command = readProcessCommandLine(pid);
     if (!command.includes("tomia") && !command.includes("daemon.ts") && !command.includes("daemon.js")) throw new Error(`Refusing stale pid ${pid}: ${command.trim()}`);
     process.kill(pid, "SIGTERM");
     for (let attempt = 0; attempt < 100; attempt++) {

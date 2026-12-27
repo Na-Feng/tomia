@@ -8,6 +8,7 @@ import type { EngineEvent, SessionSpec, TurnInput, Usage } from "../types.js";
 import type { AsyncQueue } from "./util.js";
 
 export const ACP_CLIENT_CAPABILITIES = { elicitation: { form: {}, url: {} } };
+export const ACP_CONNECT_TIMEOUT_MS = 120_000;
 
 export async function handleAcpElicitation(
   state: { sessionId?: string; events: AsyncQueue<EngineEvent>; approvals: Map<string, (decision: unknown) => void> },

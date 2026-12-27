@@ -11,15 +11,15 @@ import { resolveMagpieBaseUrl, resolveMagpieConfigDir } from "./discovery.js";
 import { executeDirectImageTurn, isKnownImageModelId, isMagpieImageModel, storeBase64Image } from "./image-gen.js";
 import { isCustomImageModel } from "./image-service.js";
 import { extractToolCompleteMeta, extractToolStartMeta } from "./tool-meta.js";
-import { buildErrorNoticePayload, buildInteractiveSessionSpec, buildTurnMetrics, closeRemainingTools as closeToolsUtil, flushAssistantSegment as flushAssistantUtil, flushThinkingSegment as flushThinkingUtil, formatConfigureNotice, analyzeConfigureSession, applyConfigureTarget, applyThreadUsageReport, configureCoreSame, handleTransientEngineEvent, listRecentWorkspaces, resolveConfigureTarget, resolveThreadProjectRoot, safeDefaultProjectPath, upsertConfigureNotice, usageAfterConfigureReset, loadPersistedThreadQueue, materializeFinalAssistantText, netTimestamp, normalizeCollabOverrides, normalizeThreadRecord, persistThreadQueue, previewJson, queueSummaries, removeOpenToolKey, resetActiveTurnState, emitContextGovernanceHints, tryHotUpdateActiveSession, buildHotUpdatePatch } from "./thread-utils.js";
+import { buildErrorNoticePayload, buildInteractiveSessionSpec, buildTurnMetrics, closeRemainingTools as closeToolsUtil, flushAssistantSegment as flushAssistantUtil, flushThinkingSegment as flushThinkingUtil, formatConfigureNotice, analyzeConfigureSession, applyConfigureTarget, applyThreadUsageReport, configureCoreSame, handleTransientEngineEvent, listRecentWorkspaces, resolveConfigureTarget, resolveThreadProjectRoot, safeDefaultProjectPath, upsertConfigureNotice, usageAfterConfigureReset, loadPersistedThreadQueue, materializeFinalAssistantText, netTimestamp, normalizeCollabOverrides, normalizeThreadRecord, persistThreadQueue, previewJson, queueSummaries, removeOpenToolKey, resetActiveTurnState, emitContextGovernanceHints, tryHotUpdateActiveSession, buildHotUpdatePatch, TurnStartupGate } from "./thread-utils.js";
 import { normalizeFusionOverrides, sidekickProfileSignature } from "./fusion-config.js";
 import { ensureFusionUsage } from "./fusion.js";
 import { formatAttachmentsForPrompt } from "./attachments.js";
 import { predictNextPrompt } from "./prompt-suggestion.js";
 import { shouldSuggestColdResumeCompact } from "./usage-metrics.js";
 import type { ActiveThread, PendingMessage, ThreadConfigureInput, ThreadManagerOptions } from "./thread-utils.js";
-import { applyHandoffPrompt, buildLiveSnapshotsOp, enqueuePending, generateHotHandoffSummaryOp, nativeCompactOp, reapIdleSessionsOp, reapStalledTurnsOp, type LiveStreamSnapshot, type ThreadHostOps } from "./thread-session-ops.js";
-import { cancelQueuedOp, promoteQueuedOp, resumeQueueOp, sendMessageOp, type ThreadQueueHost } from "./thread-queue-ops.js";
+import { applyHandoffPrompt, buildLiveSnapshotsOp, enqueuePending, failActiveTurn, generateHotHandoffSummaryOp, nativeCompactOp, reapIdleSessionsOp, reapStalledTurnsOp, type LiveStreamSnapshot, type ThreadHostOps } from "./thread-session-ops.js";
+import { cancelQueuedOp, interruptOp, promoteQueuedOp, resumeQueueOp, sendMessageOp, type ThreadQueueHost } from "./thread-queue-ops.js";
 import type {
   ApprovalRecord, BoundWorkspace, EngineAdapter, EngineEvent, EngineName, FusionOverrides, ImageAttachment,
   CollabOverrides, ProviderSource, QueuedMessageSummary, ResolvedImageAttachment, SessionHandle, SessionSpec, ThreadInteractionMode, ThreadItemRecord,
@@ -31,6 +31,7 @@ export class ThreadManager {
   private readonly consumers = new Set<Promise<void>>();
   private readonly imageAborts = new Map<string, AbortController>();
   private readonly imageQueues = new Map<string, PendingMessage[]>();
+  private readonly startup = new TurnStartupGate();
   private readonly suggestions = new Map<string, string>();
   private readonly unsubEvents: () => void;
   private stopping = false;
@@ -220,6 +221,7 @@ export class ThreadManager {
   }
 
   async configure(id: string, input: ThreadConfigureInput): Promise<{ thread: ThreadRecord; item?: ThreadItemRecord }> {
+    await this.startup.wait(id);
     const thread = normalizeThreadRecord(this.requireThread(id), this.fallbackProject());
     if (thread.status === "ARCHIVED") throw new Error(`Thread is archived: ${id}`);
     const nextMode: ThreadInteractionMode = input.interaction_mode === "code" || input.interaction_mode === "collab" || input.interaction_mode === "fusion" ? input.interaction_mode : (thread.interaction_mode ?? "code");
@@ -291,7 +293,9 @@ export class ThreadManager {
   }
 
   async archive(id: string): Promise<ThreadRecord> {
+    await this.startup.wait(id);
     const thread = this.requireThread(id);
+    this.options.approvals.cancelPendingForWorker(thread.worker_id, "Thread archived");
     const active = this.active.get(id);
     if (active) {
       await active.adapter.close(active.handle);
@@ -354,6 +358,7 @@ export class ThreadManager {
   }
 
   async resumeQueueIfIdle(id: string): Promise<boolean> {
+    await this.startup.wait(id);
     const thread = this.options.db.get<ThreadRecord>("thread", id);
     if (!thread || thread.status !== "IDLE") return false;
     if (this.active.get(id)?.running || this.imageAborts.has(id)) return false;
@@ -450,14 +455,9 @@ export class ThreadManager {
     return this as unknown as ThreadQueueHost;
   }
 
-  async interrupt(id: string): Promise<void> {
-    this.imageAborts.get(id)?.abort();
-    await this.options.onFusionInterrupt?.(id);
-    await this.options.onAssistantInterrupt?.(id);
-    const active = this.active.get(id);
-    if (!active?.running) return;
-    await active.adapter.interrupt(active.handle);
-  }
+  async interrupt(id: string): Promise<void> { return interruptOp(this.queueHost(), id); }
+
+  isStarting(id: string): boolean { return this.startup.has(id); }
 
   async shutdown(): Promise<void> {
     this.stopping = true;
@@ -468,12 +468,16 @@ export class ThreadManager {
     await Promise.allSettled([...this.consumers]);
   }
 
-  private async startTurn(thread: ThreadRecord, input: { text: string; images?: ResolvedImageAttachment[]; attachments?: ContextAttachment[]; assistants?: string[] }, queueRest: PendingMessage[] = []): Promise<void> {
+  private startTurn(thread: ThreadRecord, input: Pick<PendingMessage, "text" | "images" | "attachments" | "assistants">, queueRest: PendingMessage[] = []): Promise<void> {
     if (input.assistants?.length && (thread.interaction_mode ?? "code") !== "fusion") {
       const dispatch = this.options.runAssistantTurn?.(thread, input.assistants, input.text, input.images, input.attachments);
       if (dispatch) void dispatch.done.catch(() => undefined);
-      return;
+      return Promise.resolve();
     }
+    return this.startup.enter(thread.id, this.runTurn(thread, input, queueRest));
+  }
+
+  private async runTurn(thread: ThreadRecord, input: Pick<PendingMessage, "text" | "images" | "attachments" | "assistants">, queueRest: PendingMessage[]): Promise<void> {
     this.suggestions.delete(thread.id);
     this.options.onSuggestion?.({ thread_id: thread.id, suggestion: null });
     const payload: PendingMessage = { id: randomUUID(), created_at: new Date().toISOString(), ...input };
@@ -586,12 +590,12 @@ export class ThreadManager {
       text: attachmentBlock ? `${attachmentBlock}\n\n${promptText}` : promptText,
       messageId: randomUUID(),
       ...(payload.images?.length ? { images: payload.images } : {}),
+    }).catch((error: unknown) => {
+      failActiveTurn(this.host(), thread, active, error);
+      throw error;
     });
     if (!receipt.accepted) {
-      active.running = false;
-      thread.status = "ERROR";
-      thread.error = receipt.reason ?? "Engine rejected turn";
-      this.saveThread(thread, "thread.failed", { error: thread.error });
+      failActiveTurn(this.host(), thread, active, new Error(receipt.reason ?? "Engine rejected turn"));
       throw new Error(`Engine rejected turn for thread ${thread.id}: ${thread.error}`);
     }
   }
@@ -606,13 +610,7 @@ export class ThreadManager {
         if (this.stopping) return;
         this.options.log.error("thread.events.failed", { thread_id: threadId, error: errorMessage(error) });
         const thread = this.options.db.get<ThreadRecord>("thread", threadId);
-        if (thread && thread.status !== "ARCHIVED") {
-          closeToolsUtil(this.options.db, threadId, active, "interrupted");
-          active.running = false;
-          thread.status = "ERROR";
-          thread.error = errorMessage(error);
-          this.saveThread(thread, "thread.failed", { error: thread.error });
-        }
+        if (thread && thread.status !== "ARCHIVED") failActiveTurn(this.host(), thread, active, error);
       }
     })().finally(() => { this.consumers.delete(promise); });
     this.consumers.add(promise);
@@ -620,7 +618,7 @@ export class ThreadManager {
 
   private async onEngineEvent(threadId: string, active: ActiveThread, event: EngineEvent): Promise<void> {
     active.lastActivityAt = Date.now();
-    const thread = this.options.db.get<ThreadRecord>("thread", threadId);
+    let thread = this.options.db.get<ThreadRecord>("thread", threadId);
     if (!thread) return;
     if (event.type === "session.opened") {
       thread.engine_session_ref = event.ref;
@@ -789,6 +787,7 @@ export class ThreadManager {
       return;
     }
     if (event.type === "turn.failed") {
+      this.options.approvals.cancelPendingForWorker(thread.worker_id, "Turn failed");
       flushThinkingUtil(this.options.db, threadId, active, thread.worker_id);
       closeToolsUtil(this.options.db, threadId, active, "interrupted");
       active.running = false;
@@ -816,6 +815,9 @@ export class ThreadManager {
       flushAssistantUtil(this.options.db, this.options.artifacts, threadId, active, thread.worker_id);
       const metrics = buildTurnMetrics(thread, active);
       const snapshotPayload = thread.workspace_mode !== "none" ? await recordTurnSnapshotPayload({ db: this.options.db, artifacts: this.options.artifacts, log: this.options.log, runtimeDir: this.options.paths.runtime, threadId, turnKey: active.lastAssistantKey || active.turnKey, cwd: thread.cwd, beforeTree: active.beforeTreeOid, workerId: thread.worker_id }) : {};
+      const latest = this.options.db.get<ThreadRecord>("thread", threadId);
+      if (!latest) return;
+      thread = latest;
       active.beforeTreeOid = undefined;
       if (active.lastAssistantKey) {
         const text = materializeFinalAssistantText(active.lastAssistantText ?? "", active, this.options.artifacts);

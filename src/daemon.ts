@@ -17,9 +17,15 @@ async function shutdown(signal: string): Promise<void> {
   if (stopping) return;
   stopping = true;
   daemon.log.info("daemon.signal", { signal });
-  await daemon.stop();
+  process.exitCode = signal === "uncaughtException" || signal === "unhandledRejection" ? 1 : 0;
+  try {
+    await daemon.stop();
+  } catch (error) {
+    daemon.log.error("daemon.stop.failed", { error: error instanceof Error ? error.message : String(error) });
+    process.exitCode = 1;
+  }
   if (existsSync(pidFile)) unlinkSync(pidFile);
-  process.exit(0);
+  process.exit();
 }
 
 process.on("SIGTERM", () => { void shutdown("SIGTERM"); });

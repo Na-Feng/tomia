@@ -3,6 +3,7 @@ import type { EngineAdapter, EngineName, SessionSpec, ThreadRecord, ResolvedImag
 import type { ActiveThread, PendingMessage, ThreadManagerOptions } from "./thread-utils.js";
 import { closeRemainingTools, flushThinkingSegment, normalizeThreadRecord, persistThreadQueue, DEFAULT_IDLE_SUSPEND_MS } from "./thread-utils.js";
 import { buildStructuredHandoff, compactSessionNative, hotHandoffForThread } from "./thread-handoff.js";
+import { errorMessage } from "./log.js";
 
 export interface ThreadHostOps {
   options: ThreadManagerOptions;
@@ -12,6 +13,15 @@ export interface ThreadHostOps {
   saveThread(thread: ThreadRecord, type: string, extra?: Record<string, unknown>): void;
   requireThread(id: string): ThreadRecord;
   emitQueueState(threadId: string, queue: Array<{ id: string; text: string; created_at: string; images?: ImageAttachment[] }>): void;
+}
+
+export function failActiveTurn(host: ThreadHostOps, thread: ThreadRecord, active: ActiveThread, error: unknown): void {
+  host.options.approvals.cancelPendingForWorker(thread.worker_id, "Turn failed");
+  closeRemainingTools(host.options.db, thread.id, active, "interrupted");
+  active.running = false;
+  thread.status = "ERROR";
+  thread.error = errorMessage(error);
+  host.saveThread(thread, "thread.failed", { error: thread.error });
 }
 
 export async function applyHandoffPrompt(host: ThreadHostOps, thread: ThreadRecord, promptText: string): Promise<string> {

@@ -201,7 +201,8 @@ export class WebConsole {
     if (this.pingTimer) clearInterval(this.pingTimer);
     for (const client of this.sseClients.keys()) client.end();
     this.sseClients.clear();
-    await new Promise<void>((resolveClose, reject) => this.server?.close((error) => error ? reject(error) : resolveClose()));
+    const server = this.server;
+    if (server?.listening) await new Promise<void>((resolveClose, reject) => server.close((error) => error ? reject(error) : resolveClose()));
   }
 
   emitDelta(payload: { thread_id: string; delta: string }): void {

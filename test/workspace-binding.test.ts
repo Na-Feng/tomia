@@ -267,6 +267,7 @@ test("batch thread lifecycle RPCs archive, restore, delete, purge archived, and 
     daemon.db.put("thread", tBusy.id, runningCopy);
 
     await assert.rejects(rpc("thread.archive_batch", { thread_ids: [] }), /Invalid/i);
+    await assert.rejects(rpc("thread.archive", { thread_id: tBusy.id }), /请先停止会话后再归档/);
     await assert.rejects(rpc("thread.delete_batch", { thread_ids: [] }), /Invalid/i);
     await assert.rejects(rpc("thread.restore_batch", { thread_ids: [] }), /Invalid/i);
 

@@ -39,7 +39,7 @@ import { processSupervisor } from "./process-supervisor.js";
 import type { CommandLog } from "./persistence/command-log.js";
 import { inspectStorageUsage, runStorageMaintenance } from "./persistence/maintenance.js";
 import type { DiscoverySnapshot } from "./types.js";
-import type { ContextAttachment, ApprovalRuleMatchKind, ApprovalRuleScope, CollabConfig, CustomModelConfig, EngineAdapter, EngineName, EngineSettingsRecord, FusionConfig, FusionOverrides, ImageAttachment, ProviderProtocol, ProviderSource, PipelineSpec, RememberRuleInput, RoleSpec, TaskBrief, ThreadInteractionMode, ThreadPermissionMode, CollabOverrides } from "./types.js";
+import type { ContextAttachment, ApprovalRuleMatchKind, ApprovalRuleScope, CollabConfig, CustomModelConfig, EngineAdapter, EngineName, EngineSettingsRecord, FusionConfig, FusionOverrides, ImageAttachment, ProviderProtocol, ProviderSource, PipelineSpec, RememberRuleInput, RoleSpec, TaskBrief, ThreadInteractionMode, ThreadPermissionMode, ThreadRecord, CollabOverrides } from "./types.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -460,6 +460,8 @@ export class RpcRouter {
     if (method === "thread.archive") {
       const threadId = required(params.thread_id);
       if (ctx.collab.isRunning(threadId)) await ctx.collab.stop(threadId);
+      const thread = ctx.db.get<ThreadRecord>("thread", threadId);
+      if (thread && ctx.lifecycle.isBusy(thread)) throw new Error("请先停止会话后再归档");
       return ctx.threads.archive(threadId);
     }
     if (method === "thread.archive_batch") return ctx.lifecycle.archiveThreadsBatch(params.thread_ids as string[]);
