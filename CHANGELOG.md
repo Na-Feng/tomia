@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.16] - 2026-12-27
+
+### Fixed
+- Daemon startup no longer breaks when recovery inspects leftover engine processes (the check threw instead of returning a result), and `daemon stop` works on Windows again: engine process detection now reads command lines per platform, matches engine names as whole words, and skips archived workers.
+- A thread whose engine cannot start a turn (engine not logged in, misconfigured command, RPC error or timeout) now fails right away with the error and can be retried, archived or deleted, instead of staying "running" for 30 minutes.
+- ACP and Antigravity agents that never answer the handshake are abandoned after 120 seconds and their process is terminated; the generic ACP adapter now cleans up a failed handshake and retries with a fresh process.
+- Turn snapshots are recorded again in projects initialized by Tomia, where `.tomia/runtime` is gitignored (`git add` exited non-zero when the pathspec excluded an ignored directory); git failures during snapshot capture are now logged.
+- A permission change made while the end-of-turn snapshot is running is kept instead of being overwritten.
+- Interrupting, failing or archiving a thread cancels its pending approvals instead of leaving orphan `PENDING` records; adapter `respond` is idempotent.
+- The Web and RPC servers no longer hang on `close()` when they never listened; database backup pruning handles paths correctly.
+- The daemon exits non-zero after an uncaught error and logs reap and warm-up failures instead of swallowing them.
+
+### Changed
+- Concurrent sends during session startup queue behind the first turn instead of starting a second one; archiving a busy thread is rejected.
+- The SSRF guard also blocks IPv4-mapped, NAT64, 6to4 and Teredo forms of private addresses.
+
 ## [0.0.15] - 2026-12-25
 
 ### Added
